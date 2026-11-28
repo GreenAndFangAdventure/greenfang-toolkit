@@ -142,7 +142,52 @@ function Diag.pricesText()
             items, #keys > 0 and table.concat(keys, "、") or "無", vendor, scan, ahKinds),
         string.format("價格分享：記錄 %d 筆｜這次登入送出 %d／上限 %d、收到 %d、排隊 %d、超過上限 %d",
             led:count(), st.sent, led.cfg.maxPerSession, st.received, led:queued(), st.capped),
+        Diag.auctionText(),
     }, "｜")
+end
+
+-- GF-006-E (owner: 「我要按鈕，我不想用指令」): one line in 價格 that says,
+-- from one screenshot, why the 「掃描行情」 button is or is not there: the
+-- events, the auction house window (its name), the button and whether it is
+-- on the screen, the last scan's trouble. Best read with the auction house open.
+function Diag.auctionText()
+    local P = ns.Prices
+    local ah = P.ah or {}
+    local missing = {}
+    for _, e in ipairs(ns.missingEvents or {}) do
+        for _, want in ipairs(P.AH_EVENTS or {}) do if e == want then missing[#missing + 1] = e end end
+    end
+    local heard = 0
+    for _, n in pairs(ah.heard or {}) do heard = heard + n end
+    local s = string.format("拍賣場檢查：開關事件收到 %d 次", heard)
+    if (ah.seenFromWindow or 0) > 0 then s = s .. string.format("、沒事件靠視窗發現 %d 次", ah.seenFromWindow) end
+    if (ah.blocked or 0) > 0 then
+        s = s .. string.format("、被擋下 %d 次（%s）", ah.blocked,
+            ah.blockedState == "loading" and "公會資料載入中" or "不在綠皮公會")
+    end
+    if #missing > 0 then s = s .. "、這台客戶端沒有：" .. table.concat(missing, "、") end
+    s = s .. "，拍賣場" .. (ah.open and "開著" or "關著")
+    local _, name = P.auctionFrame()
+    s = s .. "，拍賣場視窗：" .. (name or "找不到")
+    local U = ns.OrdersUI
+    local b = U and U.scanButtonInfo and U.scanButtonInfo() or { exists = false }
+    if not b.exists then
+        s = s .. "，掃描行情按鈕：還沒出現過"
+    else
+        s = s .. "，掃描行情按鈕：" .. (b.shown and "顯示中" or "沒顯示")
+        if b.shown then
+            s = s .. "（" .. ((U.SCAN_WHERE or {})[b.where] or "未定") .. "，在畫面內："
+                .. (b.onScreen == true and "是" or b.onScreen == false and "否" or "看不出來") .. "）"
+        end
+    end
+    local sc = P.scanState()
+    if sc.state == "running" then s = s .. "，正在掃描"
+    elseif sc.state == "stopped" then
+        s = s .. "，上次掃描中斷（" .. (({ user = "按了停止", closed = "拍賣場關了", combat = "進入戰鬥" })[sc.stopReason] or "其他原因") .. "）"
+    elseif sc.state == "unsupported" then s = s .. "，這台客戶端不能掃"
+    elseif sc.lastError == "unknown-kind" then s = s .. "，上次沒掃成：看不出是哪一種拍賣場" end
+    if not ah.open then s = s .. "（請開著拍賣場時看這一行）" end
+    return s
 end
 
 Diag.SITE_NOTE = "GF Sync 會在你下線後讀取存檔並上傳。公會網站的名冊主要由 Blizzard API 自動更新，GF Sync 只是補充來源：沒有安裝或關閉同步，網站照樣會更新。"

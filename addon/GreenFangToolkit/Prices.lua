@@ -866,7 +866,104 @@ end
 -- Auction house (R-8.4): type, one-click scan, quiet lookups on open
 ---------------------------------------------------------------------------
 
-Prices.ah = { open = false }
+Prices.ah = { open = false, heard = {}, blocked = 0 }
+
+---------------------------------------------------------------------------
+-- GF-006-E (owner, 0.16.23: 「沒看到拍賣場掃描」): the auction house is found
+-- however it opens. Both the old event (AUCTION_HOUSE_SHOW/CLOSED) and the
+-- interaction event (PLAYER_INTERACTION_MANAGER_FRAME_SHOW/HIDE, type
+-- Auctioneer) count; they come before the guild check of Init.lua, so an
+-- opening while the guild is still loading waits a few seconds (one-shot
+-- checks, never a timer that keeps running). What came is kept in Prices.ah
+-- (not saved) for /gftk probe auction.
+---------------------------------------------------------------------------
+
+Prices.AH_EVENTS = { "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED",
+    "PLAYER_INTERACTION_MANAGER_FRAME_SHOW", "PLAYER_INTERACTION_MANAGER_FRAME_HIDE" }
+-- The auction house windows the toolkit knows, in this order.
+Prices.AH_FRAMES = { "AuctionHouseFrame", "AuctionFrame" }
+Prices.GUILD_WAIT = { 1, 2, 3, 5 } -- seconds between the checks while the guild loads
+
+local function auctioneerType()
+    local E = type(Enum) == "table" and type(Enum.PlayerInteractionType) == "table" and Enum.PlayerInteractionType
+    return E and ns.num(E.Auctioneer) or 21
+end
+
+-- The auction house window that is shown now: frame, its name (nil when none).
+function Prices.auctionFrame()
+    for _, name in ipairs(Prices.AH_FRAMES) do
+        local f = rawget(_G, name)
+        if type(f) == "table" and fn(f.IsShown) and f:IsShown() then return f, name end
+    end
+    return nil
+end
+
+-- GF-006-E: when the client sends no opening event at all, the game's auction
+-- house window showing opens it (half a second later, so an event that does
+-- come wins); that window hiding then closes it. Hooked when the window is
+-- built (ADDON_LOADED of the game's auction AddOn) or already there.
+Prices.SEEN_DELAY = 0.5
+function Prices.hookWindows()
+    for _, name in ipairs(Prices.AH_FRAMES) do
+        local f = rawget(_G, name)
+        if type(f) == "table" and fn(f.HookScript) and not f.gfAuctionHooked then
+            f.gfAuctionHooked = true
+            f:HookScript("OnShow", function()
+                ns.after(Prices.SEEN_DELAY, function()
+                    local ah = Prices.ah
+                    if ah.open or ah.waiting or not (fn(f.IsShown) and f:IsShown()) then return end
+                    if ns.guildState() ~= "target" then return end
+                    ah.recovered = true
+                    ah.seenFromWindow = (ah.seenFromWindow or 0) + 1
+                    Prices.onAuctionShow()
+                end)
+            end)
+            f:HookScript("OnHide", function()
+                if Prices.ah.open and Prices.ah.recovered then Prices.onAuctionClosed() end
+            end)
+        end
+    end
+end
+do
+    local loader = CreateFrame("Frame")
+    pcall(loader.RegisterEvent, loader, "ADDON_LOADED")
+    loader:SetScript("OnEvent", function() Prices.hookWindows() end)
+end
+
+function Prices.onAuctionEvent(event, arg1)
+    local ah = Prices.ah
+    local opening = event == "AUCTION_HOUSE_SHOW"
+        or (event == "PLAYER_INTERACTION_MANAGER_FRAME_SHOW" and ns.num(arg1) == auctioneerType())
+    local closing = event == "AUCTION_HOUSE_CLOSED"
+        or (event == "PLAYER_INTERACTION_MANAGER_FRAME_HIDE" and ns.num(arg1) == auctioneerType())
+    if not (opening or closing) then return end
+    ah.heard[event] = (ah.heard[event] or 0) + 1
+    if closing then
+        ah.waiting = false
+        if ah.open then Prices.onAuctionClosed() end
+        return
+    end
+    ah.lastShowAt = ns.now()
+    if ah.open then ah.recovered = false; return end -- the second event of the same opening
+    local state = ns.guildState()
+    if state == "target" then Prices.onAuctionShow(); return end
+    ah.blocked = ah.blocked + 1
+    ah.blockedState = state
+    if state ~= "loading" or ah.waiting then return end
+    ah.waiting = true
+    local i = 1
+    local function check()
+        if not ah.waiting then return end
+        if ns.guildState() == "target" then
+            ah.waiting = false
+            Prices.onAuctionShow()
+            return
+        end
+        i = i + 1
+        if Prices.GUILD_WAIT[i] then ns.after(Prices.GUILD_WAIT[i], check) else ah.waiting = false end
+    end
+    ns.after(Prices.GUILD_WAIT[1], check)
+end
 
 -- spec §3: the NPC's faction, and whether we stand in one of the three
 -- neutral towns. Unknown -> nil (the scan is then not stored).
@@ -972,6 +1069,10 @@ local function commit(rk, agg, how)
             p.scan.last = { at = S().serverNow(), how = how, items = #ids, rk = rk,
                 frames = Prices.scan.frames, seconds = ns.now() - (Prices.scan.started or ns.now()) }
             Prices.scan.state = "done"
+            -- GF-006-E: done, and how many items now have a price.
+            ns.say(string.format("掃描行情：完成，記了 %d 種物品的價格（%s 秒）%s。", #ids, tostring(p.scan.last.seconds),
+                #ids == 0 and "；拍賣場沒有讀到東西，可以等一下再掃一次"
+                or ((left or 0) > 0 and ("；另有 " .. left .. " 種放不下") or "")))
             Prices.publish(rk, today)
             if ns.OrdersUI and ns.OrdersUI.scanChanged then ns.OrdersUI.scanChanged() end
         end,
@@ -995,6 +1096,49 @@ function Prices.canReplicate() local A = AH(); return A ~= nil and fn(A.Replicat
 function Prices.canBrowse() local A = AH(); return A ~= nil and fn(A.SendBrowseQuery) and fn(A.GetBrowseResults) end
 function Prices.canSearch() local A = AH(); return A ~= nil and fn(A.SendSearchQuery) and fn(A.MakeItemKey) end
 
+-- GF-006-E: one chat line for every start, end and failure of a scan.
+Prices.SAY = {
+    started = "掃描行情：開始了，遊戲不會卡，可以繼續逛；掃完會在這裡說。",
+    closed = "掃描行情：請先找拍賣師打開拍賣場，再按「掃描行情」。",
+    combat = "掃描行情：戰鬥中不能掃描，脫離戰鬥再試一次。",
+    running = "掃描行情：已經在掃描了，請稍候。",
+    ["unknown-kind"] = "掃描行情：看不出這是哪一種拍賣場（聯盟、部落或中立），這次沒有掃描。",
+    unsupported = "掃描行情：這台客戶端沒有可用的掃描功能，這次沒有掃描。",
+    loading = "掃描行情：公會資料還在載入，等幾秒再試一次。",
+    guild = "掃描行情：這個角色不在綠皮公會裡，工具箱不掃描。",
+    user = "掃描行情：已停止，這次掃到的沒有存。",
+    stoppedClosed = "掃描行情：拍賣場關了，掃描中斷，這次掃到的沒有存。",
+    stoppedCombat = "掃描行情：進入戰鬥，掃描中斷，這次掃到的沒有存。",
+    idle = "掃描行情：現在沒有在掃描。",
+}
+function Prices.say(key) ns.say(Prices.SAY[key] or ("掃描行情：" .. tostring(key))) end
+
+-- The 「掃描行情」 buttons (by the auction house, in the order form): start,
+-- and say what happened. When no event said the auction house opened but its
+-- window is shown, that counts as open (ah.recovered: its window closing ends it).
+function Prices.scanNow()
+    local state = ns.guildState()
+    local why
+    if state == "loading" then why = "loading"
+    elseif state ~= "target" then why = "guild"
+    else
+        if not Prices.ah.open and Prices.auctionFrame() then
+            Prices.ah.recovered = true
+            Prices.onAuctionShow()
+        end
+        why = Prices.startScan()
+    end
+    Prices.say(why)
+    return why
+end
+
+-- Right click on the button: stop.
+function Prices.stopNow()
+    if Prices.scan.state ~= "running" then Prices.say("idle"); return false end
+    Prices.stopScan("user")
+    return true
+end
+
 -- R-8.4: the ⚖ button. Returns "started" or why not.
 function Prices.startScan()
     if not Prices.ah.open then return "closed" end
@@ -1012,7 +1156,9 @@ function Prices.startScan()
             -- REPLICATE_ITEM_LIST_UPDATE starts the reading; a timeout falls back to browsing.
             local s = Prices.scan
             ns.after(30, function()
-                if Prices.scan == s and s.state == "running" and not s.reading then Prices.startBrowse(rk) end
+                if Prices.scan == s and s.state == "running" and not s.reading then
+                    if Prices.startBrowse(rk) == "unsupported" then Prices.say("unsupported") end
+                end
             end)
             return "started"
         end
@@ -1030,7 +1176,7 @@ function Prices.onReplicate()
     local agg, i = {}, 0
     worker = {
         step = function()
-            if not Prices.ah.open or ns.inCombat() then return false end
+            if not Prices.ah.open or ns.inCombat() then s.why = ns.inCombat() and "combat" or "closed"; return false end
             if i >= total then return false end
             -- 0-based index on retail.
             local _, _, count, _, _, _, _, _, _, buyout, _, _, _, _, _, _, itemID = ns.call(A.GetReplicateItemInfo, i)
@@ -1043,7 +1189,13 @@ function Prices.onReplicate()
             return true
         end,
         done = function()
-            if i < total then s.state = "stopped"; return end
+            if i < total then
+                if s.state == "running" then
+                    s.state = "stopped"
+                    Prices.say(s.why == "combat" and "stoppedCombat" or "stoppedClosed")
+                end
+                return
+            end
             commit(s.rk, agg, "replicate")
         end,
     }
@@ -1096,7 +1248,7 @@ end
 function Prices.onBrowseResults()
     local s = Prices.scan
     if s.state ~= "running" or s.how ~= "browse" then return end
-    if ns.inCombat() or not Prices.ah.open then Prices.stopScan(); return end
+    if ns.inCombat() or not Prices.ah.open then Prices.stopScan(ns.inCombat() and "combat" or "closed"); return end
     local list = ns.call(AH().GetBrowseResults)
     s.classAgg = {}
     for _, r in ipairs(type(list) == "table" and list or {}) do
@@ -1113,9 +1265,15 @@ function Prices.onBrowseResults()
     end
 end
 
-function Prices.stopScan()
-    if Prices.scan.state == "running" then Prices.scan.state = "stopped" end
+-- GF-006-E: why ("user", "closed", "combat") is said in the chat when a scan was running.
+function Prices.stopScan(why)
+    local was = Prices.scan.state == "running"
+    if was then Prices.scan.state = "stopped"; Prices.scan.stopReason = why end
     worker = nil
+    if was and why then
+        Prices.say(why == "user" and "user" or why == "combat" and "stoppedCombat" or "stoppedClosed")
+    end
+    if was and ns.OrdersUI and ns.OrdersUI.scanChanged then pcall(ns.OrdersUI.scanChanged) end
 end
 
 -- Quiet lookups when the auction house opens (R-8.4): open orders' items, at most 30.
@@ -1169,6 +1327,7 @@ function Prices.onSearchResult(itemID)
 end
 
 function Prices.onAuctionShow()
+    Prices.hookWindows()
     Prices.ah.open = true
     Prices.ah.kind = Prices.detectKind()
     Prices.autoLookup()
@@ -1177,8 +1336,9 @@ end
 
 function Prices.onAuctionClosed()
     Prices.ah.open = false
+    Prices.ah.recovered = false
     lookups = {} -- review 1-9
-    Prices.stopScan()
+    Prices.stopScan("closed")
     if ns.OrdersUI and ns.OrdersUI.auctionHidden then ns.OrdersUI.auctionHidden() end
 end
 
@@ -1212,6 +1372,6 @@ function Prices.resetSession()
     evictList, refused, capSeen, lastCapVersion = {}, {}, {}, nil
     jobs, jobsScheduled = {}, false
     Prices.scan = { state = "idle" }
-    Prices.ah = { open = false }
+    Prices.ah = { open = false, heard = {}, blocked = 0 }
     led:resetSession()
 end
