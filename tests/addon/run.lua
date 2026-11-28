@@ -4870,6 +4870,11 @@ assert(loadfile(ROOT .. "/tests/addon/gf001d15_tests.lua"))()({ test = test, eq 
 -- (tests/addon/gfuit_tests.lua).
 assert(loadfile(ROOT .. "/tests/addon/gfuit_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
     ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
+-- GF-006-E: the 「掃描行情」 button always found and pressable (window built late, another
+-- window or none, the screen's edge, guild still loading), /gftk scan, the 行情 row's
+-- button, /gftk probe auction (tests/addon/gf006e_tests.lua).
+assert(loadfile(ROOT .. "/tests/addon/gf006e_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
+    ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
 ---------------------------------------------------------------------------
 
 local passed = 0
