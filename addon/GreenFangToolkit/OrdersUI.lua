@@ -918,7 +918,9 @@ UI.TEXT = {
     bringAll = "自帶",
     missing = "沒有價格：",
     lowerBound = "（＞＝至少：有材料沒有價格，沒算進去）",
-    noMarket = "還沒有行情：找拍賣師打開拍賣場，按右上角旁的「掃描行情」",
+    noMarket = "還沒有行情：找拍賣師打開拍賣場，按拍賣場旁的「掃描行情」",
+    -- GF-006-E: the auction house is open: the button is right next to it.
+    noMarketOpen = "還沒有行情：拍賣場開著，直接按",
     namedActive = "（接單中）",
     -- GF-UI-T (owner: 材料費「＞0 銅」很怪): no price for any material bought.
     noEstimate = "無法估價（沒有行情）",
@@ -940,9 +942,10 @@ UI.HINT = {
         "紅色問號＝工匠沒填工錢；禮物＝工匠寫免費。" },
     total = { "合計", "材料費＋工錢。前面有「＞」＝有材料沒有價格，實際會更多；材料全部沒有價格時寫「無法估價」。" },
     scan = { "掃描行情", "按一下，工具箱就記下目前拍賣場所有物品的價格，用來估下單時的材料費和行情；掃完會自動分享給公會。",
-        "掃描時遊戲不會卡，可以繼續逛；按右鍵停止。" },
+        "掃描時遊戲不會卡，可以繼續逛；按右鍵停止。開始、完成或沒辦法掃，聊天框都會說一行。" },
     market = { "行情", "這個成品在拍賣場最近的價格，用來和合計比較，看自己做划不划算。",
-        "怎麼有行情：找拍賣師、打開拍賣場視窗，視窗右上角旁邊會多一顆「掃描行情」按鈕，按一下，工具箱就記下目前拍賣場的價格，用來估材料費和行情；公會裡有人掃過也會自動分享給你。",
+        "怎麼有行情：找拍賣師打開拍賣場，拍賣場視窗右上角外側會多一顆「掃描行情」按鈕（右邊放不下時在左邊或視窗裡，找不到拍賣場視窗時在螢幕上方中間），按一下，工具箱就記下目前拍賣場的價格，用來估材料費和行情。",
+        "拍賣場開著時，這裡「行情」旁也會有「掃描行情」可以直接按。公會裡有人掃過也會自動分享給你。",
         "裝了拍賣插件的話，也會用插件的價格。" },
 }
 
@@ -1297,7 +1300,11 @@ local function drawPopup(keepBoxes)
     end
     popup.total:SetText(UI.totalText(est, d.fee))
     local text, source = UI.marketText(d.item)
+    -- GF-006-E: no market yet and the auction house open: scan from here.
+    local canScan = source == "none" and P().ah.open and true or false
+    if canScan then text = UI.TEXT.noMarketOpen end
     popup.market:SetText(text)
+    if canScan then popup.scanLink:Show() else popup.scanLink:Hide() end
     popup.marketSource = source
     if source == "none" or source == "single" then ns.setTextColor(popup.market, "muted") else popup.market:SetTextColor(1, 1, 1) end
 end
@@ -1434,6 +1441,11 @@ local function createPopup()
     Icons.set(f.marketIcon.tex, UI.ICON.gold)
     f.market = ns.freeText(f:CreateFontString(nil, "ARTWORK", ns.LABEL_FONT))
     f.market:SetPoint("LEFT", f.marketIcon, "RIGHT", 6, 0)
+    f.scanLink = UI.textButton(f, UI.TEXT.scanName, function() P().scanNow() end)
+    f.scanLink:SetPoint("LEFT", f.market, "RIGHT", 8, 0)
+    f.scanLink:HookScript("OnEnter", function(self) UI.hint(self, UI.HINT.scan) end)
+    f.scanLink:HookScript("OnLeave", function() GameTooltip:Hide() end)
+    f.scanLink:Hide()
     f.send = UI.textButton(f, "下單", function() UI.submit() end, 110)
     f.send:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -20, 16)
     f:SetHeight(-y(8) + 30 + 16 + ns.BUTTON_H + 16)
@@ -1739,27 +1751,131 @@ function UI.strip() return strip end
 -- 「掃描行情」 next to the auction house (R-8.4; GF-UI-T: the icon has its name)
 ---------------------------------------------------------------------------
 
+-- GF-006-E (owner, 0.16.23: 「沒看到拍賣場掃描」): the button always shows
+-- while the auction house is open, where it can be seen and pressed:
+--   right   outside the auction house window, top right (as before)
+--   left    outside on the left, when the right side runs off the screen
+--   inside  inside the window's top right, when neither side has room
+--   screen  top middle of the screen, when no known window is shown (another
+--           auction AddOn, a server's own window, or not built yet)
+-- A few one-shot checks right after opening move it to the window once the
+-- window is there (the game builds it when first needed); they stop when it
+-- is placed or the auction house closes. Above the window (DIALOG), kept on
+-- the screen.
+UI.SCAN_RETRY = { 0.2, 0.6, 1.5, 3 } -- seconds after opening
+UI.SCAN_SCREEN_Y = -120              -- from the top of the screen
+UI.SCAN_GAP, UI.SCAN_Y = 4, -30
+UI.SCAN_WHERE = { right = "拍賣場視窗外的右上角", left = "拍賣場視窗外的左上角",
+    inside = "拍賣場視窗裡的右上角", screen = "螢幕上方中間" }
+
 local scanButton
+local placeGen = 0
+
+local function numbers(...)
+    for i = 1, select("#", ...) do if type((select(i, ...))) ~= "number" then return false end end
+    return true
+end
+local function scaleOf(f) local s = ns.call(f.GetEffectiveScale, f); return type(s) == "number" and s > 0 and s or 1 end
+
+local function hookWindow(frame)
+    if frame.gfScanHooked or not frame.HookScript then return end
+    frame.gfScanHooked = true
+    frame:HookScript("OnShow", function() if P().ah.open then UI.placeScanButton() end end)
+    frame:HookScript("OnHide", function()
+        -- (Prices.hookWindows ends an opening seen only from the window.)
+        if P().ah.open then UI.placeScanButton() end
+    end)
+end
+
+-- Put the button in the best place now. Returns where (UI.SCAN_WHERE) and
+-- whether the window's position was known.
+function UI.placeScanButton()
+    local b = scanButton
+    if not b then return nil end
+    local frame, name = P().auctionFrame()
+    -- The name is measured even while hidden (it hides with the button).
+    local labelW = b.label and (4 + (ns.measure(b.label) or 0)) or 0
+    local span = (b.gfWidth or 32) + labelW
+    local where, known = "screen", false
+    b:ClearAllPoints()
+    if frame then
+        hookWindow(frame)
+        local l, r = ns.call(frame.GetLeft, frame), ns.call(frame.GetRight, frame)
+        local sw = ns.call(UIParent.GetWidth, UIParent)
+        where = "right"
+        if numbers(l, r, sw) then
+            known = true
+            local fs, us = scaleOf(frame), scaleOf(UIParent)
+            local need = (span + UI.SCAN_GAP * 2) * us
+            if r * fs + need > sw * us then where = (l * fs - need >= 0) and "left" or "inside" end
+        end
+        if where == "right" then b:SetPoint("TOPLEFT", frame, "TOPRIGHT", UI.SCAN_GAP, UI.SCAN_Y)
+        elseif where == "left" then b:SetPoint("TOPRIGHT", frame, "TOPLEFT", -(UI.SCAN_GAP + labelW), UI.SCAN_Y)
+        else b:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -(UI.SCAN_GAP * 2 + labelW), UI.SCAN_Y) end
+    else
+        b:SetPoint("TOP", UIParent, "TOP", -math.floor(labelW / 2), UI.SCAN_SCREEN_Y)
+    end
+    b.where, b.anchorName = where, name
+    b:SetFrameStrata("DIALOG")
+    if b.SetToplevel then b:SetToplevel(true) end
+    if b.SetClampedToScreen then b:SetClampedToScreen(true) end
+    if b.Raise then b:Raise() end
+    return where, known
+end
+
+-- Where the button is now, for /gftk probe auction.
+function UI.scanButtonInfo()
+    local b = scanButton
+    if not b then return { exists = false } end
+    local info = { exists = true, shown = b:IsShown() and true or false, where = b.where, anchor = b.anchorName }
+    local l, r, t, bo = ns.call(b.GetLeft, b), ns.call(b.GetRight, b), ns.call(b.GetTop, b), ns.call(b.GetBottom, b)
+    local sw, sh = ns.call(UIParent.GetWidth, UIParent), ns.call(UIParent.GetHeight, UIParent)
+    if numbers(l, r, t, bo, sw, sh) then
+        local k = scaleOf(b) / scaleOf(UIParent)
+        l, r, t, bo = l * k, r * k, t * k, bo * k
+        info.rect = { l = math.floor(l), r = math.floor(r), t = math.floor(t), b = math.floor(bo), w = math.floor(sw), h = math.floor(sh) }
+        info.onScreen = l >= 0 and bo >= 0 and r <= sw and t <= sh
+    end
+    return info
+end
+
+-- The open order form follows the auction house (its 「掃描行情」 next to 行情).
+local function redrawForm()
+    if popup and popup:IsShown() and draft then pcall(drawPopup, true) end
+end
+
 function UI.auctionShown()
-    local anchor = _G.AuctionHouseFrame or _G.AuctionFrame
-    if not anchor then return end
     if not scanButton then
         scanButton = iconButton(UIParent, 32, "scan", UI.TEXT.scanName, function(_, mouse)
-            if mouse == "RightButton" then P().stopScan() else P().startScan() end
+            if mouse == "RightButton" then P().stopNow() else P().scanNow() end
             UI.scanChanged()
         end, UI.TEXT.scanName)
         -- GF-UI-T: a hint in words (what it does, where the prices go).
         scanButton:SetScript("OnEnter", function(self) UI.hint(self, UI.HINT.scan, self.hintExtra) end)
-        scanButton:SetFrameStrata("HIGH")
         scanButton.ring = scanButton:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
         scanButton.ring:SetPoint("CENTER")
     end
-    scanButton:ClearAllPoints()
-    scanButton:SetPoint("TOPLEFT", anchor, "TOPRIGHT", 4, -30)
+    local _, known = UI.placeScanButton()
     scanButton:Show()
     UI.scanChanged()
+    redrawForm()
+    placeGen = placeGen + 1
+    local gen = placeGen
+    local i = 0
+    local function again()
+        if gen ~= placeGen or not P().ah.open then return end
+        local where, k = UI.placeScanButton()
+        i = i + 1
+        if (where ~= "screen" and k) or not UI.SCAN_RETRY[i + 1] then return end
+        ns.after(UI.SCAN_RETRY[i + 1] - UI.SCAN_RETRY[i], again)
+    end
+    if not (scanButton.where ~= "screen" and known) then ns.after(UI.SCAN_RETRY[1], again) end
 end
-function UI.auctionHidden() if scanButton then scanButton:Hide() end end
+function UI.auctionHidden()
+    placeGen = placeGen + 1
+    if scanButton then scanButton:Hide() end
+    redrawForm()
+end
 
 function UI.scanChanged()
     if not scanButton then return end
@@ -1776,6 +1892,12 @@ function UI.scanChanged()
     local ago = last and last.at and math.floor((S().serverNow() - last.at) / 3600)
     scanButton.tip = UI.TEXT.scanName .. (ago and ("  " .. ago .. " 小時前") or "")
     scanButton.hintExtra = { ago and ("上次掃描：" .. ago .. " 小時前") or "還沒掃描過" }
+    if s.state == "done" and not scanButton.gfDoneDrawn then
+        scanButton.gfDoneDrawn = true
+        redrawForm() -- GF-006-E: the new prices reach the open order form
+    elseif s.state ~= "done" then
+        scanButton.gfDoneDrawn = false
+    end
 end
 function UI.scanButton() return scanButton end
 

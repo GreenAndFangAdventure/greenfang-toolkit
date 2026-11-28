@@ -947,3 +947,101 @@ function Probe.command(rest)
     end
     return probeCommand(rest)
 end
+
+---------------------------------------------------------------------------
+-- GF-006-E: /gftk probe auction (typed with the auction house open): did the
+-- events come, which auction house window is there (its name only), is the
+-- 「掃描行情」 button shown and on the screen, which scan functions this
+-- client has, the last scan. Chat and the copy window; read only, not saved.
+---------------------------------------------------------------------------
+
+Probe.AH_FUNCS = { "ReplicateItems", "GetNumReplicateItems", "GetReplicateItemInfo",
+    "SendBrowseQuery", "GetBrowseResults", "SendSearchQuery", "MakeItemKey" }
+-- Other auction AddOns (their folder names): only whether they are loaded.
+Probe.AH_ADDONS = { "Auctionator", "Auc-Advanced", "TradeSkillMaster", "aux-addon" }
+
+local function addonLoaded(name)
+    local f = (type(C_AddOns) == "table" and C_AddOns.IsAddOnLoaded) or rawget(_G, "IsAddOnLoaded")
+    if type(f) ~= "function" then return nil end
+    local ok, v = pcall(f, name)
+    return ok and v and true or false
+end
+
+function Probe.auctionLines()
+    local P = ns.Prices
+    local ah = P.ah or {}
+    local out = { "拍賣場探測（/gftk probe auction）｜版本 " .. tostring(ns.VERSION) }
+    local missing = {}
+    for _, e in ipairs(ns.missingEvents or {}) do missing[e] = true end
+    local ev = {}
+    for _, e in ipairs(P.AH_EVENTS) do
+        ev[#ev + 1] = missing[e] and (e .. " 這台客戶端沒有")
+            or string.format("%s 收到 %d 次", e, (ah.heard or {})[e] or 0)
+    end
+    out[#out + 1] = "事件：" .. table.concat(ev, "｜")
+    local state = ns.guildState()
+    local gs = state == "target" and "在綠皮公會裡" or state == "loading" and "公會資料載入中"
+        or state == "other" and "在別的公會" or "不在公會"
+    local blocked = (ah.blocked or 0) > 0 and string.format("｜開啟被擋下 %d 次（%s）", ah.blocked,
+        ah.blockedState == "loading" and "公會資料載入中" or "不在綠皮公會") or ""
+    out[#out + 1] = "公會狀態：" .. gs .. blocked .. (ah.waiting and "｜正在等公會資料" or "")
+    local since = ah.lastShowAt and ("，上次開啟是 " .. math.max(0, ns.now() - ah.lastShowAt) .. " 秒前") or ""
+    out[#out + 1] = "工具箱認為拍賣場：" .. (ah.open and "開著" or "關著")
+        .. (ah.recovered and "（沒收到事件，是看視窗判斷的）" or "") .. since
+    local frames = {}
+    for _, name in ipairs(P.AH_FRAMES) do
+        local f = rawget(_G, name)
+        local shown = type(f) == "table" and type(f.IsShown) == "function" and f:IsShown()
+        frames[#frames + 1] = name .. (type(f) ~= "table" and " 沒有" or shown and " 顯示中" or " 有但沒顯示")
+    end
+    local _, using = P.auctionFrame()
+    out[#out + 1] = "拍賣場視窗：" .. table.concat(frames, "｜") .. "｜使用：" .. (using or "找不到，按鈕放螢幕上方中間")
+    local U = ns.OrdersUI
+    local b = U and U.scanButtonInfo and U.scanButtonInfo() or { exists = false }
+    if not b.exists then
+        out[#out + 1] = "掃描行情按鈕：還沒建立（這次登入工具箱還沒收到拍賣場開啟）"
+    else
+        local pos = b.rect and string.format("左 %d、右 %d、上 %d、下 %d（畫面 %d x %d）", b.rect.l, b.rect.r, b.rect.t, b.rect.b, b.rect.w, b.rect.h)
+            or "座標看不出來"
+        local inside = b.onScreen == true and "是" or b.onScreen == false and "否" or "看不出來"
+        out[#out + 1] = string.format("掃描行情按鈕：%s｜位置：%s%s｜在畫面內：%s｜%s",
+            b.shown and "顯示中" or "沒顯示", (U.SCAN_WHERE or {})[b.where] or "未定",
+            b.anchor and ("（" .. b.anchor .. "）") or "", inside, pos)
+    end
+    local A = rawget(_G, "C_AuctionHouse")
+    local fns = {}
+    for _, name in ipairs(Probe.AH_FUNCS) do
+        fns[#fns + 1] = name .. (type(A) == "table" and type(A[name]) == "function" and " 有" or " 沒有")
+    end
+    local how = P.canReplicate() and "整個拍賣場" or (P.canBrowse() and "分類瀏覽" or "不能掃描")
+    out[#out + 1] = "掃描功能：" .. how .. "｜" .. table.concat(fns, "、")
+    local s = P.scanState()
+    local now = s.state == "running" and ("掃描中" .. (s.total and s.total > 0 and (" " .. math.floor((s.done or 0) * 100 / s.total) .. "%") or ""))
+        or s.state == "done" and "這次登入掃完了" or s.state == "stopped" and ("中斷了（" .. (({ user = "按了停止", closed = "拍賣場關了", combat = "進入戰鬥" })[s.stopReason] or "其他原因") .. "）")
+        or s.state == "unsupported" and "這台客戶端不能掃" or "沒在掃"
+    local last = P.db().scan.last
+    local lastText = last and string.format("%s，%s，%d 種物品，%s 秒", ns.localTime(last.at),
+        last.how == "replicate" and "整個拍賣場" or "分類瀏覽", last.items or 0, tostring(last.seconds or "?")) or "還沒有掃描"
+    out[#out + 1] = "目前：" .. now .. "｜上次掃描：" .. lastText
+        .. (s.lastError and ("｜上次沒掃成：" .. (s.lastError == "unknown-kind" and "看不出是哪一種拍賣場" or tostring(s.lastError))) or "")
+    local others = {}
+    for _, name in ipairs(Probe.AH_ADDONS) do
+        local on = addonLoaded(name)
+        if on then others[#others + 1] = name end
+    end
+    out[#out + 1] = "其他拍賣插件：" .. (#others > 0 and table.concat(others, "、") or "沒有偵測到")
+    if not ah.open then out[#out + 1] = "提醒：請在拍賣場開著時打 /gftk probe auction。" end
+    return out
+end
+
+local probeCommand2 = Probe.command
+function Probe.command(rest)
+    local sub = ns.str(rest):lower():match("^(%S*)") or ""
+    if sub == "auction" then
+        local lines = Probe.auctionLines()
+        for _, line in ipairs(lines) do ns.say(line) end
+        Probe.showCopy(table.concat(lines, "\n"))
+        return true
+    end
+    return probeCommand2(rest)
+end

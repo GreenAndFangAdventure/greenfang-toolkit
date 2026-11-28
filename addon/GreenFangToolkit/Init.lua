@@ -284,7 +284,8 @@ local questLogLoaded = false -- GF-FIX-C (review mid-12)
 for _, e in ipairs({ "TRADE_SHOW", "TRADE_CLOSED", "TRADE_ACCEPT_UPDATE", "TRADE_PLAYER_ITEM_CHANGED",
     "TRADE_TARGET_ITEM_CHANGED", "TRADE_REQUEST_CANCEL", "UI_INFO_MESSAGE", "UI_ERROR_MESSAGE",
     "BAG_UPDATE_DELAYED", "MAIL_SEND_SUCCESS", "MAIL_FAILED", "MAIL_INBOX_UPDATE", "MERCHANT_SHOW", "MERCHANT_UPDATE",
-    "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED", "REPLICATE_ITEM_LIST_UPDATE",
+    "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED", "PLAYER_INTERACTION_MANAGER_FRAME_SHOW",
+    "PLAYER_INTERACTION_MANAGER_FRAME_HIDE", "REPLICATE_ITEM_LIST_UPDATE",
     "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED", "AUCTION_HOUSE_BROWSE_RESULTS_ADDED",
     "COMMODITY_SEARCH_RESULTS_UPDATED", "ITEM_SEARCH_RESULTS_UPDATED", "QUEST_LOG_UPDATE", "QUEST_REMOVED",
     "QUEST_TURNED_IN", "QUEST_ACCEPTED", "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA", "GROUP_ROSTER_UPDATE" }) do
@@ -292,8 +293,15 @@ for _, e in ipairs({ "TRADE_SHOW", "TRADE_CLOSED", "TRADE_ACCEPT_UPDATE", "TRADE
     if not ok then ns.missingEvents[#ns.missingEvents + 1] = e end
 end
 
+-- GF-006-E: the auction house opening and closing are read before the guild
+-- check (Prices.onAuctionEvent checks it, and waits while the guild loads).
+local AH_OPEN_CLOSE = {}
+for _, e in ipairs(Prices.AH_EVENTS) do AH_OPEN_CLOSE[e] = true end
+
 orderEvents:SetScript("OnEvent", function(_, event, arg1, arg2)
-    if not ns.db or ns.guildState() ~= "target" then return end
+    if not ns.db then return end
+    if AH_OPEN_CLOSE[event] then Prices.onAuctionEvent(event, arg1); return end
+    if ns.guildState() ~= "target" then return end
     if event == "TRADE_SHOW" then Delivery.onTradeShow()
     elseif event == "TRADE_PLAYER_ITEM_CHANGED" or event == "TRADE_TARGET_ITEM_CHANGED" then Delivery.snapshot()
     elseif event == "TRADE_ACCEPT_UPDATE" then Delivery.onAccept(arg1, arg2)
@@ -306,8 +314,6 @@ orderEvents:SetScript("OnEvent", function(_, event, arg1, arg2)
     elseif event == "MAIL_FAILED" then Delivery.onMailFailed()
     elseif event == "MAIL_INBOX_UPDATE" then Delivery.onInboxUpdate()
     elseif event == "MERCHANT_SHOW" or event == "MERCHANT_UPDATE" then Prices.readMerchant()
-    elseif event == "AUCTION_HOUSE_SHOW" then Prices.onAuctionShow()
-    elseif event == "AUCTION_HOUSE_CLOSED" then Prices.onAuctionClosed()
     elseif event == "REPLICATE_ITEM_LIST_UPDATE" then Prices.onReplicate()
     elseif event == "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED" or event == "AUCTION_HOUSE_BROWSE_RESULTS_ADDED" then
         Prices.onBrowseResults()
