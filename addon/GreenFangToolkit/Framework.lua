@@ -1205,8 +1205,8 @@ function ns.menuHover(it)
 end
 
 -- A button with a list of check boxes (GF-001-D22: the recipe page's 專業 and
--- 會做的人). options() returns { { value, text, icon? } }; 全選 and 全不選
--- come first. b.selected is a set { [value] = true }, or nil = everything.
+-- 會做的人). options() returns { { value, text, icon? } }; 全選 (with its own
+-- box, GF-UI-W) and 全不選 come first. b.selected is a set { [value] = true }, or nil = everything.
 -- summary(selected, options) gives the button text; onChange() after a click.
 F.CHECK_TEXTURE = "Interface\\Buttons\\UI-CheckBox-Check"
 
@@ -1255,6 +1255,15 @@ function ns.multiChoiceButton(parent, w, x, y, options, onChange, summary)
     end
     function b.selectAll() b.selected = nil; changed() end
     function b.selectNone() b.selected = {}; changed() end
+    -- GF-UI-W: 全選 has its own box, ticked when every option is on. Clicked:
+    -- everything on; already everything = everything off.
+    function b.allOn()
+        local list = b.currentOptions()
+        return #list > 0 and b.count() == #list
+    end
+    function b.toggleAll()
+        if b.allOn() then b.selectNone() else b.selectAll() end
+    end
     function b.toggle(value)
         if b.selected == nil then
             b.selected = {}
@@ -1287,7 +1296,7 @@ function ns.multiChoiceButton(parent, w, x, y, options, onChange, summary)
 
     function b.drawItems()
         local list = b.currentOptions()
-        local entries = { { text = "全選", fn = b.selectAll }, { text = "全不選", fn = b.selectNone } }
+        local entries = { { text = "全選", on = b.allOn(), fn = b.toggleAll }, { text = "全不選", fn = b.selectNone } }
         -- GF-UI-C: every name starts at one x (after the box, and after the icon column when any option has one).
         local anyIcon = false
         for _, o in ipairs(list) do if o.icon then anyIcon = true end end

@@ -4335,7 +4335,7 @@ test("D22 recipe 專業 list: check boxes with icons, 全選 and 全不選 first
                 .. (it.icon:IsShown() and "+icon" or "")
         end
     end
-    eq(table.concat(items, "|"), "全選|全不選|採礦[x]+icon|急救[x]+icon|烹飪[x]+icon", "entries (primary first)")
+    eq(table.concat(items, "|"), "全選[x]|全不選|採礦[x]+icon|急救[x]+icon|烹飪[x]+icon", "entries (primary first)")
     eq(b.menu.items[4].icon._texture, "Interface\\Icons\\Spell_Holy_SealOfSacrifice", "first aid icon")
     -- GF-UI-B: the drop-down check sheet; ticked and empty boxes are both drawn.
     eq(b.menu.items[3].check._texture, "Interface\\Common\\UI-DropDownRadioChecks", "check mark")
@@ -4939,6 +4939,10 @@ assert(loadfile(ROOT .. "/tests/addon/gfuiv_tests.lua"))()({ test = test, eq = e
 -- the confirm box, cards, the recipe's window) takes one brass-ring look from
 -- ns.Theme.subWindow; the main window keeps its own (tests/addon/gfuiv3_tests.lua).
 assert(loadfile(ROOT .. "/tests/addon/gfuiv3_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
+    ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
+-- GF-UI-W: the 全選 line of every check-box drop-down has its own box, ticked
+-- when every option is on; clicked again then, everything off (tests/addon/gfuiw_tests.lua).
+assert(loadfile(ROOT .. "/tests/addon/gfuiw_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
     ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
 ---------------------------------------------------------------------------
 
