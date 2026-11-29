@@ -10,6 +10,31 @@ package.path = ROOT .. "/tests/addon/?.lua;" .. package.path
 local realPrint = print
 local wow = require("mock")
 local WRITE_FIXTURE = GF_WRITE_FIXTURE
+
+-- GF-001-D16: 裸名字模式 (run_lupa.py --bare or GF_BARE_NAMES=1). The tests
+-- were written with "Name-測試伺服器" everywhere; in this mode that suffix is
+-- taken out of the test files' text (this file included) before they run, so
+-- every name a test writes is the bare form this realm's server uses. Other
+-- realms ("-別的伺服器", "-測試伺服器1PvE") stay as they are. The addon's own
+-- files are never changed.
+if wow.BARE and not GF_BARE_SOURCE then
+    GF_BARE_SOURCE = true
+    local function bareSource(path)
+        local f = assert(io.open(path, "rb"))
+        local s = f:read("*a")
+        f:close()
+        return (s:gsub("%-測試伺服器([^%w%s])", "%1"))
+    end
+    local realLoadfile = loadfile
+    loadfile = function(path, ...)
+        if type(path) == "string" and path:find("/tests/addon/", 1, true) then
+            return loadstring(bareSource(path), "@" .. path)
+        end
+        return realLoadfile(path, ...)
+    end
+    local chunk = assert(loadstring(bareSource(ROOT .. "/tests/addon/run.lua"), "@" .. ROOT .. "/tests/addon/run.lua"))
+    return chunk()
+end
 for _, a in ipairs(arg or {}) do if a == "--fixture" then WRITE_FIXTURE = true end end
 
 ---------------------------------------------------------------------------
@@ -4607,7 +4632,11 @@ test("fixture: generated sample is up to date and free of zone/online in the out
     eq(#db.sync.outbox, 4, "fixture outbox: 2 character.self + 1 roster.snapshot + 1 member.share")
     local keys = outboxKeys(db.sync.outbox)
     ok(not keys.zone and not keys.online, "fixture outbox has no zone/online (outside character.self location)")
-    if WRITE_FIXTURE then
+    if wow.BARE then
+        -- GF-001-D16: the sample file is written in the normal mode (names
+        -- with "-測試伺服器"); 裸名字模式 only checks the outbox above.
+        ok(not WRITE_FIXTURE, "write the fixture in the normal mode")
+    elseif WRITE_FIXTURE then
         local f = assert(io.open(FIXTURE, "wb"))
         f:write(text); f:close()
         realPrint("  wrote " .. FIXTURE)
@@ -4875,6 +4904,12 @@ assert(loadfile(ROOT .. "/tests/addon/gfuit_tests.lua"))()({ test = test, eq = e
 -- button, /gftk probe auction (tests/addon/gf006e_tests.lua).
 assert(loadfile(ROOT .. "/tests/addon/gf006e_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
     ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
+-- GF-001-D16: two and three simulated players with this realm's names (bare,
+-- 「名字 姓氏」), WHISPER to the name the server knows, asked again on GUILD when
+-- whispers are lost, isSelf, the 同步與診斷 line, the 行情 line's age
+-- (tests/addon/gf001d16_tests.lua).
+assert(loadfile(ROOT .. "/tests/addon/gf001d16_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
+    ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
 ---------------------------------------------------------------------------
 
 local passed = 0
@@ -4889,7 +4924,7 @@ for _, t in ipairs(tests) do
     end
 end
 print = realPrint
-realPrint(string.format("\n%d passed, %d failed", passed, #failures))
+realPrint(string.format("\n%d passed, %d failed%s", passed, #failures, wow.BARE and "（裸名字模式）" or ""))
 if #failures > 0 then
     if os and os.exit then os.exit(1) end
     error("tests failed")
