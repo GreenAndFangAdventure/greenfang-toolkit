@@ -260,6 +260,7 @@ return function(T)
         local d = U.openOrder({ recipe = RECIPE, skill = SKILL,
             crafters = { { name = "測試甲-測試伺服器", guid = ns.Data.player().guid, online = true, self = true } } })
         eq(d.crafter, me, "the test order to myself")
+        d.price = 0 -- GF-006-F: 下單價格 must be filled in
         local id = U.submit(d)
         ns.Framework.open("orders")
         local function row()
@@ -289,6 +290,7 @@ return function(T)
         -- Undone in time: back to 取消, lit.
         local d2 = U.openOrder({ recipe = RECIPE, skill = SKILL,
             crafters = { { name = "測試甲-測試伺服器", guid = ns.Data.player().guid, online = true, self = true } } })
+        d2.price = 0 -- GF-006-F
         local id2 = U.submit(d2)
         id = id2
         r = row()

@@ -498,6 +498,7 @@ function Recipes.rows(index, skill, query, onlyGuid, opts)
 end
 
 -- GF-002-E: the fee a row shows (OrdersUI.rowFee): nil = nobody filled one in.
+-- GF-006-F: the second value: that fee includes the materials (含料).
 function Recipes.rowFee(row)
     if not (ns.OrdersUI and ns.OrdersUI.rowFee) then return nil end
     return ns.OrdersUI.rowFee(row, row.crafters)
@@ -898,11 +899,12 @@ end
 function Recipes.orderTipLines(data)
     if Recipes.rowAction(data) ~= "order" then return {} end
     local O = ns.OrdersUI
-    local fee = Recipes.rowFee(data)
+    local fee, withMats = Recipes.rowFee(data)
     local kind = O.feeKind and O.feeKind(fee)
-    local feeLine = kind == "unset" and "工錢：灰色硬幣＝會做的人都還沒填工錢，下單時可以自己填"
-        or kind == "free" and "工錢：禮物＝有工匠寫免費"
-        or ("工錢：最低 " .. O.money(fee))
+    local tag = kind ~= "unset" and O.FEE_TAG and O.FEE_TAG[withMats == true] or ""
+    local feeLine = kind == "unset" and "工錢：灰色硬幣＝會做的人都還沒填工錢，下單時再和工匠談價格"
+        or kind == "free" and ("工錢：禮物＝有工匠寫免費" .. tag)
+        or ("工錢：最低 " .. O.money(fee) .. tag)
     return { { " ", 1, 1, 1 }, { feeLine, 0.85, 0.85, 0.85 },
         { "名字前的小錘子＝這位工匠目前有開「接單」", 0.85, 0.85, 0.85 },
         { Recipes.ORDER_HINT, 1, 0.82, 0 } }
@@ -1022,9 +1024,10 @@ function Recipes.layoutRows()
                 row.who:SetText(Recipes.crafterText(data.crafters, data.skill))
                 local online = data.crafters[1] and data.crafters[1].online
                 if online then row.who:SetTextColor(0.4, 1, 0.4) else row.who:SetTextColor(0.8, 0.8, 0.8) end
-                local fee = Recipes.rowFee(data)
+                -- GF-006-F: 「35 銀（含料）」/「35 銀（自備料）」/「沒填」.
+                local fee, withMats = Recipes.rowFee(data)
                 ns.OrdersUI.showFee(row.feeTex, row.fee, fee)
-                row.fee:SetText(ns.OrdersUI.feeText(fee))
+                row.fee:SetText(ns.OrdersUI.feeText(fee, withMats == true))
                 local action = Recipes.rowAction(data)
                 if action then
                     row.order:SetText(action == "order" and "下單" or "我的工錢")

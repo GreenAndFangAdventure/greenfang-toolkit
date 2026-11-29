@@ -244,10 +244,12 @@ return function(T)
         local ns = login()
         local U = ns.OrdersUI
         local d = U.newDraft({ recipe = 99999, skill = SKILL, crafters = {} })
+        d.price = 100 -- GF-006-F: 下單價格 must be filled in
         local id = U.submit(d)
         eq(ns.Orders.get(id).quote, nil, "no reagent list: no quote")
         ns.Prices.storeReagents(RECIPE, { output = ITEM, yield = 1, list = { { id = ORE, n = 1 } } })
         d = U.newDraft({ recipe = RECIPE, skill = SKILL, crafters = {} })
+        d.price = 100
         id = U.submit(d)
         eq(ns.Orders.get(id).quote, nil, "a missing price: no quote")
         local up = ns.Orders.craftingFor(A).orders[id].w

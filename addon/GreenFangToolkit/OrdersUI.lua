@@ -33,6 +33,7 @@ UI.ICON = {
     bag = "Interface\\Icons\\INV_Misc_Bag_08",
     online = "Interface\\FriendsFrame\\StatusIcon-Online",
     unknown = "Interface\\Icons\\INV_Misc_QuestionMark",
+    talk = "Interface\\FriendsFrame\\UI-Toast-ChatInviteIcon", -- GF-006-F: 密語
 }
 -- GF-FIX-B (owner, spec v2.0 §3): 待受理／已接單／待交付／已成交; 已取消 apart
 -- from 已成交. Display names only: the state keys (saved, wire) are unchanged.
@@ -43,7 +44,11 @@ UI.BUTTON = {
     ["return"] = { icon = "back", tip = "退回" }, deliver = { icon = "mail", tip = "已交付" },
     release = { icon = "cancel", tip = "退單" }, close = { icon = "deal", tip = "工匠結案", hammer = true },
     craft = { icon = "making", tip = "製作" }, -- GF-011-B: opens the profession window (Recipes.openCraft)
+    -- GF-006-F: the crafter's 提出修改 window; the customer answers a proposal in it.
+    propose = { icon = "paste", tip = "修改" }, answer = { icon = "attention", tip = "看修改" },
 }
+-- Row buttons that open the 修改 window instead of acting at once.
+UI.OPENS = { propose = true, answer = true }
 -- Buttons that cancel something wait 5 seconds and can be undone (R-6.7).
 UI.DELAYED = { cancel = true, decline = true, release = true }
 
@@ -212,6 +217,8 @@ local function iconButton(parent, size, key, tip, onClick, label)
         if not self.tip then return end
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
         GameTooltip:AddLine(self.tip)
+        -- GF-006-F: a few buttons explain themselves (修改, 看修改).
+        for i, l in ipairs(self.tipLines or {}) do if i > 1 then GameTooltip:AddLine(l, 0.85, 0.85, 0.85, true) end end
         GameTooltip:Show()
     end)
     b:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -380,6 +387,7 @@ UI.clock = clock
 
 local function press(row, button)
     local v = row.view
+    if UI.OPENS[button] then UI.openProposal(v); return "opened" end
     local key = v.id .. "|" .. button
     if UI.DELAYED[button] then
         if pendingPress[key] then pendingPress[key] = nil; UI.refresh(); return "undone" end
@@ -414,7 +422,26 @@ local function newRow(i)
     row.qty:SetPoint("LEFT", row, "LEFT", 62, 0); row.qty:SetWidth(84); row.qty:SetJustifyH("LEFT"); row.qty:SetWordWrap(false)
     row.cls = row:CreateTexture(nil, "ARTWORK"); row.cls:SetSize(22, 22); row.cls:SetPoint("LEFT", row, "LEFT", 150, 0)
     row.who = row:CreateFontString(nil, "ARTWORK", ns.LABEL_FONT)
-    row.who:SetPoint("LEFT", row, "LEFT", 176, 0); row.who:SetWidth(130); row.who:SetJustifyH("LEFT"); row.who:SetWordWrap(false)
+    row.who:SetPoint("LEFT", row, "LEFT", 176, 0); row.who:SetWidth(104); row.who:SetJustifyH("LEFT"); row.who:SetWordWrap(false)
+    -- GF-006-F: 密語 the other side of the order (opens the whisper box; nothing is
+    -- sent). The row has no room for one more named button: the other side's
+    -- name is the button (its name is the person's name), a chat bubble after it.
+    row.talk = CreateFrame("Button", nil, row)
+    row.talk:SetSize(130, 28)
+    row.talk:SetPoint("LEFT", row, "LEFT", 176, 0)
+    -- Its visible name is the person's name (row.who, which keeps its own width).
+    row.talk.fieldNamed = "密語"
+    row.talk.icon = row.talk:CreateTexture(nil, "ARTWORK"); row.talk.icon:SetSize(20, 20)
+    row.talk.icon:SetPoint("LEFT", row, "LEFT", 284, 0)
+    Icons.set(row.talk.icon, UI.ICON.talk)
+    row.talk.gfHover = row.talk:CreateTexture(nil, "HIGHLIGHT")
+    row.talk.gfHover:SetAllPoints(row.talk)
+    Icons.set(row.talk.gfHover, "Interface\\QuestFrame\\UI-QuestTitleHighlight")
+    if row.talk.gfHover.SetBlendMode then row.talk.gfHover:SetBlendMode("ADD") end
+    row.talk.tip = UI.TALK_TIP
+    row.talk:SetScript("OnEnter", function(self) UI.hint(self, { "密語", UI.TALK_TIP }) end)
+    row.talk:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    row.talk:SetScript("OnClick", function() if row.view then UI.whisperOther(row.view) end end)
     -- GF-UI-B (GF-UI-A §2.9 item 2): materials 28 px, the coin 20 px.
     row.mats = {}
     for k = 1, 5 do
@@ -433,7 +460,7 @@ local function newRow(i)
     row.buttons = {}
     -- GF-002-E: the buttons follow each other by their measured names.
     UI.ROW_BUTTON_X = 700
-    for k = 1, 3 do
+    for k = 1, 4 do -- GF-006-F: four (修改 or 看修改 next to the three before)
         local b = iconButton(row, ns.ROW_ICON, "deal", nil)
         b:SetPoint("LEFT", row, "LEFT", UI.ROW_BUTTON_X, 0)
         -- GF-UI-B: the action bar's cooldown swirl while a press can be undone (5 s).
@@ -478,6 +505,7 @@ local function fillRow(row, data, i)
     local parts = { row.att, row.item, row.qty, row.cls, row.who, row.coin, row.fee, row.state }
     if data.header then
         for _, w in ipairs(parts) do w:Hide() end
+        row.talk:Hide()
         for _, m in ipairs(row.mats) do m:Hide() end
         for _, b in ipairs(row.buttons) do b:Hide() end
         row.head:SetText(data.header)
@@ -514,6 +542,8 @@ local function fillRow(row, data, i)
         row.who:SetTextColor(c[1], c[2], c[3])
         if m and m.online then row.who:SetText(row.who:GetText() .. " " .. UI.tex("online", 16)) end
     end
+    -- GF-006-F: 密語 the other side (not on a test order or an order nobody took yet).
+    if UI.whisperTarget(v, me) then row.talk:Show() else row.talk:Hide() end
     -- Materials the customer gives (ticked) and the ones the crafter gives.
     local r = v.recipe and P().cachedReagents(v.recipe)
     local k = 0
@@ -535,7 +565,9 @@ local function fillRow(row, data, i)
     end
     for j = k + 1, #row.mats do row.mats[j]:Hide() end
     -- Review 5-3: the fee the customer wrote; at 0 the quote only says free / not filled in.
-    showFee(row.coin, row.fee, v.fee > 0 and v.fee or (v.feeQuoted == nil and nil or 0))
+    -- GF-006-F: an order with a 下單價格 shows it (0 = free); older orders their fee, as before.
+    local pay = O().priceOf(v)
+    showFee(row.coin, row.fee, pay > 0 and pay or ((v.price ~= nil or v.feeQuoted ~= nil) and 0 or nil))
     if v.paid then row.fee:SetText(row.fee:GetText() .. " " .. UI.tex("deal", 16)) end
     -- State icon; a crafter's close carries a small hammer, a cancel the canceller's class.
     setIcon(row.state.tex, v.state)
@@ -572,6 +604,7 @@ local function fillRow(row, data, i)
             else setIcon(b.tex, spec.icon); b.tip = spec.tip end
             UI.setSwirl(b, pendingPress[key] and (type(pendingPress[key]) == "number" and pendingPress[key] or clock()) or nil)
             setLabel(b, b.tip)
+            b.tipLines = UI.HINT[name]
             if spec.hammer then setIcon(b.badge, "hammer") else b.badge:Hide() end
             if b.onClick ~= b.pressClick then b:SetScript("OnClick", b.pressClick); b.onClick = b.pressClick end
             b.action = name
@@ -722,6 +755,7 @@ local function refreshProfBar()
         setLabel(b, on and "接單" or "不接")
         if b.label.SetTextColor then if on then b.label:SetTextColor(1, 0.82, 0) else b.label:SetTextColor(0.6, 0.6, 0.6) end end
         showFee(b.feeTex, b.feeText, sv.fees[skill])
+        -- GF-006-F: no 含料 / 自備料 here (the bar has no room); 我的服務 and the fee window show it.
         if UI.feeKind(sv.fees[skill]) == "free" then b.feeText:SetText("免費") end
         b.feeButton.skill = skill
         b.feeButton:SetScript("OnClick", function(self) UI.editFee({ skill = self.skill }) end)
@@ -897,7 +931,8 @@ UI.POPUP_NAME = "GreenFangToolkit_OrderPopup"
 local popup
 -- draft = { recipe, skill, item, qty, crafter (author or "*"), crafters, reagents,
 --   mats = { [itemID] = true (I bring all) | count (GF-006-D: I bring that many) },
---   fee, feeQuoted, feeEdited }
+--   feeQuoted, feeMats (the crafter's reference fee and whether it includes the
+--   materials), price (GF-006-F: 下單價格, nil = empty), priceEdited }
 local draft
 
 ---------------------------------------------------------------------------
@@ -931,6 +966,18 @@ UI.TEXT = {
     marketLabel = "拍賣場價",
     marketAddon = "拍賣插件的價格",
     scanName = "掃描行情",
+    -- GF-006-F (owner 2026-11-29): 建議價格 (a reference) and 下單價格 (what I pay).
+    sugMats = "材料 ",
+    sugAllBrought = "材料全部自帶",
+    sugNoList = "材料還不知道",
+    sugFee = "工錢 ",
+    sugQuote = "工匠報價 ",
+    sugFeeUnset = "工錢未定",
+    sugWithMats = "（含料）",
+    sugNoMats = "（不含料）",
+    sugGuild = "（公會單，看誰接）",
+    free = "免費",
+    priceMissing = "請先填這一格：你出的總價",
 }
 UI.HINT = {
     product = { "成品", "這張單要做的東西。滑鼠移上去看物品說明。" },
@@ -941,12 +988,16 @@ UI.HINT = {
     matsCost = { "材料費", "沒自帶的材料，照價格估的費用（給工匠的材料錢）。",
         "價格依序從這裡找：1. 商人賣的價格（你逛過賣它的商人）；2. 拍賣插件；3. 拍賣場的「掃描行情」（你或會友 7 天內掃的）。",
         "前面有「＞」＝有材料查不到價格，沒算進去，實際會更多；全部都查不到時寫「無法估價」。" },
-    fee = { "工錢", "給工匠的手工費，可以自己改。",
-        "紅色問號＝工匠沒填工錢；禮物＝工匠寫免費。" },
-    total = { "合計", "材料費＋工錢。前面有「＞」＝有材料沒有價格，實際會更多；材料全部沒有價格時寫「無法估價」。" },
+    suggest = { "建議價格", "只是參考：工匠要準備的材料估價，加上這位工匠自己標的工錢。",
+        "工匠標「含料」時，他的報價已經包含材料，不會再加材料費。",
+        "公會單、或工匠沒填工錢時，只算材料，寫「工錢未定」。",
+        "「下單價格」才是你出的價。" },
+    price = { "下單價格", "你願意付給工匠的全部金額（材料加手工，一個總價），一定要填。",
+        "算得出完整的建議價格時，會先幫你填好，可以自己改；算不出來時是空白，請和工匠談好再填。",
+        "「建議價格」只是參考，這一格才是你出的價；工匠交易時收到這個金額就算付清。" },
     scan = { "掃描行情", "按一下，工具箱就記下目前拍賣場所有物品的價格，用來估下單時的材料費和行情；掃完會自動分享給公會。",
         "掃描時遊戲不會卡，可以繼續逛；按右鍵停止。開始、完成或沒辦法掃，聊天框都會說一行。" },
-    market = { "行情", "這個成品在拍賣場最近的價格，用來和合計比較，看自己做划不划算。",
+    market = { "行情", "這個成品在拍賣場最近的價格，用來和建議價格比較，看自己做划不划算。",
         "括號寫價格是多久以前的、從哪來：「3 小時前掃描」＝你自己掃的；「2 天前，會友分享」＝會友掃了分享給你。3 天以上的舊價格是橘色。",
         "怎麼有行情：找拍賣師打開拍賣場，拍賣場視窗右上角外側會多一顆「掃描行情」按鈕（右邊放不下時在左邊或視窗裡，找不到拍賣場視窗時在螢幕上方中間），按一下，工具箱就記下目前拍賣場的價格，用來估材料費和行情。",
         "拍賣場開著時，這裡「行情」旁也會有「掃描行情」可以直接按。公會裡有人掃過也會自動分享給你。",
@@ -1051,15 +1102,54 @@ function UI.reagentsArrived(recipe)
     return true
 end
 
--- The fee field follows the chosen crafter's quote (R-4.5): nil -> 0, marked unset.
+-- The chosen crafter's reference fee (R-4.5) and whether it includes the
+-- materials. GF-006-F: choosing another crafter starts the 下單價格 over
+-- (it follows the 建議價格 again until I type in it).
 function UI.applyFee(d)
     if d.crafter == "*" then
-        d.feeQuoted = O().lowestFee(d.crafters, d.skill, d.recipe)
+        d.feeQuoted, d.feeMats = O().lowestFee(d.crafters, d.skill, d.recipe)
     else
-        d.feeQuoted = O().feeFor(S().guidOf(d.crafter), d.skill, d.recipe)
+        d.feeQuoted, d.feeMats = O().feeFor(S().guidOf(d.crafter), d.skill, d.recipe)
     end
-    d.fee = d.feeQuoted or 0
-    d.feeEdited = false
+    d.feeMats = d.feeMats and true or false
+    d.price, d.priceEdited = nil, false
+end
+
+-- GF-006-F: the 建議價格 (pure). Returns { amount (copper or nil), lower
+-- (a price is missing: at least), text (how it was found, one line),
+-- complete (true when it can fill the 下單價格 by itself) }.
+--   named crafter, fee 含料:   amount = fee                「工匠報價 X（含料）」
+--   named crafter, fee 不含料: amount = materials + fee    「材料 X＋工錢 Y（不含料）」
+--   guild order / no fee:     amount = materials          「材料 X，工錢未定」
+function UI.suggestOf(d, est)
+    local T = UI.TEXT
+    local function feeWord(f) return f == 0 and T.free or UI.money(f) end
+    local mats, matsAmount, matsLower
+    if est.noList then mats = T.sugNoList
+    elseif UI.noEstimate(est) then mats = T.sugMats .. T.noEstimate
+    elseif (est.total or 0) == 0 and not est.unknown then mats, matsAmount = T.sugAllBrought, 0
+    else
+        matsAmount, matsLower = est.total or 0, est.unknown and true or false
+        mats = T.sugMats .. (matsLower and "＞" or "") .. UI.money(matsAmount)
+    end
+    local fee = d.crafter ~= "*" and d.feeQuoted or nil
+    if fee == nil then
+        local text = mats .. "，" .. T.sugFeeUnset
+        if d.crafter == "*" then text = text .. T.sugGuild end
+        return { amount = matsAmount, lower = matsLower, text = text, complete = false }
+    end
+    if d.feeMats then
+        return { amount = fee, lower = false, text = T.sugQuote .. feeWord(fee) .. T.sugWithMats, complete = true }
+    end
+    local text = mats .. "＋" .. T.sugFee .. feeWord(fee) .. T.sugNoMats
+    if not matsAmount then return { amount = nil, lower = false, text = text, complete = false } end
+    return { amount = matsAmount + fee, lower = matsLower, text = text, complete = not matsLower }
+end
+
+-- The 建議價格 line: the amount (「＞」 = at least), then how it was found.
+function UI.suggestText(sg)
+    if not sg.amount or not sg.complete and sg.text:find(UI.TEXT.sugFeeUnset, 1, true) then return sg.text end
+    return (sg.lower and "＞" or "") .. UI.money(sg.amount) .. "  ＝  " .. sg.text
 end
 
 function UI.estimateOf(d)
@@ -1079,14 +1169,20 @@ function UI.submit(d)
         local n = UI.bringOf(d, x.id, x.n * crafts)
         if n > 0 then mats[x.id] = n end
     end
+    -- GF-006-F: the 下單價格 must be filled in (0 is allowed: free); else the
+    -- form stays open and says so next to that field.
+    if d.price == nil then
+        UI.priceProblem(UI.TEXT.priceMissing)
+        return nil, "no-price"
+    end
     local est = UI.estimateOf(d)
     -- Review 5-1 (contract): no quote when it cannot be computed (no list, or a price missing).
     local quote = (not est.noList and not est.unknown) and est.total or nil
     local id, why = O().place({ recipe = d.recipe, item = d.item, skill = d.skill, qty = d.qty, crafter = d.crafter,
-        mats = mats, fee = d.fee or 0, feeQuoted = d.feeQuoted, quote = quote })
+        mats = mats, price = d.price, feeQuoted = d.feeQuoted, feeMats = d.feeMats, quote = quote })
     if not id then
         -- Review 1-2: never pretend; the popup stays open with a red cross.
-        if popup and popup.total then popup.total:SetText(UI.tex("cancel", 16)) end
+        if popup and popup.priceNote then popup.priceNote:SetText(UI.tex("cancel", 16)) end
         return nil, why
     end
     if popup then popup:Hide() end
@@ -1316,19 +1412,7 @@ local function drawPopup(keepBoxes)
     drawMats(popup, d, est, keepBoxes)
     popup.matsCost:SetText(UI.matsCostText(est))
     popup.matsIcon.hintExtra = est.unknown and { UI.TEXT.lowerBound } or nil
-    if not d.feeEdited then popup.fee.set(d.fee) end
-    if not Icons.setProfessionIcon(popup.feeIcon.tex, { skillLineID = d.skill }) then setIcon(popup.feeIcon.tex, "making") end
-    local kind = UI.feeKind(d.feeEdited and d.fee or d.feeQuoted)
-    popup.feeKind:Hide()
-    popup.feeIcon.hintExtra = nil
-    if kind == "unset" and not d.feeEdited then
-        setIcon(popup.feeKind, "unknown"); popup.feeKind.tip = "工匠沒有填工錢"
-        popup.feeIcon.hintExtra = { "這位工匠沒填工錢：先和工匠談好再填。" }
-    elseif kind == "free" and not d.feeEdited then
-        setIcon(popup.feeKind, "free"); popup.feeKind.tip = "免費"
-        popup.feeIcon.hintExtra = { "工匠寫了免費。" }
-    end
-    popup.total:SetText(UI.totalText(est, d.fee))
+    UI.drawPrice(d, est)
     local text, source, old = UI.marketText(d.item)
     -- GF-006-E: no market yet and the auction house open: scan from here.
     local canScan = source == "none" and P().ah.open and true or false
@@ -1341,6 +1425,34 @@ local function drawPopup(keepBoxes)
     else popup.market:SetTextColor(1, 1, 1) end
 end
 UI.drawPopup = drawPopup
+
+-- GF-006-F: 建議價格 and 下單價格. Until I type in 下單價格 it follows a
+-- complete 建議價格 (else it stays empty).
+function UI.drawPrice(d, est)
+    if not popup then return end
+    local sg = UI.suggestOf(d, est or UI.estimateOf(d))
+    d.suggest = sg
+    popup.suggest:SetText(UI.suggestText(sg))
+    if sg.complete then popup.suggest:SetTextColor(1, 1, 1) else ns.setTextColor(popup.suggest, "muted") end
+    if not d.priceEdited then
+        d.price = sg.complete and sg.amount or nil
+        if d.price then popup.price.set(d.price) else popup.price.clear() end
+    end
+    if not Icons.setProfessionIcon(popup.priceIcon.tex, { skillLineID = d.skill }) then setIcon(popup.priceIcon.tex, "making") end
+    if d.price ~= nil then UI.priceProblem(nil) end
+end
+
+-- The words next to 下單價格 (red), nil = none.
+function UI.priceProblem(text)
+    if not (popup and popup.priceNote) then return end
+    popup.priceNote:SetText(text or "")
+    if text then
+        ns.setTextColor(popup.priceNote, "bad")
+        ns.setTextColor(popup.fieldStrings["下單價格"], "bad")
+    else
+        ns.setTextColor(popup.fieldStrings["下單價格"], "gold")
+    end
+end
 
 -- GF-002-D: a field name in front of every row (owner: icons alone are not understood).
 -- GF-002-E: the normal font, no fixed width, one line.
@@ -1364,10 +1476,10 @@ function UI.controlX(names)
     return UI.FIELD_X + w + 18
 end
 
--- GF-UI-C (owner: one grid): 行情 has its own row under 合計 (it is compared with it),
+-- GF-UI-C (owner: one grid): 行情 has its own row at the bottom (GF-006-F: under 下單價格),
 -- every field name at FIELD_X, every control at the same X.
 -- GF-006-D: 材料 is a small table (one row per material) between 對象 and 材料費.
-UI.ORDER_FIELDS = { "成品", "數量", "對象", "材料", "材料費", "工錢", "合計", "行情" }
+UI.ORDER_FIELDS = { "成品", "數量", "對象", "材料", "材料費", "建議價格", "下單價格", "行情" }
 UI.POPUP_W = 720
 local function createPopup()
     if popup then return popup end
@@ -1452,21 +1564,29 @@ local function createPopup()
     Icons.set(f.matsIcon.tex, UI.ICON.bag)
     f.matsCost = ns.freeText(f:CreateFontString(nil, "ARTWORK", ns.LABEL_FONT))
     f.matsCost:SetPoint("LEFT", f.matsIcon, "RIGHT", 6, 0)
-    UI.fieldLabel(f, "工錢", UI.FIELD_X, y(6) - 8)
-    f.feeIcon = UI.hintIcon(f, 22, UI.HINT.fee)
-    f.feeIcon:SetPoint("TOPLEFT", f, "TOPLEFT", X, y(6) - 6)
-    f.fee = UI.moneyBoxes(f, X + 54, y(6) - 2, function()
+    -- GF-006-F (owner 2026-11-29): 工錢 and 合計 are gone. 建議價格 (read only)
+    -- says how a fair price is made up; 下單價格 is the one total I pay.
+    UI.fieldLabel(f, "建議價格", UI.FIELD_X, y(6) - 8)
+    f.suggestIcon = UI.hintIcon(f, 22, UI.HINT.suggest)
+    f.suggestIcon:SetPoint("TOPLEFT", f, "TOPLEFT", X, y(6) - 6)
+    Icons.set(f.suggestIcon.tex, UI.ICON.scan)
+    f.suggest = ns.freeText(f:CreateFontString(nil, "ARTWORK", ns.LABEL_FONT))
+    f.suggest:SetPoint("LEFT", f.suggestIcon, "RIGHT", 6, 0)
+    UI.fieldLabel(f, "下單價格", UI.FIELD_X, y(7) - 8)
+    f.priceIcon = UI.hintIcon(f, 22, UI.HINT.price)
+    f.priceIcon:SetPoint("TOPLEFT", f, "TOPLEFT", X, y(7) - 6)
+    f.price = UI.moneyBoxes(f, X + 54, y(7) - 2, function()
         if not draft then return end
-        draft.fee, draft.feeEdited = f.fee.get() or 0, true
-        popup.total:SetText(UI.totalText(UI.estimateOf(draft), draft.fee))
+        draft.price, draft.priceEdited = f.price.get(), true
+        if draft.price ~= nil then UI.priceProblem(nil) end
     end)
-    f.feeKind = f:CreateTexture(nil, "OVERLAY"); f.feeKind:SetSize(16, 16)
-    f.feeKind:SetPoint("LEFT", f.feeIcon, "RIGHT", 4, 0)
-    UI.fieldLabel(f, "合計", UI.FIELD_X, y(7) - 8)
-    f.sumIcon = f:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
-    f.sumIcon:SetPoint("TOPLEFT", f, "TOPLEFT", X, y(7) - 6); f.sumIcon:SetText("")
-    f.total = ns.freeText(f:CreateFontString(nil, "ARTWORK", "GameFontHighlightLarge"))
-    f.total:SetPoint("TOPLEFT", f, "TOPLEFT", X, y(7) - 6)
+    for _, b in ipairs(f.price) do
+        b.fieldNamed = "下單價格"
+        b:SetScript("OnEnter", function(self) UI.hint(self, UI.HINT.price) end)
+        b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    end
+    f.priceNote = ns.freeText(f:CreateFontString(nil, "ARTWORK", ns.LABEL_FONT))
+    f.priceNote:SetPoint("TOPLEFT", f, "TOPLEFT", X + 54 + 3 * 84, y(7) - 8)
     UI.fieldLabel(f, "行情", UI.FIELD_X, y(8) - 8)
     -- GF-001-D16 (owner: 「前面的金幣圖案容易讓人誤會」): the words 「拍賣場價：」
     -- instead of a coin; they carry the same hint by the mouse.
@@ -1505,9 +1625,9 @@ function UI.pickCrafter(owner)
     local items = {}
     for _, m in ipairs(draft.crafters) do
         local a = S().authorOf(m.guid)
-        local fee = O().feeFor(m.guid, draft.skill, draft.recipe)
+        local fee, withMats = O().feeFor(m.guid, draft.skill, draft.recipe)
         local mark = O().isActive(m.guid, draft.skill) and (UI.tex("hammer") .. " ") or ""
-        local feeText = fee == nil and "  ?" or (fee == 0 and "  免費" or ("  " .. UI.money(fee)))
+        local feeText = fee == nil and "  ?" or ("  " .. UI.feeText(fee, withMats))
         if m.self then mark = ns.GameIcons.markup("test", 18) .. " 測試 " end
         items[#items + 1] = { text = mark .. ns.shortName(m.name) .. (m.online and (" " .. UI.tex("online", 16)) or "") .. feeText,
             fn = function() draft.crafter = a; UI.applyFee(draft); drawPopup() end }
@@ -1533,6 +1653,331 @@ end
 function UI.draft() return draft end
 
 ---------------------------------------------------------------------------
+-- GF-006-F 密語 (owner 2026-11-29: 「提出修改＋密語鈕」): the other side of an
+-- order. Like 黑箱「聯絡」: the roster's name as it is (this server's names
+-- carry no realm), the whisper box opens with one line in it, the player
+-- presses Enter; nothing is sent by the toolkit.
+---------------------------------------------------------------------------
+
+UI.TALK_TIP = "點名字（或名字後面的對話圖示）：打開和對方的密語框，第一句幫你寫好，按 Enter 才送出。"
+local function chatUtil(modern, legacy)
+    if type(ChatFrameUtil) == "table" and type(ChatFrameUtil[modern]) == "function" then return ChatFrameUtil[modern] end
+    if type(_G[legacy]) == "function" then return _G[legacy] end
+    return nil
+end
+-- The member to whisper about order v, or nil (myself, nobody yet, a test order).
+function UI.whisperTarget(v, me)
+    if not v or v.test then return nil end
+    me = me or S().selfAuthor()
+    local other = v.customer == me and v.crafter or (v.crafter == me and v.customer) or nil
+    if not other or other == me then return nil end
+    local m = memberOf(other)
+    if not (m and str(m.name) ~= "") then return nil end
+    return m
+end
+function UI.whisperText(v) return "你好，關於委託單「" .. O().notifyItemName(v) .. "」：" end
+function UI.whisperOther(v)
+    local m = UI.whisperTarget(v)
+    if not m then return false end
+    local name, text = str(m.name), UI.whisperText(v)
+    local withText = chatUtil("SendTellWithMessage", "ChatFrame_SendTellWithMessage")
+    if withText and pcall(withText, name, text) then return true end
+    local open = chatUtil("OpenChat", "ChatFrame_OpenChat")
+    if open and pcall(open, "/w " .. name .. " " .. text) then return true end
+    local tell = chatUtil("SendTell", "ChatFrame_SendTell")
+    return tell ~= nil and pcall(tell, name) or false
+end
+
+---------------------------------------------------------------------------
+-- GF-006-F 修改 window (owner 2026-11-29). One small window for both sides:
+--   crafter, nothing open:   the new 下單價格, how many of each material the
+--                            customer brings, one short reason, 「送出提議」
+--   crafter, waiting:        what was proposed, 「撤回提議」
+--   customer, waiting:       the old and the new side by side, 「同意」「不同意」
+-- 密語 sits in it too. Orders.applyPropose / applyAnswer write the halves.
+---------------------------------------------------------------------------
+
+UI.PROPOSE_NAME = "GreenFangToolkit_ProposePopup"
+UI.PROPOSE_FIELDS = { "成品", "下單價格", "材料", "原因" }
+UI.PROPOSE_ROWS = 6
+UI.PROP = {
+    titleEdit = "提出修改", titleView = "修改提議",
+    old = "原本 ", new = "改成 ", same = "（不變）",
+    colNeed = "需要", colOld = "原本自備", colNew = "改成自備",
+    noList = "還不知道要哪些材料：這次只能改價格",
+    send = "送出提議", withdraw = "撤回提議", agree = "同意", disagree = "不同意", talk = "密語", close = "關閉",
+    takes = "送出後也等於接下這張單；對方不同意時，你可以照原內容做或退單。",
+    pending = "已送出，等下單人回覆。",
+    pendingMine = "工匠提出修改，等你回覆：同意就照新內容做，不同意就維持原內容。",
+    declined = "下單人不同意上次的修改：照原內容做，或按「退單」。也可以再提一次。",
+    accepted = "下單人同意了上次的修改，委託已經是新內容。",
+    noPrice = "請填新的下單價格",
+    noChange = "沒有改到任何內容",
+    failed = "沒有送出：",
+    reasonHint = "一句話說明原因（約 15 個字）",
+}
+UI.HINT.propose = { "修改", "工匠發現價格或材料有問題時：改下單價格、改每種材料客人要自備幾個，寫一句原因送給下單人。",
+    "下單人同意，委託就改成新內容；不同意就維持原內容。同一張單一次只有一個提議，送出後可以撤回。" }
+UI.HINT.answer = { "看修改", "工匠想修改這張委託：打開看原本和新的價格、材料，再按「同意」或「不同意」。" }
+
+local prop -- the window
+local propView -- the order it shows
+
+local function propMode(v, me)
+    local p = v.proposal
+    local pending = p and p.status == "pending"
+    local canEdit = O().canPropose(v, me)
+    return {
+        edit = canEdit and not pending,
+        withdraw = canEdit and pending,
+        answer = O().proposalFor(v, me) ~= nil,
+        proposal = p,
+    }
+end
+UI.propMode = propMode
+
+-- The rows of the material table: { id, need, old, new } (new from the proposal, else = old).
+function UI.propRows(v, p)
+    local r = v.recipe and P().cachedReagents(v.recipe)
+    if not r then return nil end
+    local crafts = math.ceil((v.qty or 1) / math.max(1, r.yield or 1))
+    local rows = {}
+    for _, x in ipairs(r.list or {}) do
+        local need = x.n * crafts
+        local old = math.min(need, (v.mats or {})[x.id] or 0)
+        local new = old
+        if p and p.mats then new = math.min(need, p.mats[x.id] or 0) end
+        rows[#rows + 1] = { id = x.id, need = need, old = old, new = new }
+    end
+    return rows
+end
+
+local function propRow(f, i)
+    local y = f.listY - (i - 1) * 30
+    local r = {}
+    r.icon = f:CreateTexture(nil, "ARTWORK"); r.icon:SetSize(24, 24)
+    r.icon:SetPoint("TOPLEFT", f, "TOPLEFT", f.X, y)
+    r.name = ns.freeText(f:CreateFontString(nil, "ARTWORK", ns.LABEL_FONT))
+    r.name:SetPoint("TOPLEFT", f, "TOPLEFT", f.X + 30, y - 4); r.name:SetWidth(170); r.name:SetWordWrap(false)
+    r.need = ns.freeText(f:CreateFontString(nil, "ARTWORK", ns.LABEL_FONT))
+    r.need:SetPoint("TOPLEFT", f, "TOPLEFT", f.X + f.col.need, y - 4)
+    r.old = ns.freeText(f:CreateFontString(nil, "ARTWORK", ns.LABEL_FONT))
+    r.old:SetPoint("TOPLEFT", f, "TOPLEFT", f.X + f.col.old, y - 4)
+    r.box = ns.Theme.editBox(f, 48, 26)
+    r.box:SetPoint("TOPLEFT", f, "TOPLEFT", f.X + f.col.new, y)
+    if r.box.SetNumeric then r.box:SetNumeric(true) end
+    r.box:SetMaxLetters(4)
+    r.box:SetAutoFocus(false)
+    r.newText = ns.freeText(f:CreateFontString(nil, "ARTWORK", ns.LABEL_FONT))
+    r.newText:SetPoint("TOPLEFT", f, "TOPLEFT", f.X + f.col.new, y - 4)
+    f.rows[i] = r
+    return r
+end
+
+local function createProposal()
+    if prop then return prop end
+    local f = ns.popupWindow(UI.PROPOSE_NAME, 640, 470)
+    f:SetPoint("CENTER", 0, 60)
+    f:EnableMouse(true)
+    ns.exclusivePopup(f)
+    local X = UI.controlX(UI.PROPOSE_FIELDS)
+    f.X = X
+    f.col = { need = 210, old = 270, new = 370 }
+    UI.fieldLabel(f, "成品", UI.FIELD_X, -52)
+    f.item = ns.freeText(f:CreateFontString(nil, "ARTWORK", ns.LABEL_FONT))
+    f.item:SetPoint("TOPLEFT", f, "TOPLEFT", X, -52)
+    UI.fieldLabel(f, "下單價格", UI.FIELD_X, -96)
+    f.oldPrice = ns.freeText(f:CreateFontString(nil, "ARTWORK", ns.LABEL_FONT))
+    f.oldPrice:SetPoint("TOPLEFT", f, "TOPLEFT", X, -96)
+    f.price = UI.moneyBoxes(f, X + 190, -90, function() end)
+    for _, b in ipairs(f.price) do b.fieldNamed = "下單價格" end
+    f.newPrice = ns.freeText(f:CreateFontString(nil, "ARTWORK", ns.LABEL_FONT))
+    f.newPrice:SetPoint("TOPLEFT", f, "TOPLEFT", X + 190, -96)
+    UI.fieldLabel(f, "材料", UI.FIELD_X, -144)
+    f.head = {}
+    for key, text in pairs({ need = UI.PROP.colNeed, old = UI.PROP.colOld, new = UI.PROP.colNew }) do
+        local h = ns.freeText(f:CreateFontString(nil, "ARTWORK", ns.DISABLED_FONT))
+        h:SetPoint("TOPLEFT", f, "TOPLEFT", X + f.col[key], -144)
+        h:SetText(text)
+        f.head[key] = h
+    end
+    f.listY = -168
+    f.rows = {}
+    f.noList = ns.freeText(f:CreateFontString(nil, "ARTWORK", ns.DISABLED_FONT))
+    f.noList:SetPoint("TOPLEFT", f, "TOPLEFT", X, -172)
+    local reasonY = f.listY - UI.PROPOSE_ROWS * 30 - 8
+    UI.fieldLabel(f, "原因", UI.FIELD_X, reasonY - 6)
+    f.reason = ns.Theme.editBox(f, 320, 28)
+    f.reason:SetPoint("TOPLEFT", f, "TOPLEFT", X, reasonY)
+    f.reason:SetAutoFocus(false)
+    if f.reason.SetMaxBytes then f.reason:SetMaxBytes(O().REASON_MAX) elseif f.reason.SetMaxLetters then f.reason:SetMaxLetters(15) end
+    f.reason.fieldNamed = "原因"
+    f.reason:SetScript("OnEnter", function(self) UI.hint(self, { "原因", UI.PROP.reasonHint }) end)
+    f.reason:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    f.reasonText = ns.freeText(f:CreateFontString(nil, "ARTWORK", ns.LABEL_FONT))
+    f.reasonText:SetPoint("TOPLEFT", f, "TOPLEFT", X, reasonY - 6)
+    f.status = ns.freeText(f:CreateFontString(nil, "ARTWORK", ns.LABEL_FONT))
+    f.status:SetPoint("TOPLEFT", f, "TOPLEFT", UI.FIELD_X, reasonY - 48)
+    f.status:SetWidth(590)
+    f.talk = UI.textButton(f, UI.PROP.talk, function() if propView then UI.whisperOther(propView) end end, 96)
+    f.talk:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", UI.FIELD_X, 16)
+    f.close = UI.textButton(f, UI.PROP.close, function() f:Hide() end, 96)
+    f.close:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -20, 16)
+    f.send = UI.textButton(f, UI.PROP.send, function() UI.sendProposal() end, 120)
+    f.send:SetPoint("RIGHT", f.close, "LEFT", -10, 0)
+    f.withdraw = UI.textButton(f, UI.PROP.withdraw, function() UI.withdrawProposal() end, 120)
+    f.withdraw:SetPoint("RIGHT", f.close, "LEFT", -10, 0)
+    f.agree = UI.textButton(f, UI.PROP.agree, function() UI.answerProposal(true) end, 96)
+    f.agree:SetPoint("RIGHT", f.close, "LEFT", -10, 0)
+    f.disagree = UI.textButton(f, UI.PROP.disagree, function() UI.answerProposal(false) end, 96)
+    f.disagree:SetPoint("RIGHT", f.agree, "LEFT", -10, 0)
+    f:Hide()
+    prop = f
+    return f
+end
+
+-- Fill the window for order v (from the ledger's latest view).
+function UI.drawProposal()
+    local f, v = prop, propView
+    if not (f and v) then return end
+    v = O().get(v.id) or v
+    propView = v
+    local me = S().selfAuthor()
+    local mode = propMode(v, me)
+    local p = mode.proposal
+    local showNew = p and p.status == "pending" and not mode.edit
+    f.mode = mode
+    if f.TitleText then f.TitleText:SetText(mode.edit and UI.PROP.titleEdit or UI.PROP.titleView) end
+    f.item:SetText(O().notifyItemName(v))
+    local old = O().priceOf(v)
+    f.oldPrice:SetText(UI.PROP.old .. UI.money(old))
+    for i = 1, 3 do if mode.edit then f.price[i]:Show() else f.price[i]:Hide() end end
+    if mode.edit then
+        f.price.set(old); f.newPrice:SetText("")
+    elseif showNew then
+        f.newPrice:SetText(UI.PROP.new .. UI.money(p.price or 0) .. ((p.price or 0) == old and UI.PROP.same or ""))
+        if (p.price or 0) ~= old then ns.setTextColor(f.newPrice, "warn") else f.newPrice:SetTextColor(1, 1, 1) end
+    else
+        f.newPrice:SetText("")
+    end
+    local rows = UI.propRows(v, showNew and p or nil)
+    f.propRowsData = rows
+    f.noList:SetText(rows and "" or UI.PROP.noList)
+    for _, h in pairs(f.head) do if rows then h:Show() else h:Hide() end end
+    for i = 1, math.max(UI.PROPOSE_ROWS, #f.rows) do
+        local data = rows and i <= UI.PROPOSE_ROWS and rows[i] or nil
+        local r = f.rows[i] or (data and propRow(f, i)) or nil
+        if r then
+            if data then
+                r.id, r.needN = data.id, data.need
+                itemIcon(r.icon, data.id)
+                r.name:SetText(UI.itemName(data.id) or UI.TEXT.productLoading)
+                r.need:SetText("x" .. data.need)
+                r.old:SetText(tostring(data.old))
+                if mode.edit then
+                    r.box:SetText(tostring(data.old)); r.box:Show(); r.newText:SetText("")
+                else
+                    r.box:Hide()
+                    r.newText:SetText(showNew and tostring(data.new) or "")
+                    if showNew and data.new ~= data.old then ns.setTextColor(r.newText, "warn") else r.newText:SetTextColor(1, 1, 1) end
+                end
+                for _, w in ipairs({ r.icon, r.name, r.need, r.old, r.newText }) do w:Show() end
+            else
+                for _, w in ipairs({ r.icon, r.name, r.need, r.old, r.newText, r.box }) do w:Hide() end
+                r.id = nil
+            end
+        end
+    end
+    if mode.edit then
+        f.reason:SetText(""); f.reason:Show(); f.reasonText:SetText("")
+    else
+        f.reason:Hide()
+        f.reasonText:SetText(showNew and str(p.reason) or "")
+    end
+    local status = ""
+    if mode.answer then status = UI.PROP.pendingMine
+    elseif mode.withdraw then status = UI.PROP.pending
+    elseif p and p.status == "declined" and mode.edit then status = UI.PROP.declined
+    elseif p and p.status == "accepted" and mode.edit then status = UI.PROP.accepted end
+    if mode.edit and v.state == "waiting" and not v.test then status = UI.PROP.takes end
+    f.status:SetText(status)
+    f.status:SetTextColor(1, 0.82, 0)
+    if mode.edit then f.send:Show() else f.send:Hide() end
+    if mode.withdraw and not mode.answer then f.withdraw:Show() else f.withdraw:Hide() end
+    if mode.answer then f.agree:Show(); f.disagree:Show() else f.agree:Hide(); f.disagree:Hide() end
+    -- A test order to myself: both sides in one window (撤回 left of 不同意).
+    if mode.answer and mode.withdraw then
+        f.withdraw:ClearAllPoints(); f.withdraw:SetPoint("RIGHT", f.disagree, "LEFT", -10, 0); f.withdraw:Show()
+    else
+        f.withdraw:ClearAllPoints(); f.withdraw:SetPoint("RIGHT", f.close, "LEFT", -10, 0)
+    end
+    if UI.whisperTarget(v, me) then f.talk:Show() else f.talk:Hide() end
+end
+
+function UI.openProposal(v)
+    if not v then return nil end
+    createProposal()
+    propView = v
+    prop:Show()
+    UI.drawProposal()
+    return prop
+end
+function UI.proposalWindow() return prop end
+
+local function propSay(text)
+    if prop then prop.status:SetText(text); ns.setTextColor(prop.status, "bad") end
+end
+
+-- 送出提議: the new price, the materials the customer brings, the reason.
+function UI.sendProposal()
+    local f, v = prop, propView
+    if not (f and v and f.mode and f.mode.edit) then return nil, "mode" end
+    local price = f.price.get()
+    if price == nil then propSay(UI.PROP.noPrice); return nil, "no-price" end
+    local mats, changed = {}, price ~= O().priceOf(v)
+    if f.propRowsData then
+        for i, data in ipairs(f.propRowsData) do
+            local r = f.rows[i]
+            local n = data.old
+            if r and i <= UI.PROPOSE_ROWS then n = math.max(0, math.min(data.need, tonumber(str(r.box:GetText())) or 0)) end
+            if n > 0 then mats[data.id] = n end
+            if n ~= data.old then changed = true end
+        end
+    else
+        for id, n in pairs(v.mats or {}) do mats[id] = n end
+    end
+    if not changed then propSay(UI.PROP.noChange); return nil, "no-change" end
+    local ok, why = O().crafter(v, "propose", { price = price, mats = mats, reason = f.reason:GetText() })
+    if not ok then propSay(UI.PROP.failed .. tostring(why)); return nil, why end
+    f:Hide()
+    UI.refresh()
+    return true
+end
+
+function UI.withdrawProposal()
+    local f, v = prop, propView
+    if not (f and v) then return nil end
+    local ok, why = O().crafter(v, "withdraw")
+    if not ok then propSay(UI.PROP.failed .. tostring(why)); return nil, why end
+    f:Hide()
+    UI.refresh()
+    return true
+end
+
+function UI.answerProposal(yes)
+    local f, v = prop, propView
+    if not (f and v) then return nil end
+    v = O().get(v.id) or v
+    local p = O().proposalFor(v, S().selfAuthor())
+    if not p then UI.drawProposal(); return nil, "none" end
+    local ok, why = O().customer(v.id, yes and "agree" or "disagree", p)
+    if not ok then propSay(UI.PROP.failed .. tostring(why)); return nil, why end
+    f:Hide()
+    UI.refresh()
+    return true
+end
+
+---------------------------------------------------------------------------
 -- Fee popup (R-4.3): profession default or one recipe; 「清除」 = not filled in.
 ---------------------------------------------------------------------------
 
@@ -1542,16 +1987,25 @@ local feePopup, feeTarget
 function UI.editFee(target)
     feeTarget = target
     if not feePopup then
-        local f = ns.popupWindow(UI.FEE_NAME, 480, 200)
+        local f = ns.popupWindow(UI.FEE_NAME, 520, 250)
         f:SetPoint("CENTER", 0, 120)
         f:EnableMouse(true)
         ns.exclusivePopup(f)
         if f.TitleText then f.TitleText:SetText("工錢") end
         UI.fieldLabel(f, "工錢", UI.FIELD_X, -52)
-        local X = UI.controlX({ "工錢" })
+        local X = UI.controlX(UI.FEE_FIELDS)
         f.icon = f:CreateTexture(nil, "ARTWORK"); f.icon:SetSize(ns.ICON, ns.ICON)
         f.icon:SetPoint("TOPLEFT", f, "TOPLEFT", X, -44)
         f.boxes = moneyBoxes(f, X + 46, -46, function() end)
+        -- GF-006-F (owner 2026-11-29): does this fee include the materials?
+        -- Two choices, one is always on; 不含材料 by default.
+        UI.fieldLabel(f, "材料", UI.FIELD_X, -52 - ns.WINDOW_ROW)
+        f.noMats = ns.checkBox(f, UI.FEE_MATS[1], X, -46 - ns.WINDOW_ROW, function() UI.setFeeMats(false) end)
+        f.withMats = ns.checkBox(f, UI.FEE_MATS[2], X + 220, -46 - ns.WINDOW_ROW, function() UI.setFeeMats(true) end)
+        for _, c in ipairs({ f.noMats, f.withMats }) do
+            c:SetScript("OnEnter", function(self) UI.hint(self, UI.HINT.feeMats) end)
+            c:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        end
         f.save = UI.textButton(f, "確定", function() UI.saveFee(f.boxes.get()) end, 96)
         f.save:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -20, 16)
         f.free = UI.textButton(f, "免費", function() UI.saveFee(0) end, 96)
@@ -1562,24 +2016,40 @@ function UI.editFee(target)
         feePopup = f
     end
     local sv = O().services(S().selfAuthor())
-    local current
+    local current, withMats
     if target.recipe then
-        current = sv.recipeFees[target.recipe]
+        current, withMats = sv.recipeFees[target.recipe], sv.recipeMats and sv.recipeMats[target.recipe]
         ns.Recipes.setIcon(feePopup.icon, target.recipe, target.skill)
     else
-        current = sv.fees[target.skill]
+        current, withMats = sv.fees[target.skill], sv.feeMats and sv.feeMats[target.skill]
         Icons.setProfessionIcon(feePopup.icon, { skillLineID = target.skill })
     end
     feePopup.boxes.set(current or 0)
+    UI.setFeeMats(withMats == true)
     feePopup:Show()
     return feePopup
 end
 
--- fee nil = not filled in (R-4.4).
-function UI.saveFee(fee)
+-- GF-006-F: the 材料 choice in the fee window (one of the two is on).
+UI.FEE_FIELDS = { "工錢", "材料" }
+UI.FEE_MATS = { "不含材料（客人自備）", "含材料" }
+UI.HINT.feeMats = { "材料", "這個工錢含不含材料，給下單的人參考。",
+    "不含材料（客人自備）：工錢只算手工，材料由客人帶來或另外算材料費。",
+    "含材料：材料由你準備，工錢已經包含材料錢。",
+    "工匠配方頁會寫成「（含料）」或「（自備料）」。" }
+function UI.setFeeMats(on)
+    if not feePopup then return end
+    feePopup.feeMats = on and true or false
+    feePopup.noMats.set(not on)
+    feePopup.withMats.set(on)
+end
+
+-- fee nil = not filled in (R-4.4). GF-006-F: withMats (default: the window's choice).
+function UI.saveFee(fee, withMats)
     local t = feeTarget
     if not t then return end
-    if t.recipe then O().setRecipeFee(t.recipe, fee, t.skill) else O().setFee(t.skill, fee) end
+    if withMats == nil then withMats = feePopup and feePopup.feeMats or false end
+    if t.recipe then O().setRecipeFee(t.recipe, fee, t.skill, withMats) else O().setFee(t.skill, fee, withMats) end
     if feePopup then feePopup:Hide() end
     UI.refresh()
     if t.back == "services" then UI.openServices() end
@@ -1595,11 +2065,14 @@ end
 UI.SERVICES_NAME = "GreenFangToolkit_ServicesPopup"
 UI.SERVICES_FIELDS = { "專業", "接單", "工錢" }
 
-function UI.feeText(fee)
+-- GF-006-F: withMats (true / false) adds 「（含料）」 / 「（自備料）」; nil adds nothing.
+UI.FEE_TAG = { [true] = "（含料）", [false] = "（自備料）" }
+function UI.feeText(fee, withMats)
     local kind = UI.feeKind(fee)
     if kind == "unset" then return "沒填" end
-    if kind == "free" then return "免費" end
-    return UI.money(fee)
+    local tag = withMats ~= nil and UI.FEE_TAG[withMats and true or false] or ""
+    if kind == "free" then return "免費" .. tag end
+    return UI.money(fee) .. tag
 end
 
 function UI.drawServices()
@@ -1622,7 +2095,7 @@ function UI.drawServices()
             r.fee = ns.freeText(f:CreateFontString(nil, "ARTWORK", ns.LABEL_FONT))
             r.fee:SetPoint("TOPLEFT", f, "TOPLEFT", f.colFee + 24, y - 2)
             r.edit = UI.textButton(f, "工錢", function() UI.editFee({ skill = r.skill, back = "services" }) end)
-            r.edit:SetPoint("TOPLEFT", f, "TOPLEFT", f.colFee + 150, y + 4)
+            r.edit:SetPoint("TOPLEFT", f, "TOPLEFT", f.colFee + 210, y + 4) -- GF-006-F: room for 「（自備料）」
             f.rows[i] = r
         end
         r.skill = skill
@@ -1630,7 +2103,8 @@ function UI.drawServices()
         r.name:SetText(ns.Data.skillName(nil, skill) or tostring(skill))
         r.active.set(sv.active[skill] == true)
         showFee(r.feeTex, r.fee, sv.fees[skill])
-        r.fee:SetText(UI.feeText(sv.fees[skill]))
+        if sv.fees[skill] ~= nil then r.fee:SetText(UI.feeText(sv.fees[skill], sv.feeMats and sv.feeMats[skill] == true))
+        else r.fee:SetText(UI.feeText(nil)) end
         for _, w in ipairs({ r.icon, r.name, r.active, r.active.label, r.fee, r.edit }) do w:Show() end
     end
     for i = #skills + 1, #f.rows do
@@ -1643,7 +2117,7 @@ end
 
 function UI.openServices()
     if not UI.servicesPopup then
-        local f = ns.popupWindow(UI.SERVICES_NAME, 620, 260)
+        local f = ns.popupWindow(UI.SERVICES_NAME, 680, 260)
         f:SetPoint("CENTER", 0, 80)
         f:EnableMouse(true)
         ns.exclusivePopup(f)
@@ -1775,7 +2249,7 @@ function UI.tradeChanged()
         itemIcon(r.icon, v.item, v.skill)
         local moving = (v.customer == me and got[v.item] or gave[v.item]) or 0
         local done = math.min(v.qty, v.progress + moving)
-        r.text:SetText("x" .. v.qty .. "  " .. done .. "/" .. v.qty .. "   " .. UI.money(v.fee))
+        r.text:SetText("x" .. v.qty .. "  " .. done .. "/" .. v.qty .. "   " .. UI.money(O().priceOf(v)))
         setIcon(r.state, done >= v.qty and "deal" or "waiting")
         r:Show()
     end

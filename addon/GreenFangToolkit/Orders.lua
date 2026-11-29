@@ -49,7 +49,15 @@ Orders.now = now
 ---------------------------------------------------------------------------
 
 -- Numeric fields (base 36 on the wire); everything else is a string.
+-- GF-006-F: pr = 下單價格 (the total the customer pays; fe carries the same
+-- number so 0.16.24 and older read it as the fee), fm = 1 when the crafter's
+-- quoted fee (fq) included the materials.
+-- GF-006-F 提出修改: the crafter's J carries xp (proposed price), xm (proposed
+-- materials the customer brings, "0" = none), xr (one short reason, text) and
+-- xt (when it was proposed: the proposal's id); the customer's W answers with
+-- xa = xt (同意) or xd = xt (不同意) and xs (when answered).
 local NUM = { ver = true, cr = true, rc = true, it = true, q = true, fe = true, fq = true, qt = true,
+    pr = true, fm = true, xp = true, xt = true, xa = true, xd = true, xs = true,
     sk = true, sa = true, gt = true, gv = true, ac = true, dt = true, lt = true, rt = true }
 
 function Orders.encodeEntry(e)
@@ -121,6 +129,8 @@ function Orders.decodeMats(s)
 end
 
 -- Services (O): "a=164.171,f164=<fee>,r2660=<fee>" (fees base 36; 0 = free).
+-- GF-006-F: "mf164=1" / "mr2660=1" = that fee includes the materials (含料);
+-- no key = the customer brings them (自備料). Old versions skip these keys.
 function Orders.encodeServices(sv)
     local active = {}
     for skill, on in pairs(sv.active or {}) do if on then active[#active + 1] = skill end end
@@ -143,10 +153,16 @@ function Orders.encodeServices(sv)
         local skill = sv.recipeSkill and sv.recipeSkill[id]
         out[#out + 1] = "r" .. id .. (skill and ("s" .. skill) or "") .. "=" .. b36(sv.recipeFees[id])
     end
+    for _, skill in ipairs(fk) do
+        if sv.feeMats and sv.feeMats[skill] then out[#out + 1] = "mf" .. skill .. "=1" end
+    end
+    for _, id in ipairs(rk) do
+        if sv.recipeMats and sv.recipeMats[id] then out[#out + 1] = "mr" .. id .. "=1" end
+    end
     return table.concat(out, ",")
 end
 function Orders.decodeServices(s)
-    local sv = { active = {}, fees = {}, recipeFees = {}, recipeSkill = {} }
+    local sv = { active = {}, fees = {}, recipeFees = {}, recipeSkill = {}, feeMats = {}, recipeMats = {} }
     for field in str(s):gmatch("[^,]+") do
         local k, v = field:match("^(%w+)=(.*)$")
         if k == "a" then
@@ -159,8 +175,15 @@ function Orders.decodeServices(s)
             local id, skill = k:match("^r(%d+)s(%d+)$")
             sv.recipeFees[tonumber(id)] = unb36(v)
             sv.recipeSkill[tonumber(id)] = tonumber(skill)
+        elseif k and k:match("^mf%d+$") and v == "1" then
+            sv.feeMats[tonumber(k:sub(3))] = true
+        elseif k and k:match("^mr%d+$") and v == "1" then
+            sv.recipeMats[tonumber(k:sub(3))] = true
         end
     end
+    -- A flag without its fee means nothing (the fee was cleared).
+    for skill in pairs(sv.feeMats) do if sv.fees[skill] == nil then sv.feeMats[skill] = nil end end
+    for id in pairs(sv.recipeMats) do if sv.recipeFees[id] == nil then sv.recipeMats[id] = nil end end
     return sv
 end
 
@@ -203,7 +226,7 @@ local svCache = {}
 -- change the result must copy it first (setActive/setFee do).
 function Orders.services(a)
     local rec = a and led:get(a, "O")
-    if not rec then return { active = {}, fees = {}, recipeFees = {}, recipeSkill = {} } end
+    if not rec then return { active = {}, fees = {}, recipeFees = {}, recipeSkill = {}, feeMats = {}, recipeMats = {} } end
     local c = svCache[a]
     if c and c.h == rec.h then return c.sv end
     local sv = Orders.decodeServices(rec.v)
@@ -277,11 +300,17 @@ function Orders.isActiveAny(guid)
 end
 
 -- R-4.3/R-4.4: recipe fee, else profession fee, else nil (not filled in).
--- 0 is free and is final (no fallback).
+-- 0 is free and is final (no fallback). GF-006-F: the second value is true
+-- when that fee includes the materials (含料), false when the customer brings
+-- them (自備料, the default), nil when there is no fee.
 function Orders.feeOf(sv, skill, recipe)
-    if recipe and sv.recipeFees[recipe] ~= nil then return sv.recipeFees[recipe] end
-    if skill and sv.fees[skill] ~= nil then return sv.fees[skill] end
-    return nil
+    if recipe and sv.recipeFees[recipe] ~= nil then
+        return sv.recipeFees[recipe], (sv.recipeMats and sv.recipeMats[recipe]) == true
+    end
+    if skill and sv.fees[skill] ~= nil then
+        return sv.fees[skill], (sv.feeMats and sv.feeMats[skill]) == true
+    end
+    return nil, nil
 end
 function Orders.feeFor(guid, skill, recipe)
     local a = guid and S().authorOf(guid)
@@ -290,13 +319,14 @@ function Orders.feeFor(guid, skill, recipe)
 end
 
 -- Guild order (R-4.3): the lowest filled-in fee among the crafters; nil when nobody filled one in.
+-- GF-006-F: also whether that fee includes the materials.
 function Orders.lowestFee(crafters, skill, recipe)
-    local best
+    local best, bestMats
     for _, m in ipairs(crafters or {}) do
-        local f = Orders.feeFor(m.guid, skill, recipe)
-        if f ~= nil and (best == nil or f < best) then best = f end
+        local f, withMats = Orders.feeFor(m.guid, skill, recipe)
+        if f ~= nil and (best == nil or f < best) then best, bestMats = f, withMats end
     end
-    return best
+    return best, bestMats
 end
 
 local function myServices() return ns.copy(Orders.services(S().selfAuthor())) end
@@ -308,14 +338,19 @@ function Orders.setActive(skill, on)
 end
 
 -- fee nil = not filled in (the key is removed), 0 = free.
-function Orders.setFee(skill, fee)
+-- GF-006-F: withMats = true when the fee includes the materials (含料).
+function Orders.setFee(skill, fee, withMats)
     local sv = myServices()
     sv.fees[skill] = fee
+    sv.feeMats = sv.feeMats or {}
+    sv.feeMats[skill] = (fee ~= nil and withMats) and true or nil
     return led:put("O", Orders.encodeServices(sv))
 end
-function Orders.setRecipeFee(recipe, fee, skill)
+function Orders.setRecipeFee(recipe, fee, skill, withMats)
     local sv = myServices()
     sv.recipeFees[recipe] = fee
+    sv.recipeMats = sv.recipeMats or {}
+    sv.recipeMats[recipe] = (fee ~= nil and withMats) and true or nil
     sv.recipeSkill = sv.recipeSkill or {}
     sv.recipeSkill[recipe] = fee ~= nil and (skill or sv.recipeSkill[recipe]) or nil
     return led:put("O", Orders.encodeServices(sv))
@@ -365,6 +400,7 @@ function Orders.view(w, jobs, cust, web)
         id = w.id, customer = cust, src = w.src or "g", created = w.cr or 0, recipe = w.rc, item = w.it,
         skill = w.sk, qty = math.max(1, w.q or 1), mats = Orders.decodeMats(w.m), fee = w.fe or 0,
         feeQuoted = w.fq, quote = w.qt, guild = w.cf == "*" or w.cf == nil, ext = w.ex,
+        price = w.pr, feeMats = w.fm == 1 or nil,
         got = w.gt or 0, gave = 0, state = "waiting", since = w.cr or 0,
     }
     jobs = jobs or {}
@@ -399,6 +435,15 @@ function Orders.view(w, jobs, cust, web)
         if j.st == "b" and (j.sa or 0) > (v.droppedAt or 0) then v.droppedAt = j.sa end
     end
     if job then v.gave = job.gv or 0 end
+    -- GF-006-F: the crafter's proposal (提出修改) and the customer's answer.
+    if job and job.xt then
+        local p = { price = job.xp, mats = Orders.decodeMats(job.xm), reason = job.xr, at = job.xt, by = crafter }
+        if w.xa == job.xt then p.status = "accepted"
+        elseif w.xd == job.xt then p.status = "declined"
+        else p.status = "pending" end
+        p.answeredAt = p.status ~= "pending" and w.xs or nil
+        v.proposal = p
+    end
     v.progress = math.max(v.got, v.gave)
     v.paid = (w.pd == "1") or (job and job.pd == "1") or false
 
@@ -573,8 +618,33 @@ function Orders.newId()
     return id
 end
 
+-- GF-006-F (owner 2026-11-29): an order has one 下單價格 (o.price, the total
+-- the customer pays the crafter). It goes in pr and, for 0.16.24 and older
+-- (which read fe as the fee and check a trade's money against it), in fe too.
+-- An order placed without a price (old callers) keeps fe = o.fee, no pr.
+-- fm = 1: the crafter's quoted fee fq included the materials.
+function Orders.priceFields(e, o)
+    if o.price ~= nil then
+        local p = math.max(0, math.floor(tonumber(o.price) or 0))
+        e.pr, e.fe = p, p
+    else
+        e.fe = math.max(0, math.floor(o.fee or 0))
+    end
+    if o.feeQuoted ~= nil and o.feeMats then e.fm = 1 end
+    return e
+end
+
+-- GF-006-F: what the customer pays: the 下單價格, or on an order from 0.16.24
+-- and older (no pr) the fee it had, as before.
+function Orders.priceOf(v)
+    if not v then return 0 end
+    if v.price ~= nil then return v.price end
+    return v.fee or 0
+end
+
 -- R-5.2: o = { recipe, item, skill, qty, crafter (author or "*"), mats = { [itemID] = n },
--- fee (copper), feeQuoted (nil/0/n), quote }. Returns the id or nil, reason.
+-- price (copper, GF-006-F) or fee (old callers), feeQuoted (nil/0/n), feeMats, quote }.
+-- Returns the id or nil, reason.
 -- GF-UI-B: an order to myself is a test order (only in the test mode).
 function Orders.place(o)
     local me = S().selfAuthor()
@@ -594,9 +664,9 @@ function Orders.place(o)
     local e = {
         id = Orders.newId(), src = "g", ver = Orders.ORDER_VERSION, cr = t, rc = o.recipe, it = o.item,
         sk = o.skill, q = math.max(1, math.floor(o.qty or 1)), cf = o.crafter or "*",
-        m = Orders.encodeMats(o.mats), fe = math.max(0, math.floor(o.fee or 0)), fq = o.feeQuoted,
-        qt = o.quote, st = "o", sa = t,
+        m = Orders.encodeMats(o.mats), fq = o.feeQuoted, qt = o.quote, st = "o", sa = t,
     }
+    Orders.priceFields(e, o)
     list[#list + 1] = e
     local r = saveList("W", list)
     if not saved(r) then return nil, r == "full" and "full" or r end
@@ -625,11 +695,77 @@ function Orders.customer(id, action, arg)
     elseif action == "got" then e.gt = (e.gt or 0) + (arg or 0)
     elseif action == "paid" then e.pd = "1"
     elseif action == "lock" then e.lk, e.lt = arg, t
+    elseif action == "agree" or action == "disagree" then
+        local ok, why = Orders.applyAnswer(e, arg, action == "agree", t)
+        if not ok then return false, why end
     else return false, "action" end
     -- GF-FIX-E (review L-25): like crafter(): a list that did not fit was not saved.
     local r = saveList("W", list)
     if not saved(r) then return false, r == "full" and "full" or r end
     return true
+end
+
+---------------------------------------------------------------------------
+-- GF-006-F 提出修改 (owner 2026-11-29: 「工匠發現內容有問題，要與下單者溝通，
+-- 比如價格與材料」). The crafter proposes a new 下單價格 and how many of each
+-- material the customer brings, with one short reason; the customer agrees
+-- (the order takes the new content) or disagrees (it stays as it was; the
+-- crafter then makes it as it is or drops it with 退單). One open proposal
+-- per order; the crafter can withdraw it. Only new keys: 0.16.24 keeps them
+-- as unknown text and shows nothing.
+---------------------------------------------------------------------------
+
+Orders.REASON_MAX = 45 -- bytes, about 15 Chinese characters (as the 黑箱 申領 note)
+function Orders.cleanReason(s) return ns.cleanText(str(s), Orders.REASON_MAX) end
+
+-- p = { price (copper), mats = { [itemID] = count }, reason }. Writes them on my J entry e.
+function Orders.applyPropose(e, p, t)
+    if type(p) ~= "table" then return false, "bad" end
+    local price = tonumber(p.price)
+    if not price or price < 0 then return false, "no-price" end
+    local m = Orders.encodeMats(p.mats)
+    -- A new proposal gets a new id (time), never one an answer already points at.
+    local at = math.max(t, (e.xt or 0) + 1)
+    e.xp, e.xm, e.xr, e.xt = math.floor(price), m ~= "" and m or "0", Orders.cleanReason(p.reason), at
+    if e.xr == "" then e.xr = nil end
+    -- A directed order I had not taken yet: proposing takes it (退單 gives it back).
+    if e.st == nil then e.st, e.ac, e.sa = "a", t, t end
+    return true
+end
+function Orders.applyWithdraw(e)
+    e.xp, e.xm, e.xr, e.xt = nil, nil, nil, nil
+end
+-- On my W entry e: agree (the new price and materials) or disagree with proposal p (a view's).
+function Orders.applyAnswer(e, p, yes, t)
+    if type(p) ~= "table" or not p.at or p.status ~= "pending" then return false, "none" end
+    if yes then
+        local price = math.max(0, math.floor(tonumber(p.price) or 0))
+        e.pr, e.fe = price, price
+        e.m = Orders.encodeMats(p.mats)
+        if e.m == "" then e.m = nil end
+        e.xa, e.xd = p.at, nil
+    else
+        e.xd, e.xa = p.at, nil
+    end
+    e.xs = t
+    return true
+end
+
+-- Can I (author me) propose a change on view v? The crafter of an open
+-- order: one directed to me (taken or not yet) or a guild order I took.
+function Orders.canPropose(v, me)
+    if not (v and me) or v.state == "deal" or v.state == "cancel" then return false end
+    if v.test then return v.state ~= "waiting" or v.crafter ~= nil end
+    if v.customer == me then return false end
+    return v.crafter == me
+end
+-- Is there a proposal waiting for my answer (I am the customer)?
+function Orders.proposalFor(v, me)
+    local p = v and v.proposal
+    if not (p and p.status == "pending") then return nil end
+    if v.state == "deal" or v.state == "cancel" then return nil end
+    if v.customer ~= me and not v.test then return nil end
+    return p
 end
 
 -- Crafter actions on order v (a view): "accept", "decline", "release",
@@ -658,6 +794,12 @@ function Orders.crafter(v, action, arg)
         if not (e.dt and t - e.dt >= Orders.CRAFTER_CLOSE) then return false, "too-early" end
         e.st, e.sa = "c", t
     elseif action == "paid" then e.pd = "1"
+    elseif action == "propose" then
+        local ok, why = Orders.applyPropose(e, arg, t)
+        if not ok then return false, why end
+    elseif action == "withdraw" then
+        if not e.xt then return false, "none" end
+        Orders.applyWithdraw(e)
     else return false, "action" end
     local r = saveList("J", list)
     if not saved(r) then return false, r == "full" and "full" or r end
@@ -671,12 +813,16 @@ function Orders.buttons(v, me)
     if v.state == "deal" or v.state == "cancel" then return out end
     -- GF-UI-B: a test order (to myself): both sides' buttons in one row.
     if v.test then
+        if Orders.proposalFor(v, me) then add("answer") end
         if v.state == "waiting" then add("accept"); add("cancel")
         elseif v.state == "making" then add("deliver"); add("cancel")
         elseif v.state == "checking" then add("deal"); add("return"); add("cancel") end
+        if Orders.canPropose(v, me) then add("propose") end
         return out
     end
     local isCustomer, isCrafter = v.customer == me, v.crafter == me
+    -- GF-006-F: 看修改 (the customer has a proposal to answer) first, 修改 (the crafter) last.
+    if isCustomer and Orders.proposalFor(v, me) then add("answer") end
     if v.state == "waiting" then
         if isCustomer then add("cancel")
         elseif not v.guild and isCrafter then add("accept"); add("decline")
@@ -691,6 +837,7 @@ function Orders.buttons(v, me)
             if v.deliveredHow and now() - (v.since or 0) >= Orders.CRAFTER_CLOSE then add("close") end
         end
     end
+    if Orders.canPropose(v, me) then add("propose") end
     return out
 end
 
@@ -816,7 +963,7 @@ function Orders.toHistory(v)
     for _, x in ipairs(h) do if x.id == v.id then return end end
     table.insert(h, 1, { id = v.id, recipe = v.recipe, item = v.item, skill = v.skill, qty = v.qty,
         customer = v.customer, crafter = v.crafter, close = v.close, closedBy = v.closedBy,
-        closeHow = v.closeHow, closedAt = v.closedAt, fee = v.fee, mats = Orders.encodeMats(v.mats) })
+        closeHow = v.closeHow, closedAt = v.closedAt, fee = v.fee, price = v.price, mats = Orders.encodeMats(v.mats) })
     while #h > Orders.HISTORY_MAX do table.remove(h) end
 end
 
@@ -884,6 +1031,14 @@ function Orders.attention(v, me, myGuid, t, days)
             return { key = v.id .. "|new", decide = false, code = "new" }
         end
         return nil
+    end
+    -- GF-006-F: a proposal waiting for my answer; my proposal turned down.
+    local p = v.proposal
+    if p and isCustomer and p.status == "pending" then
+        return { key = v.id .. "|proposal|" .. p.at, decide = true, code = "proposal" }
+    end
+    if p and isCrafter and p.status == "declined" then
+        return { key = v.id .. "|declined|" .. p.at, decide = false, code = "declined" }
     end
     -- Review 7-4: a trade cut off after both accepted: the crafter decides too.
     if isCrafter and (v.state == "making" or v.state == "checking") then
@@ -992,6 +1147,9 @@ function Orders.wHalf(e, a, t)
         returnedAt = num(e.rt),
         recipe = num(e.rc), item = num(e.it),
         qty = math.max(1, num(e.q) or 1), fee = num(e.fe) or 0, feeQuoted = num(e.fq), quote = num(e.qt),
+        price = num(e.pr), feeWithMats = (e.fq ~= nil and e.fm == 1) or nil,
+        -- GF-006-F: the answer to a proposal (its proposedAt) and when.
+        proposalAgreed = num(e.xa), proposalDeclined = num(e.xd), proposalAnsweredAt = num(e.xs),
         cst = CST[e.st or "o"] or "open", got = num(e.gt) or 0,
     }
     for id, n in pairs(Orders.decodeMats(e.m)) do
@@ -1010,6 +1168,14 @@ end
 function Orders.jHalf(e, t, view)
     local h = { recordedAt = t, jst = JST[e.st or "a"] or "accept", gave = num(e.gv) or 0,
         acceptedAt = num(e.ac), deliveredAt = num(e.dt), statusAt = num(e.sa) }
+    -- GF-006-F: an open proposal (no reason: no free text is uploaded).
+    if num(e.xt) and num(e.xp) then
+        h.proposal = { proposedAt = num(e.xt), price = num(e.xp) }
+        for id, n in pairs(Orders.decodeMats(e.xm)) do
+            h.proposal.mats = h.proposal.mats or {}
+            h.proposal.mats[tostring(id)] = n
+        end
+    end
     if h.deliveredAt then
         h.deliveredHow = e.st == "m" and "mail" or (HOW[e.ch] and e.ch or "manual")
     end
@@ -1055,7 +1221,10 @@ function Orders.craftingFor(a)
         table.sort(list)
         for _, skill in ipairs(list) do
             local v = slot(skill)
-            if v and sv.fees[skill] ~= nil then v.fee = sv.fees[skill] end
+            if v and sv.fees[skill] ~= nil then
+                v.fee = sv.fees[skill]
+                if sv.feeMats[skill] then v.feeWithMats = true end -- GF-006-F
+            end
         end
         local perSkill = {}
         for _, id in ipairs(ids) do
@@ -1064,6 +1233,10 @@ function Orders.craftingFor(a)
             if v and (perSkill[skill] or 0) < Orders.UPLOAD_RECIPES then
                 v.recipes = v.recipes or {}
                 v.recipes[tostring(id)] = sv.recipeFees[id]
+                if sv.recipeMats[id] then -- GF-006-F: this recipe's fee includes the materials
+                    v.recipesWithMats = v.recipesWithMats or {}
+                    v.recipesWithMats[tostring(id)] = true
+                end
                 perSkill[skill] = (perSkill[skill] or 0) + 1
             end
         end
@@ -1233,12 +1406,13 @@ function Orders.placeTest(o)
         testSeq = testSeq + 1
         id = "t" .. b36(S().serverNow()) .. "." .. b36(testSeq)
     until not ids[id]
-    store.W[#store.W + 1] = {
+    local e = {
         id = id, src = "g", ver = Orders.ORDER_VERSION, cr = t, rc = o.recipe, it = o.item,
         sk = o.skill, q = math.max(1, math.floor(o.qty or 1)), cf = S().selfAuthor(),
-        m = Orders.encodeMats(o.mats), fe = math.max(0, math.floor(o.fee or 0)), fq = o.feeQuoted,
-        qt = o.quote, st = "o", sa = t,
+        m = Orders.encodeMats(o.mats), fq = o.feeQuoted, qt = o.quote, st = "o", sa = t,
     }
+    Orders.priceFields(e, o)
+    store.W[#store.W + 1] = e
     testChanged()
     return id
 end
@@ -1255,6 +1429,9 @@ function Orders.testCustomer(id, action, arg)
     elseif action == "unsure" then e.st, e.sa = "p", t
     elseif action == "got" then e.gt = (e.gt or 0) + (arg or 0)
     elseif action == "paid" then e.pd = "1"
+    elseif action == "agree" or action == "disagree" then
+        local ok, why = Orders.applyAnswer(e, arg, action == "agree", t)
+        if not ok then return false, why end
     else return false, "action" end
     testChanged()
     return true
@@ -1280,6 +1457,12 @@ function Orders.testCrafter(v, action, arg)
     elseif action == "gave" then e.gv = math.max(0, (e.gv or 0) + (arg or 0)); if e.st == nil then e.st, e.ac, e.sa = "a", t, t end
     elseif action == "undeliver" then e.st, e.sa = "a", t; e.dt = nil
     elseif action == "paid" then e.pd = "1"
+    elseif action == "propose" then
+        local ok, why = Orders.applyPropose(e, arg, t)
+        if not ok then return false, why end
+    elseif action == "withdraw" then
+        if not e.xt then return false, "none" end
+        Orders.applyWithdraw(e)
     else return false, "action" end
     testChanged()
     return true
@@ -1405,6 +1588,10 @@ Orders.NOTIFY_TEXT = {
     guild = "%s 發了你會做的公會委託 %s",
     ["stale-waiting"] = "你的委託 %s 已經 %d 天沒有人接單",
     ["stale-making"] = "委託 %s 製作中已超過 %d 天",
+    -- GF-006-F
+    proposal = "%s 想修改委託 %s（價格或材料），請到委託清單回覆",
+    ["proposal-yes"] = "%s 同意了你對委託 %s 的修改",
+    ["proposal-no"] = "%s 不同意你對委託 %s 的修改：照原內容做，或退單",
     close = "委託 %s 交貨已滿 14 天，可以結案",
 }
 -- GF-014-05: texts without a person (item name, days).
@@ -1446,6 +1633,14 @@ function Orders.notifyEvents(v, me, myGuid, t, days)
         end
     end
     local closed = v.state == "deal" or v.state == "cancel"
+    -- GF-006-F: 提出修改 and its answer (also when it arrives after a login).
+    local p = v.proposal
+    if p and not closed then
+        if isCustomer and p.status == "pending" then add("order_status", "proposal|" .. p.at, "proposal", p.at, v.crafter) end
+        if isCrafter and p.status ~= "pending" and p.answeredAt then
+            add("order_status", "answer|" .. p.at, p.status == "accepted" and "proposal-yes" or "proposal-no", p.answeredAt, v.customer)
+        end
+    end
     if isCrafter then
         if v.state == "waiting" and not v.guild then add("order_new", "new", "new", v.created, v.customer) end
         if v.state == "making" and v.returned then add("order_status", "returned", "returned", v.since, v.customer) end

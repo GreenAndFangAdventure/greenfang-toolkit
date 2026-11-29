@@ -4915,6 +4915,10 @@ assert(loadfile(ROOT .. "/tests/addon/gf001d16_tests.lua"))()({ test = test, eq 
 -- (tests/addon/gfuiu_tests.lua).
 assert(loadfile(ROOT .. "/tests/addon/gfuiu_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
     ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
+-- GF-006-F: 下單價格 (one total) and 建議價格; 含料 / 自備料 on a crafter's fee
+-- (tests/addon/gf006f_tests.lua).
+assert(loadfile(ROOT .. "/tests/addon/gf006f_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
+    ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
 ---------------------------------------------------------------------------
 
 local passed = 0
