@@ -175,6 +175,31 @@ return function(T)
         if not okRun then error(err, 0) end
     end)
 
+    test("GF-UI-V3 6 on the screen edge the ring and shadow stay on the screen (clamp rect grows by 6 px); fit keeps room", function()
+        local ns = login()
+        local Th = ns.Theme
+        local out = Th.SUB.ring + Th.SUB.shadow
+        eq(out, 6, "6 px outside the frame")
+        local f = CreateFrame("Frame", nil, UIParent)
+        local got
+        f.SetClampRectInsets = function(self, l, r, t, b) got = { l, r, t, b } end
+        Th.panel(f)
+        ok(got, "the clamp rect insets are set")
+        eq(table.concat(got or {}, ","), "-6,6,6,-6", "grown 6 px on every side (left, right, top, bottom)")
+        eq(table.concat(f.gfClampInsets, ","), "-6,6,6,-6", "kept on the frame")
+        -- Every kind already built: the detail window, the confirm box, a drop-down list.
+        ns.Framework.open("supply")
+        ns.Widgets.confirm("測試？", function() end)
+        eq(table.concat(ns.Widgets.confirmFrame().gfClampInsets, ","), "-6,6,6,-6", "confirm box")
+        local dd = ns.Widgets.dropdown(UIParent, 120, function() end)
+        eq(table.concat(dd.list.gfClampInsets, ","), "-6,6,6,-6", "drop-down list")
+        eq(table.concat(ns.popupWindow("GreenFangToolkit_GFUIV3Edge", 300, 200).gfClampInsets, ","), "-6,6,6,-6", "pop-up window")
+        -- The main window: no ring, its clamp rect is its own.
+        ok(_G[ns.Framework.WINDOW_NAME].gfClampInsets == nil, "main window: untouched")
+        -- Fitting a window to the screen leaves more room than the ring needs.
+        ok(Th.FIT_MARGIN >= out, "T.fit's margin " .. Th.FIT_MARGIN .. " >= " .. out)
+    end)
+
     test("GF-UI-V3 5 no art of the toolkit's own: no AddOns texture paths, the look's code names only the white square", function()
         for _, file in ipairs({ "Theme.lua", "Recipes.lua", "Core.lua", "Widgets.lua", "Framework.lua", "SupplyUI.lua" }) do
             local fh = assert(io.open(ADDON_DIR .. "/" .. file, "rb"))
