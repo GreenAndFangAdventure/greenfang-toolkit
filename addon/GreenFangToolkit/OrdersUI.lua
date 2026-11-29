@@ -429,13 +429,14 @@ local function newRow(i)
     row.talk = CreateFrame("Button", nil, row)
     row.talk:SetSize(130, 28)
     row.talk:SetPoint("LEFT", row, "LEFT", 176, 0)
-    row.talk.label = row.who
+    -- Its visible name is the person's name (row.who, which keeps its own width).
+    row.talk.fieldNamed = "密語"
     row.talk.icon = row.talk:CreateTexture(nil, "ARTWORK"); row.talk.icon:SetSize(20, 20)
     row.talk.icon:SetPoint("LEFT", row, "LEFT", 284, 0)
     Icons.set(row.talk.icon, UI.ICON.talk)
     row.talk.gfHover = row.talk:CreateTexture(nil, "HIGHLIGHT")
     row.talk.gfHover:SetAllPoints(row.talk)
-    Icons.set(row.talk.gfHover, "Interface\QuestFrame\UI-QuestTitleHighlight")
+    Icons.set(row.talk.gfHover, "Interface\\QuestFrame\\UI-QuestTitleHighlight")
     if row.talk.gfHover.SetBlendMode then row.talk.gfHover:SetBlendMode("ADD") end
     row.talk.tip = UI.TALK_TIP
     row.talk:SetScript("OnEnter", function(self) UI.hint(self, { "密語", UI.TALK_TIP }) end)
