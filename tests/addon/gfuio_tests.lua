@@ -59,7 +59,8 @@ return function(T)
     local function parts(win)
         local out = {}
         for _, o in ipairs(wow.allObjects()) do
-            local direct = o._parent == win
+            -- GF-UI-V3: the sub-window ring and shadow are drawn outside on purpose (o.gfOutside).
+            local direct = o._parent == win and not o.gfOutside
                 or (o._kind == "FontString" and o._parent and o._parent._kind == "Button" and o._parent._parent == win
                     and o._parent.label == o)
             local kind = o._kind

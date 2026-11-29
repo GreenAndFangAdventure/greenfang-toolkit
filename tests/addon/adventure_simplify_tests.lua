@@ -483,7 +483,7 @@ return function(T)
         -- No two parts overlap; all inside.
         local parts = {}
         for _, o in ipairs(wow.allObjects()) do
-            if o._parent == f and o._shown and o._points and o._points[1] and o._points[1][2] == f and o._points[1][1] == "TOPLEFT" then
+            if o._parent == f and not o.gfOutside and o._shown and o._points and o._points[1] and o._points[1][2] == f and o._points[1][1] == "TOPLEFT" then
                 local p = o._points[1]
                 local w, h = o._w or 0, o._h or 0
                 if o._kind == "FontString" then w, h = wow.textWidth(o._text, o._font), 16 end

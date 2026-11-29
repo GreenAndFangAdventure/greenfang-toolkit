@@ -629,9 +629,50 @@ function Recipes.showDetail(id, row)
     end
     if tip.SetClampedToScreen then tip:SetClampedToScreen(true) end
     Recipes.detailPlace = place
+    Recipes.ringOwn = true
     local ok = pcall(tip.SetHyperlink, tip, hyperlink)
+    Recipes.ringOwn = false
     if ok and tip.Show then tip:Show() end
+    Recipes.showRing(tip, ok)
     return ok
+end
+
+-- GF-UI-V3: the recipe's window is the game's own ItemRefTooltip (its own
+-- border, shared with chat links), so the toolkit never restyles it. While it
+-- shows the recipe the toolkit opened, a frame of the toolkit's own sits
+-- around it with the sub-window ring (ns.Theme.subWindow: no fill, nothing
+-- to click). It goes when the window closes or the game puts another link in.
+Recipes.RING_NAME = "GreenFangToolkit_RecipeRing"
+local ringHooked = setmetatable({}, { __mode = "k" })
+function Recipes.showRing(tip, on)
+    local ring = Recipes.ring
+    if not ring then
+        if not on or type(CreateFrame) ~= "function" then return nil end
+        ring = CreateFrame("Frame", Recipes.RING_NAME, UIParent)
+        if ring.EnableMouse then ring:EnableMouse(false) end
+        ns.Theme.subWindow(ring)
+        ring:Hide()
+        Recipes.ring = ring
+    end
+    if not on or type(tip) ~= "table" then ring:Hide(); return ring end
+    if not ringHooked[tip] then
+        ringHooked[tip] = true
+        if type(tip.HookScript) == "function" then pcall(tip.HookScript, tip, "OnHide", function() ring:Hide() end) end
+        if type(hooksecurefunc) == "function" and type(tip.SetHyperlink) == "function" then
+            pcall(hooksecurefunc, tip, "SetHyperlink", function() if not Recipes.ringOwn then ring:Hide() end end)
+        end
+    end
+    ring:ClearAllPoints()
+    ring:SetPoint("TOPLEFT", tip, "TOPLEFT", 0, 0)
+    ring:SetPoint("BOTTOMRIGHT", tip, "BOTTOMRIGHT", 0, 0)
+    local strata = type(tip.GetFrameStrata) == "function" and tip:GetFrameStrata() or "TOOLTIP"
+    if ring.SetFrameStrata then ring:SetFrameStrata(strata or "TOOLTIP") end
+    if ring.SetFrameLevel and type(tip.GetFrameLevel) == "function" then
+        local lv = tip:GetFrameLevel()
+        if type(lv) == "number" then ring:SetFrameLevel(lv + 1) end
+    end
+    ring:Show()
+    return ring
 end
 
 -- 「密語」: open a whisper to an online crafter (m, or the first one), with

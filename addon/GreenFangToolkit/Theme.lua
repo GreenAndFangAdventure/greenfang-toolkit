@@ -125,13 +125,16 @@ T.FONT = {
 
 -- A 1 px frame of colour c around region f (layer, inset). Returns the edges with
 -- set(c) to recolour and show(on).
-function T.border(f, c, layer, inset)
+-- GF-UI-V3: size (default 1) is the line's thickness; a negative inset draws the
+-- frame outside f (the sub-window ring and shadow, T.subWindow).
+function T.border(f, c, layer, inset, size)
     inset = inset or 0
+    size = size or 1
     local spec = {
-        { "TOPLEFT", inset, -inset, "TOPRIGHT", -inset, -inset, nil, 1 },
-        { "BOTTOMLEFT", inset, inset, "BOTTOMRIGHT", -inset, inset, nil, 1 },
-        { "TOPLEFT", inset, -inset, "BOTTOMLEFT", inset, inset, 1, nil },
-        { "TOPRIGHT", -inset, -inset, "BOTTOMRIGHT", -inset, inset, 1, nil },
+        { "TOPLEFT", inset, -inset, "TOPRIGHT", -inset, -inset, nil, size },
+        { "BOTTOMLEFT", inset, inset, "BOTTOMRIGHT", -inset, inset, nil, size },
+        { "TOPLEFT", inset, -inset, "BOTTOMLEFT", inset, inset, size, nil },
+        { "TOPRIGHT", -inset, -inset, "BOTTOMRIGHT", -inset, inset, size, nil },
     }
     local edges = {}
     for _, e in ipairs(spec) do
@@ -167,8 +170,11 @@ function T.formPanel(f)
 end
 
 -- The window / menu look: the near-black fill and a 1 px grey line. f.gfOpaque is
--- the fill (GF-001-D20: never see-through).
-function T.panel(f, inset)
+-- the fill (GF-001-D20: never see-through). GF-UI-V3: everything built here
+-- floats over the main window (pop-up windows, the 細項 window, forms, menus,
+-- drop-down lists, the confirm box, pickers, cards), so it also takes the
+-- sub-window look (T.subWindow); only the main window passes main = true.
+function T.panel(f, inset, main)
     if not f or f.gfOpaque then return f end
     inset = inset or 0
     local bg = f:CreateTexture(nil, "BACKGROUND", nil, -8)
@@ -177,6 +183,56 @@ function T.panel(f, inset)
     T.color(bg, T.C.bg)
     f.gfEdges = T.border(f, T.C.line, "BORDER")
     f.gfOpaque = bg
+    if not main then T.subWindow(f) end
+    return f
+end
+
+---------------------------------------------------------------------------
+-- GF-UI-V3 (owner, 0.16.27: 「子視窗的邊框不夠明顯」): the one look of every
+-- window that floats over the main window. Change T.SUB and every sub-window
+-- follows. Only the game's white square tinted (T.TEX.flat), no new art:
+--   * a 2 px brass ring just outside the window (selLine, the chosen-row frame);
+--   * a 4 px dark shadow outside the ring, so it stands off what is behind;
+--   * the 1 px line inside turns near-black, a clean cut between ring and fill;
+--   * the fill a little lighter and warmer than the main window (#2C2926);
+--   * a window with a title: a title band (selFill) and a brass line under it.
+-- Drawn outside the frame, so no content, click area or position changes; all
+-- textures are made once, when the window is built (no OnUpdate, no redraw).
+---------------------------------------------------------------------------
+T.SUB = {
+    ring = 2, ringColor = rgb("B9925F"),          -- matte brass, opaque
+    shadow = 4, shadowColor = { 0, 0, 0, 0.6 },   -- outside the ring
+    inner = rgb("141210"),                        -- the old 1 px line, now a dark cut
+    fill = rgb("2C2926", 0.98),                   -- vs the main window #232323
+    band = rgb("3A332A"), bandLine = rgb("B9925F"), -- the title band and its line
+}
+function T.subWindow(f, titled)
+    if not f then return f end
+    local S = T.SUB
+    if not f.gfSub then
+        f.gfSub = true
+        f.gfShadow = T.border(f, S.shadowColor, "BACKGROUND", -(S.ring + S.shadow), S.shadow)
+        f.gfRing = T.border(f, S.ringColor, "BORDER", -S.ring, S.ring)
+        -- Marked: drawn outside the frame on purpose (the layout checks skip them).
+        for _, set in ipairs({ f.gfShadow, f.gfRing }) do for _, t in ipairs(set) do t.gfOutside = true end end
+        -- On the screen edge (SetClampedToScreen): the clamp rect grows by the ring
+        -- and shadow, so they stay on the screen too (left, right, top, bottom).
+        -- T.fit already keeps T.FIT_MARGIN (20) > 6 px around a fitted window.
+        local out = S.ring + S.shadow
+        f.gfClampInsets = { -out, out, out, -out }
+        if f.SetClampRectInsets then pcall(f.SetClampRectInsets, f, -out, out, out, -out) end
+        if f.gfEdges then f.gfEdges.set(S.inner) end
+        if f.gfOpaque then T.color(f.gfOpaque, S.fill) end
+    end
+    if titled and not f.gfTitleBand and T.TITLE_H then
+        local band = f:CreateTexture(nil, "BACKGROUND", nil, -7)
+        band:SetPoint("TOPLEFT", f, "TOPLEFT", 1, -1)
+        band:SetPoint("TOPRIGHT", f, "TOPRIGHT", -1, -1)
+        band:SetHeight(T.TITLE_H - 1)
+        T.color(band, S.band)
+        f.gfTitleBand = band
+        if f.gfTitleLine then T.color(f.gfTitleLine, S.bandLine) end
+    end
     return f
 end
 
@@ -507,14 +563,17 @@ end
 -- A window: the panel look, a gold title on the left, a line under the title
 -- and the X. f.TitleText and f.CloseButton as the game's framed windows had them.
 T.TITLE_H = 30
-function T.window(name, parent, w, h)
+-- GF-UI-V3: main = true only for the toolkit's main window; every other window
+-- (ns.popupWindow) takes the sub-window look with its title band.
+function T.window(name, parent, w, h, main)
     local f = CreateFrame("Frame", name, parent or UIParent)
     f:SetSize(w, h)
     f.gfTheme = "window"
-    T.panel(f)
+    T.panel(f, nil, true)
     f.TitleText = ns.freeText(f:CreateFontString(nil, "OVERLAY", ns.TITLE_FONT))
     f.TitleText:SetPoint("TOP", f, "TOP", 0, -7)
     f.gfTitleLine = T.hline(f, -T.TITLE_H, 1, 1)
+    if main then f.gfMain = true else T.subWindow(f, true) end
     f.CloseButton = T.closeButton(f)
     f.gfClose = f.CloseButton
     -- GF-FIX-B (owner: 4:3 screens): every window fits on the screen (T.fit).

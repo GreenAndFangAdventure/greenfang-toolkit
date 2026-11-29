@@ -262,7 +262,7 @@ end
 local function createWindow()
     if window then return window end
     -- GF-UI-D: the theme's window (dark panel, 1 px line, gold title, the X).
-    local f = ns.Theme.window(F.WINDOW_NAME, UIParent, F.NAV_WIDTH + F.PANEL_WIDTH + 10, F.PANEL_HEIGHT + F.SUBTAB_H)
+    local f = ns.Theme.window(F.WINDOW_NAME, UIParent, F.NAV_WIDTH + F.PANEL_WIDTH + 10, F.PANEL_HEIGHT + F.SUBTAB_H, true) -- GF-UI-V3: main, no sub-window look
     if ns.Theme.C.main then ns.Theme.color(f.gfOpaque, ns.Theme.C.main) end -- GF-UI-G: the main window, more opaque
     f:SetPoint("CENTER")
     f:SetFrameStrata("DIALOG")
