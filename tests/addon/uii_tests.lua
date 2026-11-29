@@ -120,7 +120,7 @@ return function(T)
         ok(not UI.detailPop:IsShown(), "no window before a click")
         wow.click(UI.rows()[1])
         ok(UI.detailPop:IsShown(), "a click opens the detail window")
-        eq(UI.detailPop._points[1][2], UI.rows()[1], "next to the row")
+        eq(UI.detailPop._points[1][2], _G[ns.Framework.WINDOW_NAME], "on the toolkit window's right (GF-UI-V2)")
         local bp = UI.postButton._points[1]
         eq(bp[4], UI.LIST_X, "GF-UI-K: 刊登 stays at the list's left edge")
         ok(ns.Framework.panel("supply") and UI.detail and UI.detailHeader:IsShown(), "detail header shown")
