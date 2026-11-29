@@ -213,6 +213,8 @@ function T.subWindow(f, titled)
         f.gfSub = true
         f.gfShadow = T.border(f, S.shadowColor, "BACKGROUND", -(S.ring + S.shadow), S.shadow)
         f.gfRing = T.border(f, S.ringColor, "BORDER", -S.ring, S.ring)
+        -- Marked: drawn outside the frame on purpose (the layout checks skip them).
+        for _, set in ipairs({ f.gfShadow, f.gfRing }) do for _, t in ipairs(set) do t.gfOutside = true end end
         if f.gfEdges then f.gfEdges.set(S.inner) end
         if f.gfOpaque then T.color(f.gfOpaque, S.fill) end
     end
