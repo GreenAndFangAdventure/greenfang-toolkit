@@ -834,6 +834,96 @@ function Stock.mineText()
 end
 
 ---------------------------------------------------------------------------
+-- GF-001-D17 (owner 0.16.25: 會長自己是保管人，找不到「開始分享」): where
+-- the three steps stand, in plain words, for whoever looks at the page.
+--   ① 會長指定保管人 ② 保管人勾要分享的範圍 ③ 保管人同意分享
+-- Steps ② and ③ are only ever done by the custodian's own clicks (③ always
+-- through the confirm box): nobody's bags are shared without being asked.
+-- Returns { step, text, plain, action, mine, n }:
+--   step   "wait" | "appoint" | "scope" | "consent" | "others" | "on" | "sharing"
+--   text   the line for the page (may name the guild master / custodians)
+--   plain  the same without any name (同步與診斷)
+--   action what the button beside it does, only when I may do it:
+--          "appoint" (the guild master), "scope", "consent", "stop" (me)
+--   mine   true when the line is about my own sharing; n = items shared
+---------------------------------------------------------------------------
+
+Stock.GUIDE = {
+    wait = "還沒確認誰是會長（公會名冊還在載入）",
+    appoint = "第 1 步：還沒指定保管人",
+    appointBy = "第 1 步：還沒指定保管人（要由會長 %s 指定）",
+    scope = "第 2 步：你是保管人，還沒勾要分享的範圍",
+    consent = "第 3 步：你已勾好範圍，還沒同意分享",
+    declined = "第 3 步：你按過「取消」，還沒同意分享",
+    others = "保管人還沒開始分享（要由保管人勾範圍並按同意）",
+    othersBy = "保管人 %s 還沒開始分享（要由保管人自己勾範圍並按同意）",
+    on = "已在分享，共 %d 樣",
+    onEmpty = "已在分享，目前範圍裡沒有可交易的物品",
+    onUnseen = "已在分享，保管人還沒打開銀行",
+    sharing = "你正在分享 %d 樣給公會（按「停止分享」就會停）",
+    sharingNone = "你正在分享，範圍裡還沒有可交易的物品（按「停止分享」就會停）",
+}
+Stock.GUIDE_BUTTON = { appoint = "指定保管人", scope = "勾選範圍", consent = "同意分享", stop = "停止分享" }
+
+-- Distinct items in a holder's bags and bank.
+local function itemsOf(h)
+    local seen, n = {}, 0
+    for _, src in ipairs({ "bags", "bank" }) do
+        for id in pairs(h and h[src] or {}) do if not seen[id] then seen[id] = true; n = n + 1 end end
+    end
+    return n
+end
+Stock.itemsOf = itemsOf
+
+-- Up to two names, then 「等 N 位」.
+local function namesOf(list)
+    local out = {}
+    for i = 1, math.min(2, #list) do out[i] = list[i] end
+    local t = table.concat(out, "、")
+    if #list > 2 then t = t .. " 等 " .. #list .. " 位" end
+    return t
+end
+
+function Stock.guide()
+    local Bk = B()
+    local G = Stock.GUIDE
+    local cur = Bk.current()
+    if cur.state == "unknown" then return { step = "wait", text = G.wait, plain = G.wait } end
+    local holders = Stock.holders()
+    -- Me first: a custodian whose own steps are not done, or who shares.
+    local st = Stock.myState()
+    if st == "noscope" then return { step = "scope", text = G.scope, plain = G.scope, action = "scope", mine = true } end
+    if st == "ask" then return { step = "consent", text = G.consent, plain = G.consent, action = "consent", mine = true } end
+    if st == "declined" then return { step = "consent", text = G.declined, plain = G.declined, action = "consent", mine = true } end
+    if st == "on" then
+        local own
+        for _, h in ipairs(holders) do if h.own then own = h end end
+        local n = itemsOf(own)
+        local t = n > 0 and string.format(G.sharing, n) or G.sharingNone
+        return { step = "sharing", text = t, plain = t, action = "stop", mine = true, n = n }
+    end
+    -- Nobody appointed (or no list in force).
+    if #holders == 0 then
+        if Bk.authority() == "leader" then return { step = "appoint", text = G.appoint, plain = G.appoint, action = "appoint" } end
+        local by = cur.leaderName and ns.shortName(ns.str(cur.leaderName)) or nil
+        return { step = "appoint", text = by and string.format(G.appointBy, by) or G.appoint, plain = G.appoint }
+    end
+    -- Somebody shares: how many items.
+    local rows, why = Stock.rows()
+    if #rows > 0 then
+        local t = string.format(G.on, #rows)
+        return { step = "on", text = t, plain = t, n = #rows }
+    end
+    if why == "empty" then return { step = "on", text = G.onEmpty, plain = G.onEmpty, n = 0 } end
+    if why == "unseen" then return { step = "on", text = G.onUnseen, plain = G.onUnseen, n = 0 } end
+    -- Custodians appointed, nobody shares yet (others cannot tell ② from ③).
+    local names = {}
+    for _, h in ipairs(holders) do if not h.own then names[#names + 1] = h.name end end
+    local t = #names > 0 and string.format(G.othersBy, namesOf(names)) or G.others
+    return { step = "others", text = t, plain = G.others }
+end
+
+---------------------------------------------------------------------------
 -- Diagnostics (同步與診斷)
 ---------------------------------------------------------------------------
 

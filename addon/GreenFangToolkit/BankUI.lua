@@ -61,7 +61,7 @@ UI.STOCK_EMPTY = {
 UI.SEARCH_DELAY = 0.15 -- owner: typing redraws at most this late
 UI.CLASS_ALL, UI.HOLDER_ALL = "全部分類", "全部保管人"
 UI.ONLINE_LABEL = "只看在線的保管人"
-UI.SHARE_LABEL = "分享庫存給公會"
+UI.SHARE_LABEL = "同意分享庫存給公會" -- GF-001-D17 (was 分享庫存給公會)
 -- GF-UI-M (owner): the list scrolls with the wheel (8 pooled rows; up to 10
 -- active + 10 revoked); the same 「還有 N 位」 line as 調貨看板's detail.
 UI.MORE_TEXT = "還有 %d 位，用滑鼠滾輪往下看"
@@ -157,7 +157,7 @@ end
 -- 保管人與分享設定 (GF-012-C: its own view; was the top half of the page).
 local function buildSetup(p)
     local X, Y = UI.X, UI.Y
-    c.status = text(p, ns.LABEL_FONT, X, Y.status, 1040)
+    c.status = text(p, ns.LABEL_FONT, X, Y.status, UI.ROW_W) -- GF-001-D17: 身分 on its right
     c.listHead = header(p, "保管人名單", X, Y.listHead)
     c.more = text(p, ns.DISABLED_FONT, X + 140, Y.listHead, 520)
     c.offset = 0
@@ -232,6 +232,71 @@ local function buildSetup(p)
     c.mine:SetPoint("TOPLEFT", p, "TOPLEFT", UI.RIGHT_X, y - 72)
     c.mine:SetWidth(360); c.mine:SetJustifyH("LEFT")
     if c.mine.SetWordWrap then c.mine:SetWordWrap(true) end
+end
+
+---------------------------------------------------------------------------
+-- GF-001-D17 (owner 0.16.25: 會長自己是保管人，「該設定的都設定了」，找不到
+-- 「開始分享」): one line right of the page buttons says where the three
+-- steps stand (BankStock.guide) and, when I am the one to do the next step,
+-- a button beside it that does it: 指定保管人 (the guild master: the picker),
+-- 勾選範圍 (opens 保管人與分享設定, where the boxes are), 同意分享 (the same
+-- confirm box as before: never shared without 確定), 停止分享 (at once).
+-- Everybody else sees who is to do it and no button.
+---------------------------------------------------------------------------
+
+UI.GUIDE_W, UI.GUIDE_BUTTON_W = 540, 120
+UI.GUIDE_COMBAT = "戰鬥中，結束後再按「同意分享」"
+
+function UI.buildGuide(p)
+    c.guideButton = ns.OrdersUI.textButton(p, "同意分享", function()
+        UI.guideAction(c.guideAction)
+    end, nil, UI.GUIDE_BUTTON_W)
+    c.guideButton:SetPoint("TOPRIGHT", p, "TOPRIGHT", -20, UI.Y.views)
+    c.guide = ns.freeText(p:CreateFontString(nil, "ARTWORK", ns.FIELD_FONT))
+    c.guide:SetPoint("TOPRIGHT", p, "TOPRIGHT", -20 - UI.GUIDE_BUTTON_W - 10, UI.Y.views - 6)
+    c.guide:SetWidth(UI.GUIDE_W); c.guide:SetJustifyH("RIGHT")
+    if c.guide.SetWordWrap then c.guide:SetWordWrap(false) end
+    c.guideButton:Hide()
+end
+
+function UI.drawGuide()
+    if not c.guide then return end
+    local g = K().guide()
+    c.guideStep, c.guideAction = g.step, g.action
+    local col = (g.step == "on" or g.step == "sharing") and ns.COLOR.good or ns.COLOR.warn
+    if c.guideNote then c.guide:SetText(c.guideNote); c.guideNote = nil else c.guide:SetText(g.text) end
+    if col then c.guide:SetTextColor(col[1], col[2], col[3]) end
+    if g.action then
+        local label = K().GUIDE_BUTTON[g.action]
+        if c.guideButton.SetText then c.guideButton:SetText(label) end
+        c.guideButton.gfLabel = label
+        c.guideButton:Show()
+    else
+        c.guideButton.gfLabel = nil
+        c.guideButton:Hide()
+    end
+    return g
+end
+
+-- The button beside the step line (nothing happens without my click).
+function UI.guideAction(action)
+    if action == "appoint" then
+        if not B().canManage() then return false end
+        UI.setView("setup")
+        UI.openPicker("")
+        return true
+    elseif action == "scope" then
+        UI.setView("setup")
+        return true
+    elseif action == "consent" then
+        if ns.inCombat() then c.guideNote = UI.GUIDE_COMBAT; UI.drawGuide(); return false end
+        return K().ask()
+    elseif action == "stop" then
+        K().setConsent(false)
+        UI.refresh()
+        return true
+    end
+    return false
 end
 
 -- 庫存 (GF-012-C: the whole view): the filter row, the column header, the rows.
@@ -356,7 +421,10 @@ local function build(p)
     c.view = "stock"
     sortViews()
     makeStrip()
-    c.role = text(p, ns.FIELD_FONT, UI.RIGHT_X, UI.Y.views - 6, 360)
+    -- GF-001-D17: the step line and its button take the tab row's right side
+    -- on every page; 身分 moved to 保管人與分享設定 (right of the list's state).
+    UI.buildGuide(p)
+    c.role = text(c.setupView, ns.FIELD_FONT, UI.RIGHT_X, UI.Y.status, 360)
     buildSetup(c.setupView)
     buildStock(c.stockView)
     UI.buildRequests(c.requestsView)
@@ -591,6 +659,7 @@ function UI.refresh()
     -- GF-012-C: the setup view is small (8 rows, nothing read from the game):
     -- drawn every time; the stock list only while it is the view shown.
     UI.drawSetup()
+    UI.drawGuide() -- GF-001-D17
     if c.view == "stock" then UI.drawStock()
     elseif c.view == "requests" then UI.drawRequests()
     else

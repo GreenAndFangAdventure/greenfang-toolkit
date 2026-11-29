@@ -109,7 +109,10 @@ local stats = { sent = 0, received = 0, throttled = 0, dropped = 0, relayed = 0,
     cancelled = 0, healed = 0,
     -- GF-001-D16 (同步與診斷): records taken by kind, whispered data that came
     -- in, "No player named" answers to our whispers, records asked again.
-    inRecipe = 0, inStock = 0, inOther = 0, whisperIn = 0, notFound = 0, reasked = 0, outStock = 0 } -- GF-FIX-A: replies dropped after someone else answered; own data re-published
+    inRecipe = 0, inStock = 0, inOther = 0, whisperIn = 0, notFound = 0, reasked = 0, outStock = 0,
+    -- GF-001-D17 (同步與診斷): 調貨看板 listing records (L) of mine sent, of
+    -- others taken, and when one came last (server time; 0 = not this session).
+    outList = 0, inList = 0, lastListAt = 0 } -- GF-FIX-A: replies dropped after someone else answered; own data re-published
 Share.stats = stats
 
 -- GF-001-D16: one received record, by kind (配方 R<n>, 黑箱庫存 KS*, other).
@@ -118,6 +121,7 @@ function Share.countIn(g)
     if g:match("^R%d+$") then stats.inRecipe = stats.inRecipe + 1
     elseif g:sub(1, 2) == "KS" then stats.inStock = stats.inStock + 1
     else stats.inOther = stats.inOther + 1 end
+    if g == "L" then stats.inList = stats.inList + 1; stats.lastListAt = math.floor(Share.serverNow()) end -- GF-001-D17
 end
 
 ---------------------------------------------------------------------------
@@ -853,6 +857,26 @@ local whisperOff = false -- GF-001-D16: whispers never reached us this session: 
 local function mark() if whisperOff then return nil end return Share.MARK end
 function Share.whisperOff() return whisperOff end
 
+-- GF-001-D17: what a session learnt about whispers is kept for the next
+-- logins (db.share.noWhisper = server time), so a new login asks for GUILD
+-- replies at once and answers everybody on GUILD too (a member on an older
+-- version, who still asks for whispers, then gets the records). Kept
+-- Share.NO_WHISPER_KEEP; the first whisper that does arrive clears it.
+Share.NO_WHISPER_KEEP = 3 * 86400
+local function noteWhisperOff(on)
+    whisperOff = on and true or false
+    local db = ns.db
+    if type(db) ~= "table" or type(db.share) ~= "table" then return end
+    db.share.noWhisper = on and math.floor(Share.serverNow()) or nil
+end
+function Share.loadWhisperOff()
+    local db = ns.db
+    local t = type(db) == "table" and type(db.share) == "table" and tonumber(db.share.noWhisper) or nil
+    if t and Share.serverNow() - t < Share.NO_WHISPER_KEEP then whisperOff = true
+    elseif t then db.share.noWhisper = nil end
+    return whisperOff
+end
+
 -- The ways to write a member's name for WHISPER, best first: as the server
 -- wrote it on their last message, the roster name, the part before a space.
 local function formsOf(a, m)
@@ -1084,6 +1108,7 @@ function Share.sendRecord(a, g, force, to)
     lastSent[key] = now
     -- GF-001-D16 (同步與診斷): my own 黑箱 stock records sent.
     if a == Share.selfAuthor() and g:sub(1, 2) == "KS" then stats.outStock = stats.outStock + 1 end
+    if a == Share.selfAuthor() and g == "L" then stats.outList = stats.outList + 1 end -- GF-001-D17
     local t = Share.b36(rec.t)
     local single = msg("V", a, g, t, rec.h, rec.v)
     if a ~= Share.selfAuthor() then stats.relayed = stats.relayed + 1 end
@@ -1146,6 +1171,7 @@ Share.pendingReplies = pending
 -- The member to whisper a reply to, or nil (an older client: GUILD as before).
 -- Their roster name is the full "Name-Realm" form the server addresses.
 local function targetFor(senderA)
+    if whisperOff then return nil end -- GF-001-D17: whispers do not reach anyone here: GUILD
     local at = capable[senderA]
     if not at or ns.now() - at > Share.CAPABLE_KEEP or gone[senderA] then return nil end
     local m = Share.memberFor(senderA)
@@ -1369,7 +1395,7 @@ local function checkAsked()
     end
     if n > 0 then
         stats.reasked = stats.reasked + n
-        if stats.whisperIn == 0 then whisperOff = true end
+        if stats.whisperIn == 0 then noteWhisperOff(true) end
         flushSoon()
     end
     if waiting then checkAskedSoon() end
@@ -1445,6 +1471,7 @@ function Share.login()
     if not ns.Roster.current() then return false end
     Share.prune()
     asks.index, asks.records = 0, 0
+    Share.loadWhisperOff() -- GF-001-D17
     if mayShare() then
         Share.observeOwn()
         Share.sendIndex(Share.selfAuthor())
@@ -1740,7 +1767,10 @@ function Share.onMessage(prefix, text, channel, sender)
     if channel == "WHISPER" and kind ~= "V" and kind ~= "B" and kind ~= "D" and kind ~= "X" then
         return "channel"
     end
-    if channel == "WHISPER" then stats.whisperIn = stats.whisperIn + 1 end
+    if channel == "WHISPER" then
+        stats.whisperIn = stats.whisperIn + 1
+        if whisperOff then noteWhisperOff(false) end -- GF-001-D17: they do arrive after all
+    end
     -- Requests from 0.9.2+ end with the mark; an index carries it right after
     -- its item count (each part of a long index starts with that header).
     -- Marked senders get their data by WHISPER.

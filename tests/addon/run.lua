@@ -4919,6 +4919,12 @@ assert(loadfile(ROOT .. "/tests/addon/gfuiu_tests.lua"))()({ test = test, eq = e
 -- (tests/addon/gf006f_tests.lua).
 assert(loadfile(ROOT .. "/tests/addon/gf006f_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
     ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
+-- GF-001-D17: 會長自己當保管人 (the steps on 臨時黑箱 in plain words, the
+-- buttons beside them, 「你正在分享」), 調貨看板 and 黑箱 between two players
+-- (whispers working / lost, logging in later), the 同步與診斷 lines
+-- (tests/addon/gf001d17_tests.lua).
+assert(loadfile(ROOT .. "/tests/addon/gf001d17_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
+    ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
 ---------------------------------------------------------------------------
 
 local passed = 0
