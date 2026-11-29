@@ -49,7 +49,7 @@ H.TEXT = {
     orders_new = { "＋下單", "請公會工匠幫你做東西：按了切到「工匠配方」，在要的配方那列按「下單」，再填數量和下單價格送出。" },
     orders_services = { "我的服務", "設定你接哪些專業的委託、工錢多少。" },
     orders_prof = { "接單設定", "你會的專業：點圖示切換接單或不接，按「工錢」設定收多少、含不含材料。" },
-    orders_list = { "委託清單", "你下的單和別人交給你的單都在這裡；每一列右邊是能做的下一步。" },
+    orders_list = { "委託清單", "你下的單和別人交給你的單都在這裡；每一列右邊是能做的下一步。工匠可以按「修改」提出改價格或材料，下單人按「看修改」回覆；點對方的名字（後面有對話圖示）是「密語」。" },
     orders_history = { "歷史", "看已經結束的委託。" },
     orders_paste = { "匯入", "貼上網站產生的匯入碼，把網站上的訂單帶進來。" },
     -- 委託業務｜工匠配方
@@ -71,6 +71,11 @@ H.TEXT = {
     form_price = { "下單價格", "你願意付給工匠的全部金額（一個總價），一定要填；算得出建議價格時會先幫你填好，可以自己改。工匠收到這個金額就算付清。" },
     form_market = { "行情", "這個成品在拍賣場大約賣多少，給你比較用。要有行情：找拍賣師打開拍賣場，按拍賣場視窗旁的「掃描行情」（拍賣場開著時這裡「行情」旁也有一顆）；公會裡有人掃過也會自動分享給你。" },
     form_send = { "下單", "確認後送出，工匠會收到通知。" },
+    prop_price = { "下單價格", "左邊是原本的價格；工匠在右邊填新的價格。下單人看到的是「原本」和「改成」。" },
+    prop_mats = { "材料", "每種材料原本客人自備幾個，改成幾個；有變的數字是橘色。" },
+    prop_reason = { "原因", "工匠寫一句話說明為什麼要改（約 15 個字）。" },
+    prop_buttons = { "送出／回覆", "工匠：送出提議、或撤回提議。下單人：同意就照新內容做；不同意就維持原內容，工匠可以照做或退單。" },
+    prop_talk = { "密語", "打開和對方的密語框，先講清楚再決定。" },
 
     -- 物資調度｜綠皮調貨所
     supply_tabs = { "看板與刊登", "調貨看板看全公會的徵求、供應和臨時黑箱存貨；我的刊登管理你自己發的。" },
@@ -264,6 +269,18 @@ H.register("recipes", {
     { key = "recipes_fee", get = function() return ns.Recipes.feeChoice end },
     { key = "recipes_all", get = function() return ns.Recipes.clearFilterButton end },
     { key = "recipes_list", area = function() return panel("recipes"), 20, -118, 1040, 536 end },
+})
+
+H.POPUP[ns.OrdersUI.PROPOSE_NAME] = "proposal"
+H.register("proposal", {
+    { key = "prop_price", get = function() local f = popup(ns.OrdersUI.PROPOSE_NAME); return { f.oldPrice, f.price[1], f.newPrice } end },
+    { key = "prop_mats", get = function() local f = popup(ns.OrdersUI.PROPOSE_NAME); return { f.head.need, f.head.old, f.head.new } end },
+    { key = "prop_reason", get = function() local f = popup(ns.OrdersUI.PROPOSE_NAME); return { f.reason, f.reasonText } end },
+    { key = "prop_buttons", get = function()
+        local f = popup(ns.OrdersUI.PROPOSE_NAME)
+        return { f.send, f.withdraw, f.agree, f.disagree }
+    end },
+    { key = "prop_talk", get = function() return popup(ns.OrdersUI.PROPOSE_NAME).talk end },
 })
 
 H.POPUP[ns.OrdersUI.POPUP_NAME] = "orderform"

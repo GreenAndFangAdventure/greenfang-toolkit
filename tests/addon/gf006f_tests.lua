@@ -331,4 +331,252 @@ return function(T)
         eq(v.recipesWithMats[tostring(RECIPE)], true, "recipesWithMats")
         eq(v.recipesWithMats["2661"], nil, "自備料: no key")
     end)
+
+    ---------------------------------------------------------------------------
+    -- 5. 提出修改 between two players (each its own login and save; the
+    --    records travel as the ledger relays them)
+    ---------------------------------------------------------------------------
+
+    local function playerB()
+        local p = wow.defaultPlayer()
+        p.guid, p.name = "Player-" .. B, "測試乙"
+        p.professions = { [1] = { "鍛造", 136241, 200, 300, 0, 0, SKILL } }
+        p.professionIndexes = { 1 }
+        return p
+    end
+    -- world: the halves each player wrote, as the ledger would relay them.
+    local function duo()
+        local d = { saved = {}, world = {}, clock = 1763370000 }
+        function d.as(who)
+            d.clock = d.clock + 600
+            wow.reset({ now = d.clock, player = who == B and playerB() or nil })
+            local ns = wow.login(ADDON_DIR, d.saved[who])
+            ns.Orders.resetSession(); ns.Prices.resetSession(); ns.Delivery.resetSession()
+            ns.Prices.storeReagents(RECIPE, { output = ITEM, yield = 1, list = { { id = ORE, n = 1 }, { id = STONE, n = 2 } } })
+            for key, r in pairs(d.world) do
+                local a, g = key:match("^(.-)|(.)$")
+                if a ~= who then ns.Orders.ledger:offer(a, g, r.t, ns.Share.hash(r.v), r.v) end
+            end
+            d.ns, d.who = ns, who
+            return ns
+        end
+        function d.done()
+            for _, g in ipairs({ "W", "J", "O" }) do
+                local r = d.ns.Orders.ledger:get(d.who, g)
+                if r then d.world[d.who .. "|" .. g] = { t = r.t, v = r.v } end
+            end
+            d.saved[d.who] = wow.logout()
+        end
+        return d
+    end
+    -- A orders from B (named, 1 copper ore brought), B takes it.
+    local function placed(d)
+        local ns = d.as(A)
+        C_Item = { GetItemCount = function() return 0 end, GetItemNameByID = function(id) return NAMES[id] end }
+        local id = ns.Orders.place({ recipe = RECIPE, item = ITEM, skill = SKILL, qty = 1, crafter = B,
+            mats = { [ORE] = 1 }, price = 5000 })
+        d.done()
+        ns = d.as(B)
+        ns.Orders.crafter(ns.Orders.get(id), "accept")
+        return id
+    end
+    local function rowButtons(ns, id)
+        ns.Framework.open("orders")
+        for _, r in ipairs(ns.OrdersUI.rowFrames()) do
+            if r:IsShown() and r.view and r.view.id == id then
+                local out = {}
+                for _, b in ipairs(r.buttons) do if b:IsShown() and b.action then out[b.action] = b end end
+                return out, r
+            end
+        end
+        return {}
+    end
+
+    test("GF-006-F 提出修改: the crafter proposes price + materials + reason; the customer agrees", function()
+        local d = duo()
+        local id = placed(d)
+        local ns = d.ns
+        local U, O = ns.OrdersUI, ns.Orders
+        local buttons = rowButtons(ns, id)
+        ok(buttons.propose, "the crafter's row has 修改")
+        eq(buttons.propose.label._text, "修改", "named 修改")
+        buttons.propose._scripts.OnEnter(buttons.propose)
+        ok(has(lines(), "下單價格") and has(lines(), "同意"), "the button explains itself")
+        buttons.propose._scripts.OnClick(buttons.propose)
+        local f = U.proposalWindow()
+        ok(f and f:IsShown(), "the 修改 window"); eq(f.TitleText._text, "提出修改", "title")
+        ok(has(f.oldPrice._text, U.money(5000)), "the old price")
+        eq(f.price.get(), 5000, "the boxes start at the old price")
+        -- Nothing changed: not sent.
+        eq(select(2, U.sendProposal()), "no-change", "nothing to send")
+        ok(has(f.status._text, U.PROP.noChange), "says so")
+        f.price.set(8000)
+        eq(f.rows[1].old._text, "1", "ore: 1 brought before"); eq(f.rows[2].old._text, "0", "stone: none")
+        f.rows[1].box:SetText("0"); f.rows[2].box:SetText("2")
+        f.reason:SetText("石頭漲價，請自備")
+        ok(U.sendProposal(), "sent")
+        ok(not f:IsShown(), "closed")
+        local v = O.get(id)
+        eq(v.proposal.status, "pending", "waiting for the customer"); eq(v.proposal.price, 8000, "price")
+        eq(v.proposal.mats[STONE], 2, "stone"); eq(v.proposal.mats[ORE], nil, "no ore")
+        eq(O.priceOf(v), 5000, "the order itself unchanged until the customer agrees")
+        -- One open proposal: 修改 now shows it with 撤回.
+        U.openProposal(v)
+        ok(f.withdraw:IsShown() and not f.send:IsShown(), "撤回提議, no second proposal")
+        ok(has(f.status._text, U.PROP.pending), "等下單人回覆")
+        f:Hide()
+        d.done()
+        -- The customer logs in later (offline when it was sent): it arrives.
+        ns = d.as(A)
+        U, O = ns.OrdersUI, ns.Orders
+        v = O.get(id)
+        eq(v.proposal and v.proposal.status, "pending", "received after login")
+        local att = O.attention(v, A, "Player-" .. A, O.now())
+        eq(att and att.code, "proposal", "the row asks for an answer")
+        local evs = O.notifyEvents(v, A, "Player-" .. A, O.now())
+        local found
+        for _, ev in ipairs(evs) do if ev.code == "proposal" then found = ev end end
+        ok(found, "a notice"); ok(has(O.notifyText(v, found), "想修改"), O.notifyText(v, found))
+        buttons = rowButtons(ns, id)
+        ok(buttons.answer, "看修改 on the customer's row")
+        buttons.answer._scripts.OnClick(buttons.answer)
+        f = U.proposalWindow()
+        eq(f.TitleText._text, "修改提議", "title")
+        ok(has(f.newPrice._text, U.money(8000)), "the new price next to the old: " .. f.newPrice._text)
+        eq(f.rows[1].newText._text, "0", "ore: 0 now"); eq(f.rows[2].newText._text, "2", "stone: 2 now")
+        eq(f.reasonText._text, "石頭漲價，請自備", "the reason")
+        ok(f.agree:IsShown() and f.disagree:IsShown(), "同意 / 不同意")
+        ok(not f.withdraw:IsShown() and not f.send:IsShown(), "nothing else")
+        f.agree._scripts.OnClick(f.agree)
+        v = O.get(id)
+        eq(v.proposal.status, "accepted", "accepted"); eq(O.priceOf(v), 8000, "the new price")
+        eq(v.mats[STONE], 2, "stone brought now"); eq(v.mats[ORE], nil, "ore not")
+        local w = O.listOf(A, "W")[1]
+        eq(w.pr, 8000, "pr"); eq(w.fe, 8000, "fe follows (0.16.24 reads it)")
+        d.done()
+        -- The crafter hears it; the trade check uses the new price.
+        ns = d.as(B)
+        O = ns.Orders
+        v = O.get(id)
+        eq(O.priceOf(v), 8000, "the crafter sees the new price")
+        local yes
+        for _, ev in ipairs(O.notifyEvents(v, B, "Player-" .. B, O.now())) do if ev.code == "proposal-yes" then yes = ev end end
+        ok(yes, "同意 notice for the crafter")
+        C_Item = nil
+    end)
+
+    test("GF-006-F 提出修改: 不同意 keeps the order; the crafter is told and may propose again or 退單", function()
+        local d = duo()
+        local id = placed(d)
+        local ns = d.ns
+        ns.Orders.crafter(ns.Orders.get(id), "propose", { price = 9000, mats = { [ORE] = 1 }, reason = "太便宜" })
+        d.done()
+        ns = d.as(A)
+        local v = ns.Orders.get(id)
+        ns.OrdersUI.openProposal(v)
+        local f = ns.OrdersUI.proposalWindow()
+        f.disagree._scripts.OnClick(f.disagree)
+        v = ns.Orders.get(id)
+        eq(v.proposal.status, "declined", "declined"); eq(ns.Orders.priceOf(v), 5000, "the old price kept")
+        eq(ns.Orders.proposalFor(v, A), nil, "nothing left to answer")
+        d.done()
+        ns = d.as(B)
+        local O = ns.Orders
+        v = O.get(id)
+        local att = O.attention(v, B, "Player-" .. B, O.now())
+        eq(att and att.code, "declined", "the crafter's row says 不同意")
+        local no
+        for _, ev in ipairs(O.notifyEvents(v, B, "Player-" .. B, O.now())) do if ev.code == "proposal-no" then no = ev end end
+        ok(no and has(O.notifyText(v, no), "退單"), "the notice says what to do next")
+        local buttons = rowButtons(ns, id)
+        ok(buttons.release and buttons.propose, "退單 as before, and 修改 again")
+        ns.OrdersUI.openProposal(v)
+        f = ns.OrdersUI.proposalWindow()
+        ok(f.send:IsShown(), "a new proposal is allowed")
+        ok(has(f.status._text, ns.OrdersUI.PROP.declined), "the window says it was turned down")
+        -- A new proposal gets a new id: the old 不同意 does not answer it.
+        local before = v.proposal.at
+        O.crafter(v, "propose", { price = 6000, mats = { [ORE] = 1 } })
+        v = O.get(id)
+        ok(v.proposal.at > before, "a new id"); eq(v.proposal.status, "pending", "waiting again")
+        C_Item = nil
+    end)
+
+    test("GF-006-F 提出修改: the crafter withdraws; a directed order not taken yet is taken by proposing", function()
+        local d = duo()
+        local ns = d.as(A)
+        local id = ns.Orders.place({ recipe = RECIPE, item = ITEM, skill = SKILL, qty = 1, crafter = B, price = 5000 })
+        d.done()
+        ns = d.as(B)
+        local O = ns.Orders
+        local v = O.get(id)
+        eq(v.state, "waiting", "not taken yet")
+        ok(O.canPropose(v, B), "but it is mine: 修改 is there")
+        ns.OrdersUI.openProposal(v)
+        ok(has(ns.OrdersUI.proposalWindow().status._text, ns.OrdersUI.PROP.takes), "the window says it takes the order")
+        O.crafter(v, "propose", { price = 7000, mats = {} })
+        v = O.get(id)
+        eq(v.state, "making", "taken"); eq(v.proposal.status, "pending", "and proposed")
+        O.crafter(v, "withdraw")
+        v = O.get(id)
+        eq(v.proposal, nil, "withdrawn")
+        d.done()
+        ns = d.as(A)
+        v = ns.Orders.get(id)
+        eq(v.proposal, nil, "the customer sees nothing to answer")
+        eq(ns.Orders.priceOf(v), 5000, "the price as it was")
+        -- Someone else's guild order, or an order I placed: no 修改.
+        ok(not ns.Orders.canPropose(v, A), "the customer cannot propose")
+        C_Item = nil
+    end)
+
+    test("GF-006-F 提出修改: wire keys are new (0.16.24 keeps them as text); the reason is not uploaded", function()
+        local ns = login()
+        local O = ns.Orders
+        local e = { id = "g1", st = "a" }
+        O.applyPropose(e, { price = 8000, mats = { [STONE] = 2 }, reason = "原因,含/逗號~與斜線" }, 1763400000)
+        local s = O.encodeEntry(e)
+        local back = O.decodeEntry(s)
+        eq(back.xr, "原因,含/逗號~與斜線", "separators escaped and back")
+        eq(back.xp, 8000, "price"); eq(back.xm, STONE .. "*2", "mats"); eq(back.xt, 1763400000, "id")
+        -- 0.16.24's decoder: the same k=v split; unknown keys are kept as text.
+        local OLD_NUM = { ver = true, cr = true, rc = true, it = true, q = true, fe = true, fq = true, qt = true,
+            sk = true, sa = true, gt = true, gv = true, ac = true, dt = true, lt = true, rt = true }
+        for field in s:gmatch("[^,]+") do
+            local k = field:match("^(%w+)=(.*)$")
+            ok(k ~= nil, "a plain k=v field: " .. field)
+            ok(not OLD_NUM[k] or k == "st", "not one 0.16.24 reads as its own: " .. tostring(k))
+        end
+        e = { id = "g1", st = "a" }
+        O.applyPropose(e, { price = 100, mats = {}, reason = string.rep("長", 30) }, 1763400000)
+        ok(#e.xr <= O.REASON_MAX, "reason cut to about 15 characters"); eq(e.xm, "0", "none brought: 0")
+        local h = O.jHalf({ id = "g1", st = "a", xp = 8000, xm = STONE .. "*2", xr = "不上傳", xt = 1763400000 }, 1, nil)
+        eq(h.proposal.price, 8000, "upload: price"); eq(h.proposal.proposedAt, 1763400000, "upload: when")
+        eq(h.proposal.mats[tostring(STONE)], 2, "upload: mats")
+        for k, v in pairs(h.proposal) do ok(v ~= "不上傳", "no reason uploaded: " .. k) end
+        local wh = O.wHalf({ id = "g1", fe = 8000, pr = 8000, xa = 1763400000, xs = 1763400600 }, B, 1)
+        eq(wh.proposalAgreed, 1763400000, "upload: agreed"); eq(wh.proposalAnsweredAt, 1763400600, "upload: when")
+    end)
+
+    test("GF-006-F 密語: on the row and in the 修改 window, to the other side; the roster name as it is", function()
+        local d = duo()
+        local id = placed(d)
+        local ns = d.ns
+        local sent
+        ChatFrame_SendTellWithMessage = function(name, text) sent = { name = name, text = text } end
+        local _, row = rowButtons(ns, id)
+        ok(row.talk:IsShown(), "the 密語 icon on the row")
+        row.talk._scripts.OnEnter(row.talk)
+        ok(has(lines(), "密語"), "it says what it does")
+        row.talk._scripts.OnClick(row.talk)
+        eq(sent and sent.name, "測試甲-測試伺服器", "the customer, as the roster writes the name")
+        ok(sent and has(sent.text, "委託單"), "a first line in the box: " .. tostring(sent and sent.text))
+        sent = nil
+        ns.OrdersUI.openProposal(ns.Orders.get(id))
+        local f = ns.OrdersUI.proposalWindow()
+        f.talk._scripts.OnClick(f.talk)
+        eq(sent and sent.name, "測試甲-測試伺服器", "the window's 密語 too")
+        ChatFrame_SendTellWithMessage = nil
+        C_Item = nil
+    end)
 end
