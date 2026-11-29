@@ -46,9 +46,9 @@ H.TEXT = {
     roster_info = { "公會", "看公會訊息與公會資訊；有權限的人可以修改。" },
 
     -- 委託業務｜製作委託
-    orders_new = { "＋下單", "請公會工匠幫你做東西：按了切到「工匠配方」，在要的配方那列按「下單」，再填數量和工錢送出。" },
+    orders_new = { "＋下單", "請公會工匠幫你做東西：按了切到「工匠配方」，在要的配方那列按「下單」，再填數量和下單價格送出。" },
     orders_services = { "我的服務", "設定你接哪些專業的委託、工錢多少。" },
-    orders_prof = { "接單設定", "你會的專業：點圖示切換接單或不接，按「工錢」設定收多少。" },
+    orders_prof = { "接單設定", "你會的專業：點圖示切換接單或不接，按「工錢」設定收多少、含不含材料。" },
     orders_list = { "委託清單", "你下的單和別人交給你的單都在這裡；每一列右邊是能做的下一步。" },
     orders_history = { "歷史", "看已經結束的委託。" },
     orders_paste = { "匯入", "貼上網站產生的匯入碼，把網站上的訂單帶進來。" },
@@ -67,8 +67,8 @@ H.TEXT = {
     form_target = { "對象", "交給整個公會（誰有空誰接），或指定一位工匠；名字後面寫「接單中」表示他現在有開接單。" },
     form_mats = { "材料", "這個配方要的材料、你背包裡有幾個、要不要自己帶去。" },
     form_matcost = { "材料費", "不是自己帶的材料大約要花多少錢；材料都沒有價格時寫「無法估價」。" },
-    form_fee = { "工錢", "付給工匠的工錢，可以自己改。" },
-    form_total = { "合計", "材料費加工錢的總數；前面有「＞」表示有材料沒有價格，實際會更多。" },
+    form_suggest = { "建議價格", "只是參考：工匠要準備的材料估價加上工匠標的工錢；工匠標「含料」時就是他的報價。公會單或工匠沒填工錢時寫「工錢未定」。" },
+    form_price = { "下單價格", "你願意付給工匠的全部金額（一個總價），一定要填；算得出建議價格時會先幫你填好，可以自己改。工匠收到這個金額就算付清。" },
     form_market = { "行情", "這個成品在拍賣場大約賣多少，給你比較用。要有行情：找拍賣師打開拍賣場，按拍賣場視窗旁的「掃描行情」（拍賣場開著時這裡「行情」旁也有一顆）；公會裡有人掃過也會自動分享給你。" },
     form_send = { "下單", "確認後送出，工匠會收到通知。" },
 
@@ -276,8 +276,11 @@ H.register("orderform", {
     end },
     { key = "form_mats", get = function() local f = popup(ns.OrdersUI.POPUP_NAME); return { f.matHead, f.matBox } end },
     { key = "form_matcost", get = function() local f = popup(ns.OrdersUI.POPUP_NAME); return { f.matsIcon, f.matsCost } end },
-    { key = "form_fee", get = function() local f = popup(ns.OrdersUI.POPUP_NAME); return { f.feeIcon, f.fee } end },
-    { key = "form_total", get = function() return popup(ns.OrdersUI.POPUP_NAME).total end },
+    { key = "form_suggest", get = function() local f = popup(ns.OrdersUI.POPUP_NAME); return { f.suggestIcon, f.suggest } end },
+    { key = "form_price", get = function()
+        local f = popup(ns.OrdersUI.POPUP_NAME)
+        return { f.priceIcon, f.price[1], f.price[2], f.price[3] }
+    end },
     { key = "form_market", get = function() local f = popup(ns.OrdersUI.POPUP_NAME); return { f.marketIcon, f.market } end },
     { key = "form_send", get = function() return popup(ns.OrdersUI.POPUP_NAME).send end },
 })

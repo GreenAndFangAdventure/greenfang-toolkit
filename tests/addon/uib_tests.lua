@@ -491,6 +491,7 @@ return function(T)
         local d = ns.OrdersUI.openOrder({ recipe = RECIPE, skill = SKILL,
             crafters = { { name = "測試甲-測試伺服器", guid = ns.Data.player().guid, online = true, self = true } } })
         eq(d.crafter, me, "my own recipe and nobody else: the test order to myself")
+        d.price = 0 -- GF-006-F: 下單價格 must be filled in (0 = free)
         local id = ns.OrdersUI.submit(d)
         ok(id, "placed")
         return id
