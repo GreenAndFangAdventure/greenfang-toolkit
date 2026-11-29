@@ -4875,6 +4875,11 @@ assert(loadfile(ROOT .. "/tests/addon/gfuit_tests.lua"))()({ test = test, eq = e
 -- button, /gftk probe auction (tests/addon/gf006e_tests.lua).
 assert(loadfile(ROOT .. "/tests/addon/gf006e_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
     ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
+-- GF-UI-U: the 選擇任務 picker shows what is picked under each zone (已選 2／5, the
+-- 全選 box empty / a bar / ticked, 日誌全部 the same); no purple mark on zones; 說明
+-- (tests/addon/gfuiu_tests.lua).
+assert(loadfile(ROOT .. "/tests/addon/gfuiu_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
+    ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
 ---------------------------------------------------------------------------
 
 local passed = 0

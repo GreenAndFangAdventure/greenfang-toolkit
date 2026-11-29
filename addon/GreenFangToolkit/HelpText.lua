@@ -137,6 +137,14 @@ H.TEXT = {
     cal_view = { "週、月", "切換週曆或月曆。" },
     cal_days = { "日期格", "每一格是一天，裡面是那天的單；點一天在下面列出明細。" },
     cal_list = { "當天明細", "點選那一天的所有單；點一列可以打開那張單。" },
+    -- 選擇任務（冒險單、職工單的「任務」）
+    qp_all = { "日誌全部", "勾起來＝任務日誌裡的任務全部都要。沒全勾時，後面寫「已選 7／38」＝總共選了幾個。" },
+    qp_zones = { "地區", "任務日誌的地區，右邊數字是那裡有幾個任務；點地區名打開它的任務一個一個選。綠色的「已選 2／5」＝這個地區 5 個任務選了 2 個。" },
+    qp_whole = { "全選", "勾起來＝這個地區的任務全部都要。方框裡一條金色橫線＝只選了一部分；底下全部勾滿會自動打勾，取消其中一個就變回一部分。" },
+    qp_back = { "區域", "回到地區清單。" },
+    qp_quests = { "任務", "點一下選或取消，選到的那列會亮起來。紫色圖示＝團隊／精英任務（通常要組隊），排在前面；驚嘆號＝有冒險單正在找這個任務（滑鼠移上去也看得到）。" },
+    qp_pages = { "換頁", "任務多時分好幾頁，看上一頁、下一頁。" },
+    qp_done = { "完成", "選好了，關掉這個小視窗；表單上的「任務」那一列會寫出選了什麼。" },
 
     -- 冒險指南｜睡袋指南
     sb_progress = { "進度", "你走到整條路線的哪裡。" },
@@ -396,6 +404,36 @@ H.register("calendar", {
     { key = "cal_days", get = function() return cal().cells end },
     { key = "cal_list", get = function() local f = cal(); return { f.dayLabel, f.list } end },
 })
+
+-- GF-UI-U: 選擇任務 (a frame of its own, not a pop-up window): its 「說明」
+-- left of the X the first time it opens.
+local function qp() return ns.AdventureUI.questPickerFrame() end
+local function shownOnly(list)
+    local out = {}
+    for _, x in ipairs(list or {}) do if x:IsShown() then out[#out + 1] = x end end
+    return out
+end
+H.register("questpicker", {
+    { key = "qp_all", get = function() return withLabel(qp().all) end },
+    { key = "qp_zones", get = function() return shownOnly(qp().zoneRows) end },
+    { key = "qp_whole", get = function()
+        local out = {}
+        for _, b in ipairs(shownOnly(qp().wholes)) do out[#out + 1] = withLabel(b) end
+        return out
+    end },
+    { key = "qp_back", get = function() return qp().back end },
+    { key = "qp_quests", get = function() return shownOnly(qp().rows) end },
+    { key = "qp_pages", get = function() local f = qp(); return { f.prev, f.pageText, f.next } end },
+    { key = "qp_done", get = function() return qp().done end },
+})
+if ns.AdventureUI and type(ns.AdventureUI.questPicker) == "function" then
+    local openPicker = ns.AdventureUI.questPicker
+    ns.AdventureUI.questPicker = function(...)
+        local f = openPicker(...)
+        if f and not f.gfHelpButton then H.attach(f, "questpicker") end
+        return f
+    end
+end
 
 ---------------------------------------------------------------------------
 -- 冒險指南
