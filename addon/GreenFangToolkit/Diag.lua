@@ -41,6 +41,56 @@ function Diag.shareText()
     return text
 end
 
+-- GF-001-D17 (owner 0.16.25: 黑箱與調貨看板看起來沒有分享給會友): one
+-- screenshot tells both. No names, no GUIDs.
+Diag.CONSENT_TEXT = { on = "已同意", ask = "還沒同意", declined = "按過取消（還沒同意）", noscope = "還沒同意",
+    off = "不適用", wait = "等名單" }
+function Diag.bankText()
+    local K, Bk, Share = ns.BankStock, ns.Bank, ns.Share
+    if not (K and Bk and Share) then return "" end
+    local st = K.myState()
+    local me = Share.selfAuthor()
+    local isCust = me and (Bk.isCustodian(me)) or false
+    local sc = Bk.scopeInForce()
+    local mine, others, from = 0, 0, 0
+    local seen = {}
+    for _, h in ipairs((K.holders())) do
+        if h.own then mine = K.itemsOf(h)
+        elseif h.state == "data" or h.state == "empty" then
+            from = from + 1
+            for _, src in ipairs({ "bags", "bank" }) do
+                for id in pairs(h[src]) do if not seen[id] then seen[id] = true; others = others + 1 end end
+            end
+        end
+    end
+    local auth = Bk.authority()
+    local g = K.guide()
+    local stats = Share.stats
+    return string.format("黑箱：我是保管人：%s%s｜我勾了 %d 個範圍｜我同意分享：%s｜我分享 %d 樣（這次登入送出 %d 筆）｜收下別人的 %d 樣（%d 位保管人；這次登入收下 %d 筆）｜現在：%s",
+        isCust and "是" or "否", auth == "leader" and "（我是會長）" or "", #sc.bags + #sc.bank,
+        Diag.CONSENT_TEXT[st] or "?", mine, stats.outStock or 0, others, from, stats.inStock or 0, g.plain or "")
+end
+
+function Diag.boardText()
+    local Lst, Share = ns.SupplyListings, ns.Share
+    if not (Lst and Share) then return "" end
+    local others, by = 0, {}
+    local nBy = 0
+    for _, e in ipairs(Lst.activeAll()) do
+        if not e.own then
+            others = others + 1
+            if not by[e.a] then by[e.a] = true; nBy = nBy + 1 end
+        end
+    end
+    local st = Share.stats
+    local last = (st.lastListAt or 0) > 0 and ns.Recipes.agoText(st.lastListAt) or "這次登入還沒收到"
+    local s = ns.Supply
+    return string.format("調貨看板：我刊登中 %d 筆%s｜這次登入送出 %d 次｜收下別人的刊登 %d 筆（%d 位；這次登入收下 %d 次）｜最後一次收到：%s｜補資料：%s",
+        #Lst.ownActive(), (s and not s.manualOn()) and "（手動刊登已關，不送出也不顯示別人的）" or "",
+        st.outList or 0, others, nBy, st.inList or 0, last,
+        Share.whisperOff() and "走公會頻道（密語到不了）" or "密語")
+end
+
 function Diag.rosterText()
     local s = ns.Roster.current()
     if not s then return ns.UI.unavailableText() or "尚無名冊報告" end
@@ -209,6 +259,8 @@ Diag.SITE_NOTE = "GF Sync 會在你下線後讀取存檔並上傳。公會網站
 local SECTIONS = {
     { title = "上傳到公會網站", text = function() return ns.Sync.statusText() end },
     { title = "關於網站", text = function() return Diag.SITE_NOTE end },
+    -- GF-001-D17: 黑箱 and 調貨看板 in one place, near the top (one screenshot).
+    { title = "黑箱與調貨看板（分享狀況）", text = function() return Diag.bankText() .. "\n" .. Diag.boardText() end },
     -- GF-UI-L: what the AddOn can see of GF Sync (the same line as the main window's corner).
     { title = "GF Sync 偵測", text = function() return ns.Framework.gfSyncDiagText() end },
     { title = "遊戲內分享（公會成員之間自動轉傳）", text = Diag.shareText },

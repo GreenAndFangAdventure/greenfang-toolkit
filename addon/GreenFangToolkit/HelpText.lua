@@ -99,12 +99,13 @@ H.TEXT = {
     bank_stock = { "庫存清單", "臨時黑箱裡的物品；每列右邊「聯絡」找保管人，「申領」填單請保管人給你。" },
     bank_todo = { "要我處理的", "別人申領你保管的東西，在這裡同意或拒絕。" },
     bank_mine = { "我的申領", "你送出的申領和目前的狀態。" },
+    bank_guide = { "現在卡在哪一步", "臨時黑箱要三步別人才看得到：會長指定保管人、保管人勾範圍、保管人按「同意分享」。這裡寫現在做到哪一步，輪到你做時旁邊有按鈕，分享中按「停止分享」就停。" },
     bank_status = { "我的身分", "你在臨時黑箱的身分（會長、保管人或一般職工）和能做的事。" },
     bank_keepers = { "保管人名單", "會長指定的保管人；臨時黑箱的存貨就是他們身上的公產。" },
     bank_appoint = { "＋保管人", "打名字後按「＋保管人」加入名單（只有會長能用）。" },
     bank_officers = { "審核幹部", "可以幫忙審核申領的人（只有會長能指定）。" },
     bank_scope = { "我的公產範圍", "勾選你背包和銀行裡哪幾格算公產，只有這些會分享出去。" },
-    bank_share = { "分享", "打開後，你保管的公產存貨會分享給公會。" },
+    bank_share = { "同意分享", "打勾（按「確定」）後，你保管的公產存貨會分享給公會；取消打勾就停止。" },
     -- 物資調度｜公會銀行
     gb_money = { "目前存款", "公會銀行的存款（最近一次有人打開公會銀行時看到的）。" },
     gb_sums = { "近期合計", "最近 7 天、30 天的存入和支出合計。" },
@@ -356,7 +357,8 @@ H.register("bank", {
         return bankC().requestsView, U.X, U.REQ_Y.mineHead, U.STOCK_W, U.REQ_Y.mineHead - U.REQ_Y.mineRows + U.REQ_ROWS * U.REQ_ROW_H
     end },
     -- 保管人與分享設定
-    { key = "bank_status", get = function() return bankC().status end },
+    { key = "bank_guide", get = function() local c = bankC(); return { c.guide, c.guideButton } end }, -- GF-001-D17
+    { key = "bank_status", get = function() local c = bankC(); return { c.status, c.role } end },
     { key = "bank_keepers", area = function()
         local U = ns.BankUI
         return bankC().setupView, U.X, U.Y.listHead, U.ROW_W, U.Y.listHead - U.Y.rows + U.ROWS * U.ROW_H
