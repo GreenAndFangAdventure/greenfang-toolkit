@@ -13,7 +13,7 @@ return function(T)
     local realPrint = T.realPrint or print
 
     local NOW = 1763370000
-    local GUID = { A = "Player-0000-0000000A", B = "Player-0000-0000000B", C = "Player-0000-0000000C" }
+    local GUID = { A = "Player-0000-0000000A", B = "Player-0000-0000000B", C = "Player-0000-0000000C", D = "Player-0000-0000000D" }
     local AID, BID = "0000-0000000A", "0000-0000000B"
     local SKILL, RECIPES = 165, { 2149, 2152, 2153 } -- 製皮
     local ITEM = 2589
@@ -37,7 +37,7 @@ return function(T)
             { name = rosterName("C", names), rank = "會員", level = 25, class = "法師", classToken = "MAGE",
               zone = "幽暗城", online = cOnline ~= false, guid = GUID.C },
             { name = rosterName("D", names), rank = "新進", level = 12, class = "獵人", classToken = "HUNTER",
-              zone = "杜洛塔", online = false, guid = "Player-0000-0000000D" },
+              zone = "杜洛塔", online = true, guid = GUID.D },
         }
     end
     local function player(k)
@@ -310,7 +310,8 @@ return function(T)
         local w = scenario({})
         local ns = use(w.clients.C)
         local text = ns.Diag.shareText()
-        ok(text:find("收下的紀錄（這次登入）：配方 1、黑箱庫存 2", 1, true), text)
+        ok(text:find("收下的紀錄（這次登入）：配方 1、", 1, true), text)
+        ok(text:find("黑箱庫存 送出 0 筆／收下 2 筆（我保管的 0 筆）", 1, true), text)
         ok(text:find("存檔裡別的角色 2 位（有配方 1 位）", 1, true), text)
         ok(text:find("密語送出 %d+ 則（找不到玩家 0）") ~= nil, text)
         for _, k in ipairs({ "A", "B", "C" }) do ok(not text:find(SHORT[k], 1, true), "no name in it") end
@@ -338,6 +339,197 @@ return function(T)
         end
         eq(whispers, 0, "no whisper")
         eq(guild, 1, "the record on GUILD")
+    end))
+
+    ---------------------------------------------------------------------------
+    -- C. (總控, owner 2026-11-29 in game) 黑箱 申領, 製作委託, 冒險單 between
+    -- players: the real buttons' functions, 「名字 姓氏」 names. Each with
+    -- working whispers and with whispers lost (the server never passes them).
+    ---------------------------------------------------------------------------
+
+    -- 乙 (guild master) appoints 甲 through 指定保管人 (Bank.appoint), 甲 ticks
+    -- the backpack and says yes; 丙 logs in afterwards.
+    local function bankWorld(opts)
+        local w = newWorld(opts)
+        addClient(w, "B")
+        addClient(w, "A")
+        local ns = use(w.clients.B)
+        eq(ns.Bank.appoint({ guid = GUID.A }, "b"), "ok", "乙 appoints 甲 (bags)")
+        ns = use(w.clients.A)
+        installBags()
+        eq(ns.Share.ownRecord("R" .. SKILL, ns.Share.encodeValue("R" .. SKILL, RECIPES)), "stored", "甲's recipes")
+        run(w, 120, function() use(w.clients.A); return w.clients.A.ns.Bank.isCustodian(AID) and true or false end)
+        ns = use(w.clients.A)
+        ok(ns.Bank.isCustodian(AID), "甲 knows to be custodian")
+        ns.Bank.setScope("bags", 0, true)
+        ns.BankStock.setConsent(true)
+        run(w, 10)
+        local at = math.floor(w.clients.A.client.state.now)
+        addClient(w, "C", at - 10)
+        collect(w, w.clients.C)
+        return w
+    end
+
+    for _, mode in ipairs({ "sender", "lost" }) do
+        local label = mode == "lost" and "（密語到不了）" or ""
+        test("GF-001-D16 11 黑箱" .. label .. ": a member sees the custodian's stock and 申領; the custodian gets it", done(function()
+            local w = bankWorld({ names = "two", whisper = mode })
+            local took = run(w, 300, function() return stockOf(use(w.clients.C)) == 20 end)
+            ok(took, "丙 sees 甲's stock")
+            local ns = use(w.clients.C)
+            eq(ns.BankRequests.available(AID, ITEM), 20, "可申領 20")
+            local r, key = ns.BankRequests.create({ keeper = AID, itemID = ITEM, qty = 3, purpose = "p" })
+            eq(r, "ok", "丙 申領 3")
+            local got = run(w, 300, function()
+                local a = use(w.clients.A)
+                return a.BankRequests.get(key) ~= nil and a.BankRequests.get(key).state == "pending"
+            end)
+            ok(got, "甲 sees 丙's request")
+            local a = use(w.clients.A)
+            ok(a.BankRequests.canDecide(a.BankRequests.get(key)), "甲 (the custodian asked) may decide")
+            eq(a.BankRequests.approve(key), "approved", "甲 approves")
+            ok(run(w, 300, function()
+                local v = use(w.clients.C).BankRequests.get(key)
+                return v and v.state == "approved"
+            end), "丙 sees it approved")
+            realPrint(string.format("     D16 黑箱%s: stock after %.0f s, request to the custodian after %.0f s", label, took, got))
+            local text = use(w.clients.C).Diag.shareText()
+            ok(text:find("黑箱庫存 送出 0 筆／收下", 1, true) ~= nil, text)
+            text = use(w.clients.A).Diag.shareText()
+            ok(text:find("黑箱庫存 送出 [1-9]") ~= nil, text)
+        end))
+
+        test("GF-001-D16 12 製作委託" .. label .. ": a named order and a guild order reach the crafter; the customer sees the answer", done(function()
+            local w = bankWorld({ names = "two", whisper = mode })
+            ok(run(w, 300, function() return use(w.clients.C).Recipes.of(GUID.A, SKILL) ~= nil end), "丙 knows 甲's recipes")
+            local ns = use(w.clients.C)
+            local named = ns.Orders.place({ recipe = RECIPES[1], item = 5000, skill = SKILL, qty = 1, crafter = AID, fee = 100 })
+            local guild = ns.Orders.place({ recipe = RECIPES[2], item = 5001, skill = SKILL, qty = 1, crafter = "*", fee = 0 })
+            ok(named and guild, "two orders placed")
+            local function received(a)
+                local list = a.Orders.rowsFor(AID, GUID.A)
+                local set = {}
+                for _, row in ipairs(list) do set[row.view.id] = row end
+                return set
+            end
+            local took = run(w, 120, function()
+                local set = received(use(w.clients.A))
+                return set[named] ~= nil and set[guild] ~= nil
+            end)
+            ok(took, "甲's 製作委託 has both orders")
+            local a = use(w.clients.A)
+            ok(received(a)[named].attention, "the named order needs 甲's attention (notice)")
+            realPrint(string.format("     D16 製作委託%s: at the crafter after %.1f s", label, took))
+            local o = use(w.clients.C).Diag.ordersText()
+            ok(o:find("我下的單 2 張", 1, true) and o:find("聽到會友的訊息", 1, true), o)
+            ok(not o:find("測試甲", 1, true), "no name")
+            -- A member who logs in later still gets the open order.
+            local d = addClient(w, "D", math.floor(w.clients.A.client.state.now) - 10)
+            collect(w, d)
+            ok(run(w, 300, function() return use(d).Orders.get(named) ~= nil end), "someone logging in later gets it too")
+        end))
+
+        test("GF-001-D16 13 冒險單" .. label .. ": a ticket and a worker ticket reach members online and logging in; signups come back", done(function()
+            local w = newWorld({ names = "two", whisper = mode })
+            addClient(w, "A")
+            addClient(w, "B")
+            run(w, 30)
+            local ns = use(w.clients.A)
+            local id = ns.Adventure.open({ dungeon = "smg", leaderRole = "d" })
+            ok(id, "甲 opens a ticket")
+            ns = use(w.clients.B)
+            ok(ns.Adventure.setWorker({ dungeons = { "smg" }, main = "t" }), "乙 posts a worker ticket")
+            local took = run(w, 120, function()
+                return use(w.clients.B).Adventure.get(id) ~= nil
+                    and use(w.clients.A).Adventure.workers()[BID] ~= nil
+            end)
+            ok(took, "online: 乙 sees 甲's ticket, 甲 sees 乙's worker ticket")
+            ns = use(w.clients.B)
+            ok(ns.Adventure.worker(id, "apply"), "乙 signs up")
+            ok(run(w, 120, function()
+                local v = use(w.clients.A).Adventure.get(id)
+                if not v then return false end
+                for _, list in ipairs({ v.members, v.pending, v.waitlist }) do
+                    for _, m in ipairs(list) do if m.a == BID then return true end end
+                end
+                return false
+            end), "甲 sees 乙's signup")
+            -- 丙 logs in now: the existing ticket comes.
+            local c = addClient(w, "C", math.floor(w.clients.A.client.state.now) - 10)
+            collect(w, c)
+            local late = run(w, 300, function() return use(c).Adventure.get(id) ~= nil end)
+            ok(late, "丙 (logged in later) sees the ticket")
+            local text = use(c).Diag.adventureText()
+            ok(text:find("收下別人的 1 張", 1, true), text)
+            if mode == "lost" then ok(text:find("已改走公會頻道", 1, true), text) end
+            ok(use(w.clients.A).Diag.adventureText():find("我開的 1 張", 1, true), "the leader's line")
+            realPrint(string.format("     D16 冒險單%s: online after %.1f s, logging in after %.0f s", label, took, late + 10))
+        end))
+    end
+
+    test("GF-001-D16 14 open pages redraw by themselves when records arrive (工匠配方, 臨時黑箱, 製作委託, 冒險)", done(function()
+        local w = bankWorld({ names = "two" })
+        local ns = use(w.clients.C)
+        ns.Framework.open("recipes")
+        eq(#ns.Recipes.shownRows(), 0, "nothing yet")
+        ok(run(w, 300, function() return use(w.clients.C).Recipes.of(GUID.A, SKILL) ~= nil and stockOf(use(w.clients.C)) == 20 end), "data came")
+        run(w, 2)
+        ns = use(w.clients.C)
+        local ids = {}
+        for _, r in ipairs(ns.Recipes.shownRows()) do ids[#ids + 1] = r.id end
+        eq(#ids, #RECIPES, "工匠配方 shows 甲's recipes without choosing again: " .. table.concat(ids, ","))
+        -- 製作委託 open on 甲 while 丙 orders.
+        local a = use(w.clients.A)
+        a.Framework.open("orders")
+        local oDraws = 0
+        local realO = a.OrdersUI.refresh
+        a.OrdersUI.refresh = function(...) oDraws = oDraws + 1; return realO(...) end
+        ns = use(w.clients.C)
+        local id = ns.Orders.place({ recipe = RECIPES[1], item = 5000, skill = SKILL, qty = 1, crafter = AID, fee = 100 })
+        ok(run(w, 30, function() return use(w.clients.A).Orders.get(id) ~= nil end), "the order came")
+        run(w, 2)
+        a = use(w.clients.A)
+        ok(oDraws >= 1 and oDraws <= 3, "製作委託 redrew (once or so, not per message): " .. oDraws)
+        -- 冒險: 甲's page open, 乙 opens a ticket.
+        a.Framework.open("adventure")
+        local aDraws = 0
+        local realA = a.AdventureUI.refresh
+        a.AdventureUI.refresh = function(...) aDraws = aDraws + 1; return realA(...) end
+        local b = use(w.clients.B)
+        local tid = b.Adventure.open({ dungeon = "smg", leaderRole = "t" })
+        ok(run(w, 30, function() return use(w.clients.A).Adventure.get(tid) ~= nil end), "the ticket came")
+        run(w, 2)
+        ok(aDraws >= 1 and aDraws <= 3, "冒險 redrew: " .. aDraws)
+    end))
+
+    test("GF-001-D16 15 工匠配方: my professions without recorded recipes are named, with a button that opens the window", done(function()
+        wow.reset({})
+        local ns = wow.login(ADDON_DIR)
+        local opened = {}
+        C_TradeSkillUI = { OpenTradeSkill = function(skill) opened[#opened + 1] = skill; return true end }
+        ns.Framework.open("recipes")
+        local R = ns.Recipes
+        eq(table.concat(R.unrecorded(), ","), "165,185", "製皮 and 烹飪 (剝皮 and 釣魚 have no window)")
+        ok(R.unrecordedLine:IsShown() and R.unrecordedLine._text:find("還沒記到配方", 1, true), tostring(R.unrecordedLine._text))
+        ok(R.openButton:IsShown(), "the button")
+        eq(R.openButton._text or R.openButton:GetText(), "打開專業", "its words")
+        R.openButton._scripts.OnClick(R.openButton)
+        eq(opened[1], 165, "opens 製皮")
+        R.openButton._scripts.OnEnter(R.openButton)
+        local tip = {}
+        for _, l in ipairs(GameTooltip._lines or {}) do tip[#tip + 1] = tostring(l.text) end
+        ok(table.concat(tip):find("會友", 1, true) and not table.concat(tip):find("/gftk", 1, true), "plain hint, no command")
+        -- Recorded (the window was open): the line goes.
+        ns.Share.ownRecord("R165", ns.Share.encodeValue("R165", { 2149 }))
+        ns.Share.ownRecord("R185", ns.Share.encodeValue("R185", { 2540 }))
+        ns.Recipes.refresh()
+        ok(not R.unrecordedLine:IsShown() and not R.openButton:IsShown(), "nothing left to record")
+        -- A client that cannot open it: the chat says how.
+        C_TradeSkillUI = nil
+        ns.Share.applyTomb(ns.Share.selfAuthor(), "R185", ns.Share.serverNow() + 1)
+        wow.clearPrinted()
+        ok(not R.openUnrecorded(), "cannot open")
+        ok(table.concat(wow.printed(), "\n"):find("請自己打開一次", 1, true), "says so in the chat")
     end))
 
     ---------------------------------------------------------------------------

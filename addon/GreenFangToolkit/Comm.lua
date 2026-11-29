@@ -497,12 +497,23 @@ function Comm.others()
     return others, withRecipes
 end
 
+-- My own 黑箱 stock records (KS*) in the saved records.
+function Comm.ownStock()
+    local Share = ns.Share
+    local me = Share and Share.selfAuthor and Share.selfAuthor()
+    local s = Share and Share.store and Share.store()
+    local n = 0
+    for g in pairs(me and s and s.rec[me] or {}) do if type(g) == "string" and g:sub(1, 2) == "KS" then n = n + 1 end end
+    return n
+end
+
 function Comm.flowText()
     local st = ns.Share and ns.Share.stats or {}
     local others, withRecipes = Comm.others()
     local off = ns.Share and ns.Share.whisperOff and ns.Share.whisperOff()
-    return string.format("收下的紀錄（這次登入）：配方 %d、黑箱庫存 %d、其他 %d｜密語送出 %d 則（找不到玩家 %d）、收到密語資料 %d 則、沒收到改問公會 %d 筆%s｜存檔裡別的角色 %d 位（有配方 %d 位）",
-        st.inRecipe or 0, st.inStock or 0, st.inOther or 0, st.whispered or 0, st.notFound or 0,
+    return string.format("收下的紀錄（這次登入）：配方 %d、其他 %d｜黑箱庫存 送出 %d 筆／收下 %d 筆（我保管的 %d 筆）｜密語送出 %d 則（找不到玩家 %d）、收到密語資料 %d 則、沒收到改問公會 %d 筆%s｜存檔裡別的角色 %d 位（有配方 %d 位）",
+        st.inRecipe or 0, st.inOther or 0, st.outStock or 0, st.inStock or 0, Comm.ownStock(),
+        st.whispered or 0, st.notFound or 0,
         st.whisperIn or 0, st.reasked or 0, off and "（已改走公會頻道）" or "", others, withRecipes)
 end
 

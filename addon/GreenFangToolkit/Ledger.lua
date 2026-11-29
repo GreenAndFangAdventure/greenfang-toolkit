@@ -20,6 +20,14 @@
 --   V~a~g~t~h~value                 GUILD (own change) or WHISPER (reply)
 --   B~a~g~t~h~parts / D~a~g~t~part~chunk   a longer value
 --   other types go to cfg.onCustom (orders: reagent lists, R-8.5)
+-- GF-001-D16 (owner 2026-11-29: orders and adventure tickets of members who
+-- were not online never came): when whispers do not reach us, the catch-up
+-- runs on GUILD instead. Q ends with "g" (answer me on GUILD); C, A, I and G
+-- on GUILD start with "@<author>" (only that member acts on them; older
+-- clients drop them, they never took C/A/I/G on GUILD). A request that came
+-- on GUILD is answered on GUILD (V replies then reach everyone, as an own
+-- change does). We switch when someone claimed our Q (K) and no whisper came
+-- within Ledger.WHISPER_WAIT, or when Share already knows whispers fail.
 -- Values never contain "~" (each user escapes its own values).
 
 local _, ns = ...
@@ -36,6 +44,7 @@ Ledger.EPOCH = 1700000000
 -- timeout runs from the LAST part received, not from the first.
 Ledger.PART_TIMEOUT = 60
 Ledger.TARGET_FRESH = 120 -- only whisper someone heard from this recently (as Share)
+Ledger.WHISPER_WAIT = 40  -- GF-001-D16: a claimed Q with no whisper after this: ask again on GUILD
 Ledger.BUCKETS = 64
 Ledger.list = {}
 
@@ -86,7 +95,10 @@ L.__index = L
 -- senderM, channel, sender), maxRecords, evict(store) .
 function Ledger.new(cfg)
     local l = setmetatable({ cfg = cfg }, L)
-    l.stats = { sent = 0, received = 0, throttled = 0, dropped = 0, queuedMax = 0, capped = 0 }
+    l.stats = { sent = 0, received = 0, throttled = 0, dropped = 0, queuedMax = 0, capped = 0,
+        -- GF-001-D16 (同步與診斷): records I put (own changes), whispers that reached
+        -- me, requests answered, catch-ups asked on GUILD.
+        put = 0, whisperIn = 0, answered = 0, guildAsk = 0, heard = 0 }
     l:resetSession()
     Ledger.list[#Ledger.list + 1] = l
     return l
@@ -98,6 +110,7 @@ function L:resetSession()
     self.allowance, self.lastTick, self.draining = self.cfg.burst or 4, nil, false
     self.sentThisSession, self.qid, self.version, self.totalsCache = 0, nil, 0, nil
     self.coalesced = {}
+    self.guildMode, self.claimed, self.waitPending = false, false, false -- GF-001-D16
     for k in pairs(self.stats or {}) do self.stats[k] = 0 end
 end
 
@@ -249,6 +262,7 @@ function L:put(g, v, author, noSend)
     if rec and t <= rec.t then t = rec.t + 1 end
     local r = self:offer(a, g, t, h, v)
     if r ~= "new" then return r end
+    self.stats.put = self.stats.put + 1
     if not noSend then self:sendSoon(a, g) end
     return "stored"
 end
@@ -382,6 +396,18 @@ end
 
 function L:queued() return #self.queue end
 
+-- GF-001-D16 (同步與診斷, no names): what came from other members this
+-- session and how the login catch-up went.
+function L:syncText()
+    local st = self.stats
+    local catchup = self.guildMode and "已改走公會頻道"
+        or (st.whisperIn > 0 and "有會友用密語回應")
+        or (self.claimed and "有會友回應，密語還沒到")
+        or (self.qid and "還沒有會友回應") or "還沒開始"
+    return string.format("聽到會友的訊息 %d 則（其中密語 %d）｜我的新紀錄 %d 筆｜登入補資料：%s",
+        st.heard, st.whisperIn, st.put, catchup)
+end
+
 -- Pack items into as few messages as fit: header ~ item ~ item ...
 function L:packed(header, items, to, own)
     local chunk
@@ -439,7 +465,26 @@ function L:announce()
     if ns.guildState() ~= "target" or not ns.Roster.current() then return false end
     local t = self:totals()
     self.qid = b36(math.floor(S().rand(0, 1679615)))
+    -- GF-001-D16: Share already found that whispers do not reach us.
+    if S().whisperOff and S().whisperOff() then self.guildMode = true end
+    if self.guildMode then
+        self.stats.guildAsk = self.stats.guildAsk + 1
+        self:enqueue(self:msg("Q", self.qid, b36(t.count), t.total, "b" .. t.buckets, "g"), nil, true)
+        return true
+    end
+    self.claimed = false
     self:enqueue(self:msg("Q", self.qid, b36(t.count), t.total, "b" .. t.buckets), nil, true)
+    -- One check later: claimed but nothing whispered -> the same catch-up on GUILD.
+    if not self.waitPending then
+        self.waitPending = true
+        ns.after(Ledger.WHISPER_WAIT, function()
+            self.waitPending = false
+            if self.claimed and self.stats.whisperIn == 0 and not self.guildMode then
+                self.guildMode = true
+                self:announce()
+            end
+        end)
+    end
     return true
 end
 L.login = L.announce
@@ -457,7 +502,7 @@ function L:sendCatalog(q, to, buckets)
     local groups, chunk = {}, {}
     local size = 0
     for _, it in ipairs(items) do
-        if size + #it + 1 > Ledger.MAX_BYTES - 30 and #chunk > 0 then
+        if size + #it + 1 > Ledger.MAX_BYTES - (to.guild and 50 or 30) and #chunk > 0 then
             groups[#groups + 1] = chunk; chunk = {}; size = 0
         end
         chunk[#chunk + 1] = it
@@ -466,7 +511,11 @@ function L:sendCatalog(q, to, buckets)
     if #chunk > 0 then groups[#groups + 1] = chunk end
     self:enqueue(self:msg("K", to.a, q), nil, true)
     for i, list in ipairs(groups) do
-        self:enqueue(self:msg("C", q, b36(i), b36(#groups), unpack(list)), to.name)
+        if to.guild then -- GF-001-D16
+            self:enqueue(self:msg("C", "@" .. to.a, q, b36(i), b36(#groups), unpack(list)), nil)
+        else
+            self:enqueue(self:msg("C", q, b36(i), b36(#groups), unpack(list)), to.name)
+        end
     end
 end
 
@@ -495,6 +544,7 @@ function L:onMessage(prefix, text, channel, sender)
     if not senderA then return "not-in-roster" end
     if senderA == S().selfAuthor() then return "self" end
     self.lastHeard[ns.keyName(sender)] = ns.now()
+    self.stats.heard = self.stats.heard + 1
     -- Forget long values that stopped arriving (review 1-9).
     for key, p in pairs(self.partials) do
         if ns.now() - p.at > Ledger.PART_TIMEOUT then self.partials[key] = nil end
@@ -505,6 +555,22 @@ function L:onMessage(prefix, text, channel, sender)
     local kind = table.remove(fields, 2)
     table.remove(fields, 1)
     local to = { a = senderA, name = sender }
+    if channel == "WHISPER" then self.stats.whisperIn = self.stats.whisperIn + 1 end
+    -- GF-001-D16: C / A / I / G on GUILD are for one member ("@<author>");
+    -- the reply goes on GUILD too (rt = nil), addressed to the asker.
+    local rt, at = sender, nil
+    if channel == "GUILD" and (kind == "C" or kind == "A" or kind == "I" or kind == "G") then
+        at = fields[1] and fields[1]:match("^@(.+)$")
+        if not at then return "channel" end
+        if at ~= self.cfg.selfAuthor() then return "not-mine" end
+        table.remove(fields, 1)
+        rt = nil
+    end
+    local via = at and "GUILD" or "WHISPER"
+    local function head(k, ...)
+        if at then return self:msg(k, "@" .. senderA, ...) end
+        return self:msg(k, ...)
+    end
     if kind == "Q" then
         if channel ~= "GUILD" then return "channel" end
         local q, count, total = fields[1], unb36(fields[2]), fields[3]
@@ -513,11 +579,15 @@ function L:onMessage(prefix, text, channel, sender)
         if mine.count == 0 or (mine.count == count and mine.total == total) then return "same" end
         local theirs = fields[4] and fields[4]:match("^b([0-9a-z]+)$")
         local buckets = theirs and self:differingBuckets(theirs) or nil
+        to.guild = fields[5] == "g" -- GF-001-D16: whispers do not reach them
+        self.stats.answered = self.stats.answered + 1
         later(self, "catalog|" .. senderA .. "|" .. q, 2, 8, function() self:sendCatalog(q, to, buckets) end)
         -- They may hold what we lack: ask back with our own Q later.
         return "ok"
     elseif kind == "K" then
         local toA, q = fields[1], fields[2]
+        -- GF-001-D16: someone took our Q (a whisper should follow).
+        if toA == self.cfg.selfAuthor() and q == self.qid then self.claimed = true end
         if toA and q then
             local head = "catalog|" .. toA .. "|"
             for key in pairs(self.pending) do
@@ -526,7 +596,8 @@ function L:onMessage(prefix, text, channel, sender)
         end
         return "claim"
     elseif kind == "C" then
-        if channel ~= "WHISPER" then return "channel" end
+        if channel ~= via then return "channel" end
+        if at and fields[1] ~= self.qid then return "old" end
         local want = {}
         for i = 4, #fields do
             local a, d = fields[i]:match("^([^%.]+)%.([0-9a-z]+)$")
@@ -535,18 +606,18 @@ function L:onMessage(prefix, text, channel, sender)
         for i = 1, #want, 12 do
             local chunk = {}
             for j = i, math.min(#want, i + 11) do chunk[#chunk + 1] = want[j] end
-            self:enqueue(self:msg("A", unpack(chunk)), sender, true)
+            self:enqueue(head("A", unpack(chunk)), rt, true)
         end
         return "ok"
     elseif kind == "A" then
-        if channel ~= "WHISPER" then return "channel" end
+        if channel ~= via then return "channel" end
         for _, a in ipairs(fields) do
             local items = self:indexItems(a)
-            if #items > 0 then self:packed(self:msg("I", a), items, sender) end
+            if #items > 0 then self:packed(head("I", a), items, rt) end
         end
         return "ok"
     elseif kind == "I" then
-        if channel ~= "WHISPER" then return "channel" end
+        if channel ~= via then return "channel" end
         local a = fields[1]
         if not a or (cfg.validAuthor and not cfg.validAuthor(a)) then return "malformed" end
         local asks = {}
@@ -558,7 +629,7 @@ function L:onMessage(prefix, text, channel, sender)
                 if not rec or rec.t < t or (rec.t == t and rec.h < h) then
                     asks[#asks + 1] = a .. "." .. g .. "." .. b36(t)
                 elseif rec.t > t then
-                    self:sendRecord(a, g, sender)
+                    self:sendRecord(a, g, rt)
                 end
             end
         end
@@ -569,15 +640,15 @@ function L:onMessage(prefix, text, channel, sender)
                 return x < y
             end)
         end
-        if #asks > 0 then self:packed(self:msg("G"), asks, sender, true) end
+        if #asks > 0 then self:packed(at and self:msg("G", "@" .. senderA) or self:msg("G"), asks, rt, true) end
         return "ok"
     elseif kind == "G" then
-        if channel ~= "WHISPER" then return "channel" end
+        if channel ~= via then return "channel" end
         for _, it in ipairs(fields) do
             local a, g, t = it:match("^([^%.]+)%.(.+)%.([0-9a-z]+)$")
             t = t and unb36(t)
             local rec = a and self:get(a, g)
-            if rec and t and rec.t >= t then self:sendRecord(a, g, sender) end
+            if rec and t and rec.t >= t then self:sendRecord(a, g, rt) end
         end
         return "ok"
     elseif kind == "V" then

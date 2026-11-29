@@ -71,8 +71,17 @@ function Diag.ordersText()
     local O, D = ns.Orders, ns.Delivery
     local led = O.ledger
     local views, open, closed = O.all(), 0, 0
+    -- GF-001-D16: my orders and whether the crafter answered; other people's orders.
+    local me = ns.Share.selfAuthor()
+    local mine, answered, others = 0, 0, 0
     for _, v in pairs(views) do
         if v.state == "deal" or v.state == "cancel" then closed = closed + 1 else open = open + 1 end
+        if v.customer == me then
+            mine = mine + 1
+            if v.state ~= "waiting" or (v.declined and next(v.declined)) then answered = answered + 1 end
+        else
+            others = others + 1
+        end
     end
     local f = D.features()
     local st = led.stats
@@ -80,6 +89,7 @@ function Diag.ordersText()
     local parts = {
         string.format("訂單 %d 張進行中、%d 張已結案｜記錄 %d 筆｜這次登入：送出 %d、收到 %d、佇列 %d",
             open, closed, led:count(), st.sent, st.received, led:queued()),
+        string.format("我下的單 %d 張（工匠已回應 %d 張）｜別人的單 %d 張｜%s", mine, answered, others, led:syncText()),
         string.format("交易判斷 %s｜寄信判斷 %s｜收信判斷 %s", statusOf("trade"), statusOf("mailSend"), statusOf("mailTake")),
         string.format("提醒天數：等接單 %d、製作中 %d、待驗收 %d（/gftk orders days <等接單> <製作中> <待驗收>）",
             days.waiting, days.making, days.checking),
@@ -115,8 +125,12 @@ function Diag.adventureText()
     local invite = (type(C_PartyInfo) == "table" and type(C_PartyInfo.InviteUnit) == "function") and "C_PartyInfo.InviteUnit"
         or (type(InviteUnit) == "function" and "InviteUnit") or "沒有（一位一位邀請）"
     local log = Adv.questLog() and "可讀" or "讀不到（任務單只能手動）"
-    return string.format("冒險單 %d 張進行中、%d 張已結束｜職工單 %d 張｜記錄 %d 筆｜這次登入：送出 %d、收到 %d、佇列 %d｜組隊邀請：%s｜任務日誌：%s",
-        open, closed, workers, led:count(), st.sent, st.received, led:queued(), invite, log)
+    -- GF-001-D16: tickets of mine and of others (sent / taken).
+    local me = ns.Share.selfAuthor()
+    local mine, others = 0, 0
+    for _, v in pairs(Adv.all()) do if v.leader == me then mine = mine + 1 else others = others + 1 end end
+    return string.format("冒險單 %d 張進行中、%d 張已結束（我開的 %d 張、收下別人的 %d 張）｜職工單 %d 張｜記錄 %d 筆｜這次登入：送出 %d、收到 %d、佇列 %d｜%s｜組隊邀請：%s｜任務日誌：%s",
+        open, closed, mine, others, workers, led:count(), st.sent, st.received, led:queued(), led:syncText(), invite, log)
 end
 
 function Diag.pricesText()

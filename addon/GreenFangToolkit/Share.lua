@@ -109,7 +109,7 @@ local stats = { sent = 0, received = 0, throttled = 0, dropped = 0, relayed = 0,
     cancelled = 0, healed = 0,
     -- GF-001-D16 (同步與診斷): records taken by kind, whispered data that came
     -- in, "No player named" answers to our whispers, records asked again.
-    inRecipe = 0, inStock = 0, inOther = 0, whisperIn = 0, notFound = 0, reasked = 0 } -- GF-FIX-A: replies dropped after someone else answered; own data re-published
+    inRecipe = 0, inStock = 0, inOther = 0, whisperIn = 0, notFound = 0, reasked = 0, outStock = 0 } -- GF-FIX-A: replies dropped after someone else answered; own data re-published
 Share.stats = stats
 
 -- GF-001-D16: one received record, by kind (配方 R<n>, 黑箱庫存 KS*, other).
@@ -1082,6 +1082,8 @@ function Share.sendRecord(a, g, force, to)
         return enqueue(msg("X", a, g, Share.b36(tomb)), "data", to)
     end
     lastSent[key] = now
+    -- GF-001-D16 (同步與診斷): my own 黑箱 stock records sent.
+    if a == Share.selfAuthor() and g:sub(1, 2) == "KS" then stats.outStock = stats.outStock + 1 end
     local t = Share.b36(rec.t)
     local single = msg("V", a, g, t, rec.h, rec.v)
     if a ~= Share.selfAuthor() then stats.relayed = stats.relayed + 1 end
