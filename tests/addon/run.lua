@@ -4925,6 +4925,11 @@ assert(loadfile(ROOT .. "/tests/addon/gf006f_tests.lua"))()({ test = test, eq = 
 -- (tests/addon/gf001d17_tests.lua).
 assert(loadfile(ROOT .. "/tests/addon/gf001d17_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
     ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
+-- GF-001-D18: 臨時黑箱 notes (one per item, the custodian's own): write /
+-- change / clear, plain text and 60 characters, two clients, old clients both
+-- ways, the item leaving, a relog, forgeries (tests/addon/gf001d18_tests.lua).
+assert(loadfile(ROOT .. "/tests/addon/gf001d18_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
+    ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
 -- GF-UI-V: 選擇任務's empty line under 「區域」 and the ticket's zone logic; a
 -- recipe's window next to the row; 刊登's 類型 hint; menus light under the mouse
 -- (tests/addon/gfuiv_tests.lua).
