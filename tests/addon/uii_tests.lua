@@ -95,15 +95,16 @@ return function(T)
         eq(pt[4], UI.LIST_X, "刊登 starts at the list's left edge")
         eq(pt[5], UI.TOOL_Y, "on the tool row, over the column header")
         eq(UI.postButton._text, "＋刊登", "its name (GF-UI-P: ＋ in front again, owner 2026-11-28)")
-        -- The 時效 header cell moves to the right end; 物品 gets the room.
-        -- GF-009-16: 調貨看板's columns (UI.COLS.guild); 時效 is the sixth cell.
-        local GC = UI.COLS.guild
-        local fresh = UI.header.cells[6]._points[1]
-        eq(fresh[4] + GC[5].w, UI.LIST_W_WIDE - (UI.LIST_W - GC[5].x - GC[5].w), "時效 at the right end")
-        eq(UI.header.cells[1]._fixedWidth, GC.name.x + GC.name.w - UI.COL.icon.x + UI.LIST_W_WIDE - UI.LIST_W, "物品 wider")
+        -- GF-UI-V: the full-width columns (UI.COLS_WIDE.guild), the last one ends inside the row.
+        local GC = UI.COLS_WIDE.guild
+        local last = UI.header.cells[#GC + 1]._points[1]
+        ok(last[4] + GC[#GC].w <= UI.LIST_W_WIDE, "交易條件 inside the list")
+        eq(UI.header.cells[1]._fixedWidth, GC.name.x + GC.name.w - UI.COL.icon.x, "物品")
+        for i = 2, #GC do ok(GC[i - 1].x + GC[i - 1].w <= GC[i].x, GC[i - 1].key .. " before " .. GC[i].key) end
     end))
 
-    test("GF-UI-I 調貨所: a row with matches = list and detail side by side; the divider stays inside the page", done(function()
+    -- GF-UI-V (owner 0.16.25): no detail column any more: the list stays wide, the detail is a window.
+    test("GF-UI-I 調貨所: a row with matches = the list stays wide; its detail opens in a window next to the row", done(function()
         local ns = login({ bag = { { CLOTH, 3 } } })
         local L = ns.SupplyListings
         ok(L.create({ direction = "need", itemID = PATTERN, quantity = 1, days = 14, note = "" }), "my need")
@@ -114,20 +115,20 @@ return function(T)
         local UI = ns.SupplyUI
         UI.setTab("need")
         ok(UI.state.items[1] and UI.hasDetail(UI.state.items[1]), "a row with a provider")
-        ok(not UI.state.wide, "narrow: the detail is used")
-        ok(UI.divider:IsShown(), "divider between them")
-        local pt = UI.divider._points[1]
-        eq(#UI.divider._points, 1, "one anchor (no bottom anchor past the page)")
-        eq(pt[1] .. ">" .. pt[3], "TOPLEFT>TOPLEFT", "top-left anchored")
-        ok(-pt[5] + UI.divider._h <= ns.Framework.PANEL_HEIGHT, "ends inside the page: " .. (-pt[5] + UI.divider._h))
-        eq(-pt[5] + UI.divider._h, -(UI.TOP - UI.ROWS * UI.ROW_H), "ends at the list's bottom")
+        ok(UI.state.wide, "still wide")
+        ok(not UI.divider:IsShown(), "no divider")
+        ok(not UI.detailPop:IsShown(), "no window before a click")
+        wow.click(UI.rows()[1])
+        ok(UI.detailPop:IsShown(), "a click opens the detail window")
+        eq(UI.detailPop._points[1][2], UI.rows()[1], "next to the row")
         local bp = UI.postButton._points[1]
         eq(bp[4], UI.LIST_X, "GF-UI-K: 刊登 stays at the list's left edge")
         ok(ns.Framework.panel("supply") and UI.detail and UI.detailHeader:IsShown(), "detail header shown")
         -- 我的刊登: a listing always has its buttons on the right.
         UI.setTab("mine")
-        ok(not UI.state.wide, "my listing: narrow")
-        ok(UI.detail.edit:IsShown(), "修改 shown")
+        ok(UI.state.wide, "my listing: wide too")
+        UI.select(1)
+        ok(UI.detailPop:IsShown() and UI.detail.edit:IsShown(), "修改 in the window")
     end))
 
     test("GF-UI-I 調貨所: 手動刊登 is a sharing switch, not a source filter (so not renamed)", done(function()

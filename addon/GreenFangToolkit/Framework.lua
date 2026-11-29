@@ -851,50 +851,120 @@ end
 ---------------------------------------------------------------------------
 
 F.PROFESSION_EVENTS = { TRADE_SKILL_SHOW = "show", TRADE_SKILL_CLOSE = "close", CRAFT_SHOW = "show", CRAFT_CLOSE = "close" }
-local stepAside -- the frames hidden for the profession window, or nil
+---------------------------------------------------------------------------
+-- GF-UI-V (owner 0.16.25: 「點開自己的配方頁，會把工具箱介面隱藏…沒辦法把
+-- 工具箱放到專業製作配方的後面繼續顯示嗎？地圖也是一樣」): replaces GF-UI-C's
+-- choice (a). While the game's profession window or the world map is open,
+-- the toolkit's windows stay where they are, one strata under the game's
+-- windows (BEHIND_STRATA: LOW, the game's panels are MEDIUM / HIGH), and get
+-- their own strata back when the last one closes. Only our own frames'
+-- strata change (nothing protected is touched, nothing is hidden or shown):
+-- no taint, also in combat. Menus close (they are above everything).
+---------------------------------------------------------------------------
+F.BEHIND_STRATA = "LOW"
+local behind -- { frame = old strata } while a game window is open, or nil
 local professionOpen = {}
 
-function F.professionShown(kind)
-    professionOpen[kind or "trade"] = true
-    if stepAside then return stepAside end
-    local hidden = {}
-    if window and window:IsShown() then hidden[#hidden + 1] = window end
-    for _, f in ipairs(ns.exclusivePopups and ns.exclusivePopups() or {}) do
-        if f:IsShown() then hidden[#hidden + 1] = f end
+local function strataOf(f)
+    if f.GetFrameStrata then
+        local okCall, v = pcall(f.GetFrameStrata, f)
+        if okCall and type(v) == "string" then return v end
     end
-    if ns.Diag and ns.Diag.window and ns.Diag.window() and ns.Diag.window():IsShown() then hidden[#hidden + 1] = ns.Diag.window() end
-    if #hidden == 0 then return nil end
-    if ns.closeMenus then ns.closeMenus() end
-    for _, f in ipairs(hidden) do f:Hide() end
-    stepAside = hidden
-    return hidden
+    return "DIALOG"
 end
-
-function F.professionClosed(kind)
-    professionOpen[kind or "trade"] = nil
-    if next(professionOpen) then return nil end -- the other one is still open
-    local list = stepAside
-    stepAside = nil
-    if not list then return nil end
-    -- The window first, then the popups above it.
-    for _, f in ipairs(list) do
-        if not f:IsShown() then
-            -- The window: shown again through select(), so the page redraws (it
-            -- may have changed while hidden, e.g. recipes read from the window).
-            if f == window and currentId then F.open(currentId) else f:Show() end
-        end
+-- The toolkit's frames that are shown now (the window, its popups, 同步與診斷).
+function F.shownFrames()
+    local list = {}
+    if window and window:IsShown() then list[#list + 1] = window end
+    for _, f in ipairs(ns.exclusivePopups and ns.exclusivePopups() or {}) do
+        if f:IsShown() then list[#list + 1] = f end
     end
+    local d = ns.Diag and ns.Diag.window and ns.Diag.window()
+    if d and d:IsShown() then list[#list + 1] = d end
+    for _, f in ipairs(F.behindExtra) do if f:IsShown() then list[#list + 1] = f end end
     return list
 end
-function F.steppedAside() return stepAside end
+-- Other windows of ours that go behind too (調貨看板's 細項, GF-UI-V).
+F.behindExtra = {}
+function F.alsoBehind(f) if f then F.behindExtra[#F.behindExtra + 1] = f end end
+
+-- kind: "trade" / "craft" (profession windows), "map" (the world map).
+function F.gameWindowShown(kind)
+    professionOpen[kind or "trade"] = true
+    if behind then return behind end
+    local list = F.shownFrames()
+    if #list == 0 then return nil end
+    if ns.closeMenus then ns.closeMenus() end
+    behind = {}
+    for _, f in ipairs(list) do
+        behind[f] = strataOf(f)
+        f:SetFrameStrata(F.BEHIND_STRATA)
+    end
+    return behind
+end
+function F.gameWindowClosed(kind)
+    professionOpen[kind or "trade"] = nil
+    if next(professionOpen) then return nil end -- another one is still open
+    local list = behind
+    behind = nil
+    if not list then return nil end
+    for f, strata in pairs(list) do f:SetFrameStrata(strata) end
+    -- The page redraws (recipes read from the profession window, for one).
+    if window and window:IsShown() and currentId then F.open(currentId) end
+    return list
+end
+-- Old names (GF-UI-C).
+function F.professionShown(kind) return F.gameWindowShown(kind) end
+function F.professionClosed(kind) return F.gameWindowClosed(kind) end
+function F.steppedBehind() return behind end
+function F.steppedAside() return nil end -- GF-UI-V: nothing is hidden any more
+function F.gameWindowOpen() return next(professionOpen) ~= nil end
+
+-- The world map: behind it while it is open. ESC closes the map first (our
+-- ESC catcher steps out while it is open); when the client hides every
+-- window for the map (or hides UIParent for a full-screen map), that is not
+-- the player's ESC, and nothing of ours closes (Core's catcher asks escIgnore).
+function F.mapShown()
+    F.gameWindowShown("map")
+    local c = ns.escCatcher and ns.escCatcher()
+    if c and c:IsShown() then c.quiet = true; c:Hide() end
+    -- Closed by the client in the same moment the map opened: back.
+    local last = ns.lastEscape
+    if last and last.at ~= nil and last.at == ns.call(GetTime) and last.frame and not last.frame:IsShown() then
+        last.frame:Show()
+        if last.frame.SetFrameStrata and behind then behind[last.frame] = behind[last.frame] or strataOf(last.frame); last.frame:SetFrameStrata(F.BEHIND_STRATA) end
+    end
+    ns.lastEscape = nil
+end
+function F.mapHidden()
+    F.gameWindowClosed("map")
+    local c = ns.escCatcher and ns.escCatcher()
+    if c and not c:IsShown() and ns.escAnyOpen and ns.escAnyOpen() then c:Show() end
+end
+function ns.escIgnore()
+    if UIParent and UIParent.IsVisible and UIParent:IsVisible() == false then return true end
+    local wm = rawget(_G, "WorldMapFrame")
+    return type(wm) == "table" and wm.IsShown ~= nil and wm:IsShown() == true
+end
+function F.hookMap()
+    local wm = rawget(_G, "WorldMapFrame")
+    if F.mapHooked or type(wm) ~= "table" or type(wm.HookScript) ~= "function" then return false end
+    F.mapHooked = true
+    wm:HookScript("OnShow", function() F.mapShown() end)
+    wm:HookScript("OnHide", function() F.mapHidden() end)
+    return true
+end
 
 do
     local ev = CreateFrame("Frame")
     for name in pairs(F.PROFESSION_EVENTS) do pcall(ev.RegisterEvent, ev, name) end
     ev:SetScript("OnEvent", function(_, event)
         local kind = event:find("^CRAFT") and "craft" or "trade"
-        if F.PROFESSION_EVENTS[event] == "show" then F.professionShown(kind) else F.professionClosed(kind) end
+        if event == "ADDON_LOADED" or event == "PLAYER_LOGIN" then F.hookMap(); return end
+        if F.PROFESSION_EVENTS[event] == "show" then F.gameWindowShown(kind) else F.gameWindowClosed(kind) end
     end)
+    pcall(ev.RegisterEvent, ev, "ADDON_LOADED"); pcall(ev.RegisterEvent, ev, "PLAYER_LOGIN")
+    F.hookMap()
     F.professionEventFrame = ev
 end
 
@@ -999,8 +1069,8 @@ function ns.choiceButton(parent, w, x, y, options, onChoose, allText, label)
                 item:SetSize(w + 20, 28)
                 item:SetPoint("TOPLEFT", menu, "TOPLEFT", 4, -4 - (i - 1) * 28)
                 pcall(item.SetNormalFontObject, item, ns.LABEL_FONT)
-                item:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
                 ns.Theme.guardHover(item)
+                ns.menuHover(item) -- GF-UI-V
                 menu.items[i] = item
             end
             item:SetText(o.text)
@@ -1067,8 +1137,8 @@ function ns.showMenu(owner, items)
             b = CreateFrame("Button", nil, popup)
             b:SetPoint("TOPLEFT", popup, "TOPLEFT", 4, -4 - (i - 1) * 28)
             pcall(b.SetNormalFontObject, b, ns.LABEL_FONT)
-            b:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
             ns.Theme.guardHover(b) -- GF-UI-D2: the gold header line stays dark
+            ns.menuHover(b) -- GF-UI-V
             popup.items[i] = b
         end
         b:SetSize(w - 8, 28)
@@ -1101,6 +1171,37 @@ function ns.showMenu(owner, items)
     popup:Show()
     openMenu = popup
     return popup
+end
+
+-- GF-UI-V (owner 0.16.25: 「下拉選單滑鼠移上去沒有變化」): every item of the
+-- toolkit's menus (ns.showMenu, ns.choiceButton, the check-box lists) lights
+-- under the mouse with art it shows itself on OnEnter (not the button's
+-- highlight layer, which did not show there): a warm fill and the game's list
+-- highlight (UI-Listbox-Highlight2, the bar the game's lists use). Gone on
+-- OnLeave and when the menu closes; nothing runs every frame. A header line
+-- (not clickable) stays dark (Theme.hoverable).
+F.MENU_HOVER_ART = "Interface\\Buttons\\UI-Listbox-Highlight2"
+F.MENU_HOVER_ALPHA = 0.22
+function ns.menuHover(it)
+    if not it or it.gfMenuHover then return it end
+    local fill = it:CreateTexture(nil, "BACKGROUND", nil, 1)
+    fill:SetAllPoints(it)
+    ns.Theme.color(fill, ns.Theme.C.gold, F.MENU_HOVER_ALPHA)
+    local bar = it:CreateTexture(nil, "BACKGROUND", nil, 2)
+    bar:SetAllPoints(it)
+    bar:SetTexture(F.MENU_HOVER_ART)
+    if bar.SetBlendMode then bar:SetBlendMode("ADD") end
+    fill:Hide(); bar:Hide()
+    it.gfMenuHover = { fill, bar }
+    local function light(self, on)
+        on = (on and ns.Theme.hoverable(self)) and true or false
+        for _, t in ipairs(self.gfMenuHover) do if on then t:Show() else t:Hide() end end
+        self.gfMenuLit = on
+    end
+    it:HookScript("OnEnter", function(self) light(self, true) end)
+    it:HookScript("OnLeave", function(self) light(self, false) end)
+    it:HookScript("OnHide", function(self) light(self, false) end)
+    return it
 end
 
 -- A button with a list of check boxes (GF-001-D22: the recipe page's 專業 and
@@ -1170,8 +1271,8 @@ function ns.multiChoiceButton(parent, w, x, y, options, onChange, summary)
         it = CreateFrame("Button", nil, menu)
         it:SetSize(WIDTH - 8, ROW)
         it:SetPoint("TOPLEFT", menu, "TOPLEFT", 4, -4 - (i - 1) * ROW)
-        it:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
         ns.Theme.guardHover(it)
+        ns.menuHover(it) -- GF-UI-V
         it.check = it:CreateTexture(nil, "ARTWORK")
         it.check:SetSize(20, 20)
         it.check:SetPoint("LEFT", it, "LEFT", 2, 0)

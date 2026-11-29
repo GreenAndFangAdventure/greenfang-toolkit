@@ -299,7 +299,7 @@ return function(T)
             if o.gfListing == true and o:IsShown() and o.name and o.name._text == "交易條件" then r = o end
         end
         ok(r, "交易條件 line")
-        eq(r._points[1][5], UI.DETAIL_HEAD_Y, "in the header's place")
+        eq(r._points[1][5], UI.DETAIL_HEAD_Y - UI.POP_Y, "in the header's place (GF-UI-V: inside the detail window)")
         eq(r.what._points[1][4], UI.LISTING_VALUE_X, "the value right after the label")
         ok(4 + ns.labelWidth("交易條件") <= UI.LISTING_VALUE_X, "no overlap with the label")
         -- D: the form's buttons in the order of every other dialog: 取消 left, 刊登 right.

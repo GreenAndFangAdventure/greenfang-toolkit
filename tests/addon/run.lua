@@ -4919,6 +4919,11 @@ assert(loadfile(ROOT .. "/tests/addon/gfuiu_tests.lua"))()({ test = test, eq = e
 -- (tests/addon/gf006f_tests.lua).
 assert(loadfile(ROOT .. "/tests/addon/gf006f_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
     ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
+-- GF-UI-V: 選擇任務's empty line under 「區域」 and the ticket's zone logic; a
+-- recipe's window next to the row; 刊登's 類型 hint; menus light under the mouse
+-- (tests/addon/gfuiv_tests.lua).
+assert(loadfile(ROOT .. "/tests/addon/gfuiv_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
+    ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
 ---------------------------------------------------------------------------
 
 local passed = 0
