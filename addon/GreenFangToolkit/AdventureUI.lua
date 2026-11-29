@@ -3047,34 +3047,79 @@ function UI.pickDestination(owner)
         nil, popup, UI.hasNow(draft))
 end
 
+-- The picker's name for quests without a zone header in the log.
+UI.QP_OTHER = "其他"
+-- The zone a quest is listed under in the picker (its log header, else 其他).
+function UI.questZoneKey(info)
+    return (info and str(info.zone) ~= "") and info.zone or UI.QP_OTHER
+end
+-- The zone the picker opens on for a ticket: its zone, else the zone of its first quest.
+function UI.ticketViewZone(d)
+    if d.zone then return d.zone end
+    local first = d.quests and d.quests[1]
+    if not first then return nil end
+    local info = (A().questLog() or {})[first]
+    return info and UI.questZoneKey(info) or nil
+end
+-- GF-UI-V (owner 0.16.25: 「冒險單，修改時，退回區域，就把原本的選擇清空了」):
+-- nothing picked is ever dropped by 「區域」, by opening another zone or by
+-- closing and opening the window; only taking a quest out or 「清除」 does.
+-- The ticket's zone: with quests, the zone of the first one (in my log;
+-- a quest no longer in my log keeps the zone it had); without quests, the
+-- zone last opened (a ticket for a zone alone). 其他 is not a place: no zone
+-- (it was written out as the place 「其他」).
+local function placeOf(z) return (z and z ~= UI.QP_OTHER) and z or nil end
+function UI.ticketSyncZone(d)
+    local log = A().questLog() or {}
+    for _, q in ipairs(d.quests) do
+        local info = log[q]
+        if info then d.zone = placeOf(UI.questZoneKey(info)); break end
+    end
+    UI.questDungeonFor(d)
+end
+function UI.ticketChooseZone(d, z)
+    if #d.quests == 0 then d.zone = placeOf(z) end
+    UI.ticketSyncZone(d)
+end
+function UI.ticketClear(d)
+    d.quests, d.zone = {}, nil
+    UI.questDungeonFor(d)
+end
+
 function UI.pickQuests(owner)
     -- R-16.27: up to 5; a quest of a dungeon brings that dungeon along.
     -- GF-002-J (R-17.20): the zone first (the quest log's zones and where I am), then its quests.
+    -- GF-UI-V (owner 0.16.25: 「任務冒險單邏輯有問題」): the zone shown is the
+    -- picker's own; 「區域」 only goes back to the list and keeps the ticket's
+    -- zone and quests (it used to throw them away). Choosing another zone
+    -- changes the ticket.
+    local view = UI.ticketViewZone(draft)
     return UI.questPicker(owner, { title = "選擇任務", max = A().MAX_QUESTS, zoneFirst = true,
-        getZone = function() return draft.zone end,
+        getZone = function() return view end,
+        chosenZone = function() return draft.zone end,
         onZone = function(z)
-            if draft.zone ~= z then
-                -- Another zone: the quests of the old one go.
-                local log = A().questLog() or {}
-                local kept = {}
-                for _, q in ipairs(draft.quests) do if log[q] and log[q].zone == z then kept[#kept + 1] = q end end
-                draft.quests = kept
-            end
-            draft.zone = z
-            if not z then draft.quests = {} end
-            UI.questDungeonFor(draft)
+            view = z
+            if not z then return end
+            UI.ticketChooseZone(draft, z)
             drawTicket()
         end,
         isOn = function(id) for _, x in ipairs(draft.quests) do if x == id then return true end end return false end,
         onToggle = function(id, info)
             for i, x in ipairs(draft.quests) do
-                if x == id then table.remove(draft.quests, i); UI.questDungeonFor(draft); drawTicket(); return end
+                if x == id then
+                    table.remove(draft.quests, i)
+                    -- The last one out: the ticket keeps the zone it shows.
+                    if #draft.quests == 0 and view then draft.zone = placeOf(view) end
+                    UI.ticketSyncZone(draft); drawTicket(); return
+                end
             end
             if #draft.quests >= A().MAX_QUESTS then return end
             draft.quests[#draft.quests + 1] = id
-            UI.questDungeonFor(draft)
+            UI.ticketSyncZone(draft)
             drawTicket()
-        end })
+        end,
+        hasPicks = function() return #draft.quests > 0 or draft.zone ~= nil end,
+        onClear = function() UI.ticketClear(draft); view = nil; drawTicket() end })
 end
 -- The dungeon a draft's quests belong to (the first dungeon quest), R-16.27.
 function UI.questDungeonFor(d)
@@ -3162,6 +3207,16 @@ function UI.qpLogSel(o, groups)
         sel, total = sel + s, total + t
     end
     return sel, total
+end
+-- GF-UI-V (owner 0.16.25: 「沒有任務」 sat on the 「區域」 button): the empty
+-- picker says why and what next, under the buttons.
+UI.QP_ZONE_ONLY = "已選地區"
+UI.QP_EMPTY_H = 60 -- up to three lines
+function UI.qpEmptyText(o, zone)
+    if o and o.zoneFirst and zone then
+        return "你的任務日誌裡沒有「" .. zone .. "」的任務：按「區域」換一個有任務的地區，或按「完成」只寫地區、不帶任務。"
+    end
+    return "你的任務日誌裡沒有任務：先在遊戲裡接任務，再回來選。"
 end
 local qpicker
 function UI.questList()
@@ -3255,14 +3310,22 @@ function UI.questPicker(owner, opts)
         end)
         qpicker.heads, qpicker.rows, qpicker.zoneRows, qpicker.wholes = {}, {}, {}, {}
         qpicker.done = O.textButton(qpicker, tex("yes", 18) .. " 完成", function() qpicker:Hide() end, 96)
+        -- GF-UI-V: the one way to take every pick out at once (left of 完成).
+        qpicker.clear = O.textButton(qpicker, tex("cancel", 18) .. " 清除", function()
+            if qpicker.opts.onClear and qpicker.opts.hasPicks and qpicker.opts.hasPicks() then
+                qpicker.opts.onClear(); qpicker.page = 1; qpicker.draw()
+            end
+        end, 96)
         qpicker.prev = iconButton(qpicker, ns.ROW_ICON, "prev", "上一頁", function() qpicker.page = math.max(1, qpicker.page - 1); qpicker.draw() end)
         qpicker.prev.fieldNamed = "上一頁"
         qpicker.next = iconButton(qpicker, ns.ROW_ICON, "next", "下一頁", function() qpicker.page = math.min(qpicker.pages, qpicker.page + 1); qpicker.draw() end)
         qpicker.next.fieldNamed = "下一頁"
         ns.GameIcons.set(qpicker.prev.tex, "prev"); ns.GameIcons.set(qpicker.next.tex, "next")
         qpicker.pageText = ns.freeText(qpicker:CreateFontString(nil, "ARTWORK", ns.LABEL_FONT))
-        qpicker.empty = qpicker:CreateFontString(nil, "ARTWORK", ns.DISABLED_FONT)
-        qpicker.empty:SetPoint("TOPLEFT", qpicker, "TOPLEFT", 16, -50)
+        -- GF-UI-V: placed under 「區域」 / 日誌全部 on every draw (it sat on 「區域」), wraps.
+        qpicker.empty = qpicker:CreateFontString(nil, "ARTWORK", ns.LABEL_FONT)
+        qpicker.empty:SetWidth(UI.QP_COL_W - 20); qpicker.empty:SetJustifyH("LEFT")
+        if qpicker.empty.SetWordWrap then qpicker.empty:SetWordWrap(true) end
         qpicker.page, qpicker.pages = 1, 1
         qpicker:Hide()
         local function row(k)
@@ -3400,7 +3463,10 @@ function UI.questPicker(owner, opts)
                         local sel, total = UI.qpZoneSel(o, e.z.zone, e.z.quests)
                         r.sel, r.state = sel, UI.qpState(sel, total)
                         r.count:SetText(UI.qpCountText(sel, e.z.count))
-                        if sel > 0 then UI.qpGreen(r.count); UI.qpGreen(r.name) else r.count:SetTextColor(0.85, 0.85, 0.85); r.name:SetTextColor(1, 1, 1) end
+                        -- GF-UI-V: the ticket's zone chosen without quests: 「已選地區」.
+                        r.chosen = sel == 0 and o.chosenZone ~= nil and o.chosenZone() == e.z.zone
+                        if r.chosen then r.count:SetText(UI.QP_ZONE_ONLY) end
+                        if sel > 0 or r.chosen then UI.qpGreen(r.count); UI.qpGreen(r.name) else r.count:SetTextColor(0.85, 0.85, 0.85); r.name:SetTextColor(1, 1, 1) end
                         -- GF-UI-K: worker tickets take a whole zone right after its row (全區);
                         -- the row stops before the check so the two never overlap.
                         r:SetSize(o.whole and (UI.QP_ZONE_WHOLE_X - 10) or (UI.QP_COL_W - 20), UI.QP_ROW - 2)
@@ -3461,7 +3527,11 @@ function UI.questPicker(owner, opts)
             for k = nr + 1, #qpicker.rows do qpicker.rows[k]:Hide() end
             for k = nz + 1, #qpicker.zoneRows do qpicker.zoneRows[k]:Hide() end
             for k = nw + 1, #qpicker.wholes do qpicker.wholes[k]:Hide() end
-            qpicker.empty:SetText(#entries == 0 and "沒有任務" or "")
+            -- GF-UI-V: why there is nothing to pick, and what to do, in one sentence.
+            local emptyText = #entries == 0 and UI.qpEmptyText(o, zone) or ""
+            qpicker.empty:SetText(emptyText)
+            qpicker.empty:ClearAllPoints(); qpicker.empty:SetPoint("TOPLEFT", qpicker, "TOPLEFT", 16, top - 4)
+            if emptyText ~= "" then qpicker.empty:Show(); maxY = math.max(maxY, -top + UI.QP_EMPTY_H) else qpicker.empty:Hide() end
             local cols = qpicker.pages > 1 and 2 or (maxCol + 1)
             local width = 32 + cols * UI.QP_COL_W
             local height = (qpicker.pages > 1 and UI.QP_MAX_Y or math.max(maxY - top, 90 - top)) + 60
@@ -3469,6 +3539,13 @@ function UI.questPicker(owner, opts)
             UI.fitScreen(qpicker, width, height) -- GF-014-03
             qpicker.done:ClearAllPoints()
             qpicker.done:SetPoint("BOTTOMRIGHT", qpicker, "BOTTOMRIGHT", -16, 12)
+            if o.onClear then
+                qpicker.clear:ClearAllPoints(); qpicker.clear:SetPoint("RIGHT", qpicker.done, "LEFT", -10, 0)
+                qpicker.clear:Show()
+                local any = o.hasPicks and o.hasPicks() or false
+                qpicker.clear.disabled = not any
+                qpicker.clear:SetAlpha(any and 1 or 0.4)
+            else qpicker.clear:Hide() end
             -- Pages: ◀ 1/3 ▶ at the bottom left (only with more than one).
             if qpicker.pages > 1 then
                 qpicker.prev:ClearAllPoints(); qpicker.prev:SetPoint("BOTTOMLEFT", qpicker, "BOTTOMLEFT", 16, 14)

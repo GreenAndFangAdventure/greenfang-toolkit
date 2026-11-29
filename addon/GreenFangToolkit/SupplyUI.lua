@@ -22,7 +22,8 @@ UI.BAR_GAP = 4 -- between a list's rows and its scroll bar (the wide list and th
 -- the right (no row chosen, or a row without matches) the list takes the
 -- whole width and the divider goes away; the extra width goes to 物品.
 UI.LIST_W_WIDE = 1056
-function UI.listWidth() return UI.state and UI.state.wide and UI.LIST_W_WIDE or UI.LIST_W end
+-- GF-UI-V: always the whole width now (the right column is gone).
+function UI.listWidth() return UI.LIST_W_WIDE end
 UI.DETAIL_X, UI.DETAIL_W = 586, 492
 UI.DETAIL_ROWS = 9
 -- GF-UI-F: a column header over the list (物品 / 數量 / 可能提供 or 需要 / 時效),
@@ -117,7 +118,35 @@ UI.COLS = {
         { key = "fresh", x = 438, w = 72 },
     },
 }
-UI.CELLS = 5 -- the most columns after 物品 (調貨看板's)
+-- GF-UI-V (owner 0.16.25: 「調貨看板右邊的細項欄感覺很多餘…主要清單應該要能看到
+-- 幾乎大部分的項目」): no column on the right any more. The list takes the page's
+-- width and shows most of what the right side had: who (刊登人), 可申領 and
+-- 交易條件 on 調貨看板; 交易條件 and 備註 on 我的刊登. A click on a row opens
+-- the rest (every person with 聯絡; 修改／續期／結束／刪除) in a small window
+-- next to the row (UI.detailPop), placed like a recipe's window (Widgets.tipPlace).
+-- baseW: the width the x's are for (no stretching).
+UI.COLS_WIDE = {
+    guild = {
+        baseW = 1056, name = { x = 66, w = 200 },
+        { key = "need", x = 272, w = 56, right = true },
+        { key = "offer", x = 334, w = 56, right = true },
+        { key = "stock", x = 396, w = 64, right = true },
+        { key = "avail", x = 466, w = 60, right = true },
+        { key = "on", x = 536, w = 52 },
+        { key = "fresh", x = 594, w = 52 },
+        { key = "who", x = 656, w = 196 },
+        { key = "terms", x = 858, w = 190 },
+    },
+    mine = {
+        baseW = 1056, name = { x = 66, w = 220 },
+        { key = "qty", x = 292, w = 92, right = true },
+        { key = "match", x = 396, w = 96 },
+        { key = "fresh", x = 500, w = 72 },
+        { key = "terms", x = 580, w = 160 },
+        { key = "note", x = 748, w = 300 },
+    },
+}
+UI.CELLS = 8 -- the most columns after 物品 (調貨看板's, GF-UI-V)
 -- Cell colours on 調貨看板: 徵求 gold, 供應 green, 黑箱 the 黑箱 purple.
 UI.NEED_COLOR, UI.OFFER_COLOR = { 1, 0.82, 0 }, { 0.45, 0.9, 0.45 }
 -- The detail list: who, how many, online, how fresh, where from, 聯絡.
@@ -141,6 +170,19 @@ UI.HEADINGS = {
     guild = { "物品", "徵求", "供應", "黑箱", "在線", "時效" }, -- GF-009-16
     mine = { "物品", "類型／數量", "狀態", "時效" }, -- GF-UI-K: the cell reads 「徵求 1」
 }
+UI.HEADINGS_WIDE = { -- GF-UI-V
+    guild = { "物品", "徵求", "供應", "黑箱", "可申領", "在線", "時效", "刊登人", "交易條件" },
+    mine = { "物品", "類型／數量", "狀態", "時效", "交易條件", "備註" },
+}
+UI.WHO_MAX = 2 -- 刊登人: two names, then 「等 N 位」
+UI.TERMS_MANY = "多種（點列看）"
+-- The detail window (GF-UI-V): page coordinates of the old right column map
+-- into it by (x - POP_X, y - POP_Y); its size holds the old column.
+UI.DETAIL_NAME = "GreenFangToolkit_SupplyDetail"
+UI.DETAIL_TITLE = "細項"
+UI.POP_X, UI.POP_Y = 586 - 16, -172 + 48 -- DETAIL_X - 16, HEAD_Y + 48 (a title row above)
+UI.POP_W = 492 + 32 + 4 + 16              -- DETAIL_W, margins, the scroll bar
+UI.POP_H = 48 + 472 + 16                  -- the title, HEAD_Y .. the old column's bottom, a margin
 UI.DETAIL_HEADINGS = { "職工", "數量", "在線", "時效", "條件" } -- GF-009-14 B: 來源 → 交易條件 (自動 rows say 自動)
 UI.NOTE_ICON = "Interface\\Buttons\\UI-GuildButton-PublicNote-Up" -- shown only when there is a note
 UI.NOTE_ICON_SIZE = 14
@@ -353,11 +395,15 @@ end
 -- other columns keep their width and move right. cells[1] is 物品, then one
 -- per column of the tab (UI.COLS[tab]); cells past the tab's columns are
 -- emptied by the caller. tab defaults to the page's.
-function UI.colsOf(tab) return UI.COLS[tab or state.tab] or UI.COLS.guild end
+function UI.colsOf(tab, w)
+    tab = tab or state.tab
+    if (w or UI.listWidth()) >= UI.LIST_W_WIDE then return UI.COLS_WIDE[tab] or UI.COLS_WIDE.guild end
+    return UI.COLS[tab] or UI.COLS.guild
+end
 function UI.placeCells(owner, cells, w, dy, tab)
     dy = dy or 0
-    local d = w - UI.LIST_W
-    local spec = UI.colsOf(tab)
+    local spec = UI.colsOf(tab, w)
+    local d = w - (spec.baseW or UI.LIST_W)
     for i, fs in ipairs(cells) do
         local x, cw
         if i == 1 then
@@ -424,7 +470,7 @@ local function newRow(i)
     if r.where.SetWordWrap then r.where:SetWordWrap(false) end
     r.where:Hide()
     UI.placeRow(r, UI.listWidth())
-    r:SetScript("OnClick", function(self) UI.select(self.index) end)
+    r:SetScript("OnClick", function(self) UI.openDetail(self) end) -- GF-UI-V: the detail window next to it
     r:SetScript("OnEnter", function(self)
         if self.itemID then itemTooltip(self, self.itemID, self.tipLines) end
     end)
@@ -461,13 +507,58 @@ function UI.needCount(it) return #it.needs + (it.mineNeed and 1 or 0) end
 function UI.offerCount(it) return #it.offers + (it.mineOffer and 1 or 0) end
 function UI.stockQty(it) return (it.stock and it.stock.qty or 0) + (it.stockOwn and it.stockOwn.qty or 0) end
 -- The cells of a 調貨看板 row: 徵求, 供應, 黑箱, 在線, 時效 (empty = none).
+-- GF-UI-V: then 可申領 (黑箱), 在線, 時效, 刊登人, 交易條件.
 function UI.boardCells(it)
     local n, o, k = UI.needCount(it), UI.offerCount(it), UI.stockQty(it)
     local on = ""
     if #it.others > 0 then on = it.onlineCount > 0 and (it.onlineCount .. " 位") or "離線" end
-    return { n > 0 and (n .. " 位") or "", o > 0 and (o .. " 位") or "", k > 0 and (k .. " 個") or "", on, UI.freshShort(it) }
+    local avail = k > 0 and UI.stockAvail(it) or nil
+    return { n > 0 and (n .. " 位") or "", o > 0 and (o .. " 位") or "", k > 0 and (k .. " 個") or "",
+        avail and (avail .. " 個") or "", on, UI.freshShort(it), UI.whoText(it), UI.termsSummary(it) }
 end
-UI.BOARD_CELL_COLORS = { UI.NEED_COLOR, UI.OFFER_COLOR, UI.STOCK_COLOR }
+UI.BOARD_CELL_COLORS = { UI.NEED_COLOR, UI.OFFER_COLOR, UI.STOCK_COLOR, UI.STOCK_COLOR }
+-- GF-012-D: what of an item's 黑箱 may be asked for now (shared - reserved); nil without BankRequests.
+function UI.stockAvail(it)
+    if not ns.BankRequests then return nil end
+    local avail = 0
+    for _, key in ipairs({ "stock", "stockOwn" }) do
+        local e = it[key]
+        if e then avail = avail + (tonumber(ns.BankRequests.itemAvailable(e.stock)) or 0) end
+    end
+    return avail
+end
+-- The people of an item for 刊登人 / 交易條件 (the 黑箱 has its own columns).
+local function listers(it)
+    local list = {}
+    for _, e in ipairs(it.others or {}) do if not e.stock then list[#list + 1] = e end end
+    for _, key in ipairs({ "mineNeed", "mineOffer" }) do if it[key] then list[#list + 1] = it[key] end end
+    return list
+end
+-- GF-UI-V 刊登人: 「甲 徵求 3、我 供應 1 等 4 位」.
+function UI.whoText(it)
+    local list = listers(it)
+    local parts = {}
+    for i = 1, math.min(#list, UI.WHO_MAX) do
+        local name, what = UI.personText(list[i])
+        parts[#parts + 1] = name .. " " .. what
+    end
+    local text = table.concat(parts, "、")
+    if #list > UI.WHO_MAX then text = text .. " 等 " .. #list .. " 位" end
+    return text
+end
+-- GF-UI-V 交易條件: the one all manual listings share, 「多種（點列看）」, or 「」 (自動 only).
+function UI.termsSummary(it)
+    local seen, first, n = {}, nil, 0
+    for _, e in ipairs(listers(it)) do
+        local m = UI.manualOf(e)
+        if m then
+            local t = L.termsText(m.terms, m.price, true)
+            if not seen[t] then seen[t] = true; n = n + 1; first = first or t end
+        end
+    end
+    if n == 0 then return "" end
+    return n == 1 and first or UI.TERMS_MANY
+end
 -- The detail's line under the item name: 「徵求 2 位｜供應 1 位｜黑箱 12 個｜在線 1 位」.
 function UI.boardSub(it)
     local parts = {}
@@ -514,13 +605,7 @@ function UI.boardRows()
             local holders, mineToo = 0, it.stockOwn ~= nil
             if it.stock then holders = #it.stock.stock.places end
             if mineToo then holders = holders + 1 end
-            local avail = 0
-            if ns.BankRequests then
-                for _, key in ipairs({ "stock", "stockOwn" }) do
-                    local e = it[key]
-                    if e then avail = avail + (tonumber(ns.BankRequests.itemAvailable(e.stock)) or 0) end
-                end
-            end
+            local avail = UI.stockAvail(it) or 0
             stockLine = UI.stockTag(UI.STOCK_NAME .. " " .. k .. " 個（" .. holders .. " 位保管人" .. (mineToo and "，含我" or "") .. "）"
                 -- GF-012-D: what may be asked for now (shared − reserved).
                 .. (ns.BankRequests and ("，可申領 " .. avail) or ""))
@@ -560,7 +645,8 @@ function UI.baseFor(tab)
         if teach then table.insert(tip, 1, teach) end
         local fresh = l.status == "active" and ("剩 " .. days .. " 天") or ""
         out[#out + 1] = { itemID = l.itemID, listing = l, qty = q, qtyShort = q, match = st, matchShort = st,
-            fresh = fresh, cells = { q, st, fresh }, ended = l.status ~= "active",
+            -- GF-UI-V: 交易條件 and 備註 on the row too.
+            fresh = fresh, cells = { q, st, fresh, L.termsText(l.terms, l.price, true), l.note or "" }, ended = l.status ~= "active",
             tip = tip, hasNote = (l.note or "") ~= "", teach = teach }
     end
     return out
@@ -878,7 +964,7 @@ end
 -- Column header texts of the current tab.
 local function drawHeader()
     if not header then return end
-    local names = UI.HEADINGS[state.tab] or UI.HEADINGS.guild
+    local names = UI.HEADINGS_WIDE[state.tab] or UI.HEADINGS_WIDE.guild -- GF-UI-V
     for i, fs in ipairs(header.cells) do fs:SetText(names[i] or "") end
     UI.placeCells(header, header.cells, UI.listWidth())
 end
@@ -893,7 +979,7 @@ end
 -- GF-UI-M: y is the row's top (rows have their own height now).
 function UI.placeDetailRow(r, y, listing)
     r:ClearAllPoints()
-    r:SetPoint("TOPLEFT", panel, "TOPLEFT", UI.DETAIL_X, y)
+    UI.detailPoint(r, UI.DETAIL_X, y)
     r.what:ClearAllPoints()
     r.what:SetPoint("LEFT", r, "TOPLEFT", listing and UI.LISTING_VALUE_X or UI.DCOL.what.x, -UI.MAIN_H / 2)
     r.gfListing = listing
@@ -941,9 +1027,9 @@ function UI.setRowNote(r, text, x, w, top, icon)
 end
 
 local function newDetailRow(i)
-    local r = CreateFrame("Frame", nil, panel)
+    local r = CreateFrame("Frame", nil, UI.detailPop)
     r:SetSize(UI.DETAIL_W, UI.MAIN_H)
-    r:SetPoint("TOPLEFT", panel, "TOPLEFT", UI.DETAIL_X, UI.DETAIL_TOP)
+    UI.detailPoint(r, UI.DETAIL_X, UI.DETAIL_TOP)
     local function cell(key, font)
         local fs = r:CreateFontString(nil, "ARTWORK", font)
         fs:SetPoint("LEFT", r, "TOPLEFT", UI.DCOL[key].x, -UI.MAIN_H / 2)
@@ -1018,8 +1104,7 @@ end
 
 -- Narrow (list + detail) or wide (list only); also moves 刊登 and the divider.
 function UI.applyLayout()
-    local data = state.selected and state.items[state.selected]
-    state.wide = not UI.hasDetail(data)
+    state.wide = true -- GF-UI-V: no right column any more
     local w = UI.listWidth()
     for _, r in pairs(rows) do UI.placeRow(r, w) end
     if header then
@@ -1035,7 +1120,7 @@ function UI.applyLayout()
         postButton:ClearAllPoints()
         postButton:SetPoint("TOPLEFT", panel, "TOPLEFT", UI.POST_X, UI.TOOL_Y)
     end
-    if UI.divider then if state.wide then UI.divider:Hide() else UI.divider:Show() end end
+    if UI.divider then UI.divider:Hide() end
     return state.wide
 end
 
@@ -1052,6 +1137,7 @@ function UI.drawDetail()
         hideDetailRows(1)
         if detail.more then detail.more:Hide() end
         if UI.detailBar then UI.detailBar:Hide() end
+        if UI.detailPop then UI.detailPop:Hide() end -- GF-UI-V
         return
     end
     if UI.detailBar then UI.detailBar:Hide() end -- shown again below for a list of people
@@ -1187,7 +1273,36 @@ function UI.select(index)
     state.detailOffset = 0
     UI.applyLayout()
     UI.drawList()
+    UI.placeDetail(index)
     UI.drawDetail()
+end
+-- GF-UI-V: choosing a row (a click on it) opens its detail window next to it
+-- (above the row on the lower half of the screen, below on the upper half;
+-- clamped to the screen), as a recipe's window. A row with nothing more to
+-- show (no people, not my listing) opens nothing.
+function UI.placeDetail(index)
+    local pop = UI.detailPop
+    if not pop then return nil end
+    if not (index and UI.hasDetail(state.items[index])) then pop:Hide(); return nil end
+    local row
+    for _, r in pairs(rows) do if r:IsShown() and r.index == index then row = r end end
+    row = row or panel
+    local place = W.tipPlace(row, pop)
+    pop:ClearAllPoints()
+    pop:SetPoint(place.point, row, place.relPoint, place.x, place.y)
+    if pop.SetClampedToScreen then pop:SetClampedToScreen(true) end
+    pop.row, pop.place = row, place
+    pop:Show()
+    return pop
+end
+function UI.openDetail(row)
+    if not (row and row.index) then return nil end
+    UI.select(row.index)
+    return UI.detailPop and UI.detailPop:IsShown() and UI.detailPop or nil
+end
+-- Page coordinates of the old right column, in the detail window.
+function UI.detailPoint(f, x, y, point)
+    f:SetPoint(point or "TOPLEFT", UI.detailPop, "TOPLEFT", x - UI.POP_X, y - UI.POP_Y)
 end
 
 ---------------------------------------------------------------------------
@@ -1247,6 +1362,7 @@ end
 function UI.showTab(key)
     if key ~= "mine" then key = "guild" end
     state.tab, state.offset, state.selected = key, 0, nil
+    if UI.detailPop then UI.detailPop:Hide() end -- GF-UI-V
     if key == "mine" and state.filter.kind == "stock" then state.filter.kind = "all" end
     if tabs then tabs.select(key) end
     UI.refresh()
@@ -1602,22 +1718,29 @@ local function build(p)
     -- GF-UI-P: the scroll bars (Widgets.scrollBar) of the list and of the people on the right.
     UI.listBar = W.scrollBar(p, UI.ROWS * UI.ROW_H, function(o) state.offset = o; UI.drawList() end)
     UI.listBar:SetPoint("TOPLEFT", p, "TOPLEFT", UI.LIST_X + UI.LIST_W + UI.BAR_GAP, UI.TOP)
-    UI.detailBar = W.scrollBar(p, UI.DETAIL_TOP - UI.DETAIL_BOTTOM - UI.MORE_H, function(o)
+    -- GF-UI-V: the old right column is a small window now, opened by a click on a row.
+    local dp = ns.popupWindow(UI.DETAIL_NAME, UI.POP_W, UI.POP_H)
+    if dp.title and dp.title.SetText then dp.title:SetText(UI.DETAIL_TITLE) end
+    dp:Hide()
+    UI.detailPop = dp
+    if ns.Framework.alsoBehind then ns.Framework.alsoBehind(dp) end
+    if p.HookScript then p:HookScript("OnHide", function() dp:Hide() end) end
+    UI.detailBar = W.scrollBar(dp, UI.DETAIL_TOP - UI.DETAIL_BOTTOM - UI.MORE_H, function(o)
         state.detailOffset = o
         UI.drawDetail()
     end)
-    UI.detailBar:SetPoint("TOPLEFT", p, "TOPLEFT", UI.DETAIL_X + UI.DETAIL_W + UI.BAR_GAP, UI.DETAIL_TOP)
+    UI.detailPoint(UI.detailBar, UI.DETAIL_X + UI.DETAIL_W + UI.BAR_GAP, UI.DETAIL_TOP)
     UI.detailBar:Hide()
-    detail.icon = p:CreateTexture(nil, "ARTWORK")
+    detail.icon = dp:CreateTexture(nil, "ARTWORK")
     detail.icon:SetSize(40, 40)
-    detail.icon:SetPoint("TOPLEFT", p, "TOPLEFT", UI.DETAIL_X, UI.HEAD_Y)
-    detail.name = label(p, "", ns.TITLE_FONT)
-    detail.name:SetPoint("TOPLEFT", p, "TOPLEFT", UI.DETAIL_X + 50, UI.HEAD_Y - 2)
+    UI.detailPoint(detail.icon, UI.DETAIL_X, UI.HEAD_Y)
+    detail.name = label(dp, "", ns.TITLE_FONT)
+    UI.detailPoint(detail.name, UI.DETAIL_X + 50, UI.HEAD_Y - 2)
     detail.name:SetWidth(UI.DETAIL_W - 50)
     if detail.name.SetWordWrap then detail.name:SetWordWrap(false) end
     -- The detail's own column header (成員 / 數量 / 在線 / 時效 / 來源).
-    detailHeader = CreateFrame("Frame", nil, p)
-    detailHeader:SetPoint("TOPLEFT", p, "TOPLEFT", UI.DETAIL_X, UI.DETAIL_HEAD_Y)
+    detailHeader = CreateFrame("Frame", nil, dp)
+    UI.detailPoint(detailHeader, UI.DETAIL_X, UI.DETAIL_HEAD_Y)
     detailHeader:SetSize(UI.DETAIL_W, UI.HEAD_H)
     Th.headerBar(detailHeader)
     detailHeader.cells = {}
@@ -1632,26 +1755,26 @@ local function build(p)
     end
     detailHeader:Hide()
     UI.detailHeader = detailHeader
-    detail.sub = label(p, "", ns.LABEL_FONT)
-    detail.sub:SetPoint("TOPLEFT", p, "TOPLEFT", UI.DETAIL_X + 50, UI.HEAD_Y - 26)
+    detail.sub = label(dp, "", ns.LABEL_FONT)
+    UI.detailPoint(detail.sub, UI.DETAIL_X + 50, UI.HEAD_Y - 26)
     detail.sub:SetWidth(UI.DETAIL_W - 50)
     if detail.sub.SetWordWrap then detail.sub:SetWordWrap(false) end
     -- GF-UI-M: 「還有 N 位」 under the detail rows when not all of them fit.
-    detail.more = label(p, "", ns.DISABLED_FONT)
-    detail.more:SetPoint("TOPLEFT", p, "TOPLEFT", UI.DETAIL_X + 4, UI.DETAIL_BOTTOM + UI.MORE_H - 2)
+    detail.more = label(dp, "", ns.DISABLED_FONT)
+    UI.detailPoint(detail.more, UI.DETAIL_X + 4, UI.DETAIL_BOTTOM + UI.MORE_H - 2)
     detail.more:Hide()
     local by = UI.TOP - UI.ROWS * UI.ROW_H + 40
-    detail.edit = Th.button(p, "修改", 80, ns.BUTTON_H)
-    detail.edit:SetPoint("TOPLEFT", p, "TOPLEFT", UI.DETAIL_X, by)
+    detail.edit = Th.button(dp, "修改", 80, ns.BUTTON_H)
+    UI.detailPoint(detail.edit, UI.DETAIL_X, by)
     detail.edit:SetScript("OnClick", function(self) if self.listing then UI.openForm(self.listing) end end)
-    detail.renew = Th.button(p, "續期", 80, ns.BUTTON_H)
+    detail.renew = Th.button(dp, "續期", 80, ns.BUTTON_H)
     detail.renew:SetPoint("LEFT", detail.edit, "RIGHT", 8, 0)
     detail.renew:SetScript("OnClick", function(self)
         if self.listing then L.renew(self.listing.id); UI.refresh() end
     end)
     detail.renew.tip = "從今天起重新計算有效期"
     withTip(detail.renew)
-    detail.finish = Th.button(p, "結束", 80, ns.BUTTON_H)
+    detail.finish = Th.button(dp, "結束", 80, ns.BUTTON_H)
     detail.finish:SetPoint("LEFT", detail.renew, "RIGHT", 8, 0)
     detail.finish:SetScript("OnClick", function(self)
         local l = self.listing
@@ -1661,8 +1784,8 @@ local function build(p)
         end)
     end)
     -- GF-UI-H: 刪除 an ended listing of mine (in place of the three above).
-    detail.delete = Th.button(p, "刪除", 80, ns.BUTTON_H)
-    detail.delete:SetPoint("TOPLEFT", p, "TOPLEFT", UI.DETAIL_X, by)
+    detail.delete = Th.button(dp, "刪除", 80, ns.BUTTON_H)
+    UI.detailPoint(detail.delete, UI.DETAIL_X, by)
     detail.delete:SetScript("OnClick", function(self)
         local l = self.listing
         if not l then return end
@@ -1830,6 +1953,25 @@ end
 UI.ITEM_TYPE_WAIT = 0.25 -- GF-FIX-F: the same wait as the finder's search
 UI.PREVIEW_TEXT = { loading = "物品資料載入中", missing = "找不到這個物品", bad = "請貼物品連結或輸入物品編號",
     timeout = "物品資料逾時，請稍後再試" } -- GF-009-13: timeout / missing / blocked are three messages
+-- GF-UI-V (owner 0.16.25: 「類型那一列是空的、無法選擇」): 類型 is never picked
+-- (GF-UI-H: read from the item's classID / subclassID, which also gives the
+-- listing's category), so the row says so instead of standing empty: grey
+-- 「選了物品後自動帶出」 before an item, 「讀取中」 while the item loads.
+UI.TYPE_HINT = { none = "選了物品後自動帶出，不用選", loading = "物品資料載入中，稍後自動帶出", unknown = "看不出類型（會列在「其他」）" }
+function UI.typeLineFor(pv)
+    if not pv then return UI.TYPE_HINT.none, true end
+    if pv.typeText and pv.typeText ~= "" then return pv.typeText, false end
+    if pv.state == "loading" then return UI.TYPE_HINT.loading, true end
+    if pv.state == "missing" or pv.state == "timeout" then return UI.TYPE_HINT.none, true end
+    return UI.TYPE_HINT.unknown, true
+end
+function UI.setTypeLine(pv)
+    if not form then return end
+    local text, hint = UI.typeLineFor(pv)
+    form.typeText:SetText(text)
+    if hint then ns.setTextColor(form.typeText, "muted") else form.typeText:SetTextColor(1, 1, 1) end
+    form.typeHint = hint
+end
 local loadToken = 0
 local function setFormItem(itemID, bagInfo, waited)
     formState.itemID, formState.bagInfo = itemID, bagInfo
@@ -1843,7 +1985,7 @@ local function setFormItem(itemID, bagInfo, waited)
             or (Supply.itemLabel(itemID)))
         -- GF-UI-H: the type comes from the item (classID / subclassID), never a pick.
         formState.category = L.categoryFor(pv.info, formState.editing and formState.editing.category or "other")
-        form.typeText:SetText(pv.typeText or "")
+        UI.setTypeLine(pv)
         local problem = not formState.editing and L.itemProblem(itemID, bagInfo, formState.direction) or nil
         if (pv.state == "missing" or pv.state == "timeout") and not formState.editing then problem = UI.PREVIEW_TEXT[pv.state] end
         formMessage(problem)
@@ -1859,7 +2001,7 @@ local function setFormItem(itemID, bagInfo, waited)
     else
         formState.preview = nil
         form.itemIcon:Hide()
-        form.typeText:SetText("")
+        UI.setTypeLine(nil)
         form.itemName:SetText("把物品拖到這裡、按住 Shift 點物品，或從背包選")
     end
 end

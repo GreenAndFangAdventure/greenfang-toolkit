@@ -185,8 +185,8 @@ return function(T)
         local UI = ns.SupplyUI
         UI.refresh()
         local heads = {}
-        for i = 1, #UI.HEADINGS.guild do heads[i] = UI.header.cells[i]:GetText() end
-        eq(table.concat(heads, ","), "物品,徵求,供應,黑箱,在線,時效", "one column each")
+        for i = 1, #UI.HEADINGS_WIDE.guild do heads[i] = UI.header.cells[i]:GetText() end
+        eq(table.concat(heads, ","), "物品,徵求,供應,黑箱,可申領,在線,時效,刊登人,交易條件", "one column each (GF-UI-V: 可申領, 刊登人, 交易條件 too)")
         local w = find(UI, WANTED)
         eq(w.cells[1], "1 位", "徵求 1"); eq(w.cells[2], "", "供應 none")
         local o = find(UI, OFFERED)

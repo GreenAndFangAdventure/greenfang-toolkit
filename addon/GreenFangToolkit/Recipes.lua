@@ -611,12 +611,24 @@ function Recipes.insertLink(id)
 end
 
 -- Click: the recipe's own tooltip, pinned (as a chat link opens).
-function Recipes.showDetail(id)
+-- GF-UI-V (owner 0.16.25: 「配方點一下的子視窗位置太下面」): it kept the game's
+-- own place (ANCHOR_PRESERVE, low on the screen). With the row it opens next to
+-- the row and the mouse, the same way as the toolkit's row tooltips
+-- (Widgets.tipPlace: above the row on the lower half of the screen, below it on
+-- the upper half; right or left of the mouse), clamped to the screen.
+function Recipes.showDetail(id, row)
     local tip = ItemRefTooltip
     if type(tip) ~= "table" or type(tip.SetHyperlink) ~= "function" then return false end
     local link = Recipes.link(id)
     local hyperlink = link and link:match("|H(.-)|h") or ("spell:" .. id)
-    if tip.SetOwner then pcall(tip.SetOwner, tip, UIParent, "ANCHOR_PRESERVE") end
+    local place = row and ns.Widgets and ns.Widgets.tipPlace and ns.Widgets.tipPlace(row, tip)
+    if tip.SetOwner then pcall(tip.SetOwner, tip, place and row or UIParent, place and "ANCHOR_NONE" or "ANCHOR_PRESERVE") end
+    if place and tip.ClearAllPoints and tip.SetPoint then
+        tip:ClearAllPoints()
+        tip:SetPoint(place.point, row, place.relPoint, place.x, place.y)
+    end
+    if tip.SetClampedToScreen then tip:SetClampedToScreen(true) end
+    Recipes.detailPlace = place
     local ok = pcall(tip.SetHyperlink, tip, hyperlink)
     if ok and tip.Show then tip:Show() end
     return ok
@@ -795,7 +807,7 @@ function Recipes.click(row, button)
         return Recipes.insertLink(data.id) and "link" or "none"
     end
     if data.mine and Recipes.openOwn(data.id) then return "open" end
-    return Recipes.showDetail(data.id) and "detail" or "none"
+    return Recipes.showDetail(data.id, row) and "detail" or "none"
 end
 
 Recipes.ROW_WIDTH = 1030 -- GF-002-E: the wider window

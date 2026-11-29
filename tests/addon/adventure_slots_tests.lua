@@ -751,10 +751,13 @@ return function(T)
         openZone("剃刀沼澤"); readRows()
         wow.click(rows[1101])
         eq(d.dungeon, "rfk", "brings its dungeon"); eq(#d.quests, 1, "and the quest"); eq(d.zone, "剃刀沼澤", "the zone")
-        -- Another zone: the old zone's quests go, and with them the dungeon.
+        -- GF-UI-V (owner 0.16.25): another zone drops nothing; the player takes the quest out.
         openZone("貧瘠之地"); readRows()
-        eq(#d.quests, 0, "another zone: its quests only")
-        eq(d.dungeon, nil, "no dungeon quest left: no dungeon")
+        eq(#d.quests, 1, "another zone: the picked quest stays")
+        eq(d.dungeon, "rfk", "and its dungeon")
+        U.ticketClear(d) -- 清除
+        eq(#d.quests, 0, "清除: none"); eq(d.dungeon, nil, "no dungeon quest left: no dungeon")
+        openZone("貧瘠之地"); readRows()
         wow.click(rows[850]); wow.click(rows[851])
         eq(d.zone, "貧瘠之地", "the zone")
         local id = U.submitTicket()

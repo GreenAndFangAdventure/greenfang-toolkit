@@ -472,7 +472,10 @@ local function catcher()
     c:Hide()
     c:SetScript("OnHide", function(self)
         if self.quiet then self.quiet = nil; return end
-        ns.escape()
+        -- GF-UI-V: the client hid it for the world map (or hid UIParent): not ESC.
+        if ns.escIgnore and ns.escIgnore() then return end
+        local f = ns.escape()
+        if f then ns.lastEscape = { frame = f, at = ns.call(GetTime) } end
         if anyOpen() then ns.after(0, function() if anyOpen() and not self:IsShown() then self:Show() end end) end
     end)
     if UISpecialFrames then table.insert(UISpecialFrames, ns.ESC_NAME) end

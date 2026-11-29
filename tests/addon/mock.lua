@@ -122,6 +122,7 @@ local function newObject(kind, name)
     methods.SetWidth, methods.GetStringWidth, methods.IsTruncated = setWidth, getStringWidth, isTruncated
     methods.SetAlpha = setAlpha
     methods.SetFrameStrata, methods.SetColorTexture = setFrameStrata, setColorTexture
+    function methods.GetFrameStrata(self) return self._strata or "MEDIUM" end -- GF-UI-V
     function methods.SetVerticalScroll(self, v)
         self._vscroll = v
         if self._scripts.OnVerticalScroll then self._scripts.OnVerticalScroll(self, v) end

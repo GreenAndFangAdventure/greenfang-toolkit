@@ -184,10 +184,11 @@ return function(T)
             return table.concat(out, ",")
         end
         -- GF-009-16: 我缺的／我可能有多的 are 範圍 on 調貨看板 (one header): 徵求, 供應, 黑箱 apart.
-        eq(heads(), "物品,徵求,供應,黑箱,在線,時效", "調貨看板 (範圍 我缺的)")
+        -- GF-UI-V: the right column is gone; the list shows 可申領, 刊登人, 交易條件 too.
+        eq(heads(), "物品,徵求,供應,黑箱,可申領,在線,時效,刊登人,交易條件", "調貨看板 (範圍 我缺的)")
         eq(UI.header.cells[2].gfAlign, "RIGHT", "徵求 header right-aligned")
         local r = UI.rows and UI.rows() or nil
-        UI.setTab("mine"); eq(heads(), "物品,類型／數量,狀態,時效,,", "我的刊登 (GF-UI-K: the cell reads 徵求 1)")
+        UI.setTab("mine"); eq(heads(), "物品,類型／數量,狀態,時效,交易條件,備註,,,", "我的刊登 (GF-UI-K: the cell reads 徵求 1; GF-UI-V: 交易條件, 備註)")
         UI.setTab("need")
         local texts = pageTexts(supplyPage(ns))
         ok(not has(texts, UI.CONTACT_TIP), "no sentence on the page")
@@ -197,6 +198,7 @@ return function(T)
         ok(first and first.mineText:find("^我缺 %d+$"), "my part on the row (GF-009-16)")
         eq(first.cells[1], "1 位", "徵求: me (GF-009-16)"); eq(first.cells[2], "1 位", "供應: the provider")
         eq(first.fresh, "近期", "時效 of the best match")
+        UI.select(1) -- GF-UI-V: the detail is a window opened by choosing the row
         local found
         for _, o in ipairs(wow.allObjects()) do
             if o._kind == "Button" and o._text == "聯絡" and visible(o) then found = o end
@@ -205,8 +207,8 @@ return function(T)
         eq(found.tip, UI.CONTACT_TIP, "the sentence is the 聯絡 tooltip")
         ok(UI.detailHeader:IsShown(), "the detail has its column header")
         -- GF-009-14 B: the last column shows a manual row's 交易條件 (條件); automatic rows still say 自動.
-        ok(has(pageTexts(supplyPage(ns)), "條件"), "條件 column")
-        ok(has(pageTexts(supplyPage(ns)), "自動"), "自動 kept in the detail")
+        ok(has(pageTexts(UI.detailPop), "條件"), "條件 column")
+        ok(has(pageTexts(UI.detailPop), "自動"), "自動 kept in the detail")
     end))
 
     test("GF-UI-F 調貨所: no + / - in front of a row (GF-UI-K); a click opens the detail on the right", done(function()
@@ -306,10 +308,13 @@ return function(T)
         end
         ok(row, "the row of the long item")
         eq(row.name._text, LONG_ITEM12, "full name kept (cut by the client)")
-        ok(row.name:IsTruncated(), "12 characters are cut at " .. C.name.w .. " px")
-        ok(row.name:GetStringWidth() <= C.name.w, "never wider than its column")
+        -- GF-UI-V: 物品 is wider on the full-width list; still cut inside its column.
+        local nameW = UI.COLS_WIDE.guild.name.w
+        eq(row.name._fixedWidth or nameW, nameW, "the wide 物品 column")
+        ok(row.name:GetStringWidth() <= nameW, "never wider than its column")
         eq(row.name._wordWrap, false, "one line")
         -- A long member name in the detail: cut inside 成員.
+        for i, d in ipairs(UI.state.items) do if UI.hasDetail(d) then UI.select(i); break end end
         local r = UI.detailRows and UI.detailRows() or nil
         local nameCell
         for _, o in ipairs(wow.allObjects()) do

@@ -179,29 +179,35 @@ return function(T)
     -- 7: the profession window
     ---------------------------------------------------------------------------
 
-    test("GF-UI-C 7 the toolkit steps aside while a profession window is open and comes back after", function()
+    -- GF-UI-V (owner 0.16.25) replaced 「steps aside」 (hidden) with 「stays, behind the game's window」.
+    test("GF-UI-C 7 the toolkit stays behind a profession window and gets its strata back after", function()
         local ns = login()
         local F = ns.Framework
         F.open("orders")
         ns.OrdersUI.openServices()
         local svc = _G[ns.OrdersUI.SERVICES_NAME]
+        local win = _G[F.WINDOW_NAME]
+        local winStrata, svcStrata = win:GetFrameStrata(), svc:GetFrameStrata()
         wow.fire("TRADE_SKILL_SHOW")
-        ok(not F.isShown() and not svc:IsShown(), "hidden while the profession window is open")
+        ok(F.isShown() and svc:IsShown(), "still shown while the profession window is open")
+        eq(win:GetFrameStrata(), F.BEHIND_STRATA, "the window behind")
+        eq(svc:GetFrameStrata(), F.BEHIND_STRATA, "its popup behind")
         wow.fire("TRADE_SKILL_CLOSE")
-        ok(F.isShown() and svc:IsShown(), "back, with the popup")
+        ok(F.isShown() and svc:IsShown(), "still shown, with the popup")
+        eq(win:GetFrameStrata(), winStrata, "the window's strata back")
+        eq(svc:GetFrameStrata(), svcStrata, "the popup's strata back")
         eq(F.current(), "orders", "on the same page")
         -- Craft window (enchanting), both open, closed one by one.
         wow.fire("CRAFT_SHOW"); wow.fire("TRADE_SKILL_SHOW")
         wow.fire("CRAFT_CLOSE")
-        ok(not F.isShown(), "still hidden while the other one is open")
+        eq(win:GetFrameStrata(), F.BEHIND_STRATA, "still behind while the other one is open")
         wow.fire("TRADE_SKILL_CLOSE")
-        ok(F.isShown(), "back when both are closed")
-        -- Not open: nothing comes back.
+        eq(win:GetFrameStrata(), winStrata, "back when both are closed")
+        -- Not open: nothing changes, nothing opens.
         F.toggle()
         wow.fire("TRADE_SKILL_SHOW"); wow.fire("TRADE_SKILL_CLOSE")
         ok(not F.isShown(), "closed before: stays closed")
-        -- Opened again by the player meanwhile: not shown twice, nothing breaks.
-        F.open("roster")
+        -- Opened by the player meanwhile: shown, nothing breaks.
         wow.fire("TRADE_SKILL_SHOW")
         F.open("roster")
         wow.fire("TRADE_SKILL_CLOSE")

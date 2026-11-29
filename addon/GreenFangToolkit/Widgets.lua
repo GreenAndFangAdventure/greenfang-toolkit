@@ -1005,7 +1005,9 @@ local function numOf(o, method)
 end
 
 -- Where the tooltip goes: { point, relPoint, x, y, above, right }.
-function W.tipPlace(owner)
+-- tip: the tooltip being placed (default GameTooltip; GF-UI-V: ItemRefTooltip too).
+function W.tipPlace(owner, tip)
+    tip = tip or GameTooltip
     local gap = W.TIP_GAP
     local fallback = { point = "TOPLEFT", relPoint = "BOTTOMLEFT", x = 0, y = -gap, above = false, right = true }
     if not owner then return fallback end
@@ -1015,7 +1017,7 @@ function W.tipPlace(owner)
     if not (uw and uh and l and r and t and b and uw >= 300 and uh >= 300 and r > l) then return fallback end
     local s = numOf(owner, "GetEffectiveScale") or 1
     local u = numOf(UIParent, "GetEffectiveScale") or 1
-    local tt = (GameTooltip and numOf(GameTooltip, "GetEffectiveScale")) or u
+    local tt = (tip and numOf(tip, "GetEffectiveScale")) or u
     if s <= 0 or u <= 0 or tt <= 0 then return fallback end
     -- The row in UIParent's units; the cursor (screen pixels) in the same units.
     local L, R, T, B = l * s / u, r * s / u, t * s / u, b * s / u
