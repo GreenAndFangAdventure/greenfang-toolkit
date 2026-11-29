@@ -472,6 +472,9 @@ local function newRow(i)
     UI.placeRow(r, UI.listWidth())
     r:SetScript("OnClick", function(self) UI.openDetail(self) end) -- GF-UI-V: the detail window next to it
     r:SetScript("OnEnter", function(self)
+        -- GF-UI-V2: the row whose 細項 is open shows no tooltip (it lay over the
+        -- window); its item is on the window's icon instead.
+        if UI.detailOpenFor(self.index) then return end
         if self.itemID then itemTooltip(self, self.itemID, self.tipLines) end
     end)
     r:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
@@ -1173,6 +1176,9 @@ function UI.drawDetail()
             y = y - h - UI.ROW_GAP
         end
         if detail.more then detail.more:Hide() end
+        -- GF-UI-V2: the buttons right under the lines, the window as tall as that.
+        for _, b in ipairs({ detail.edit, detail.delete }) do b:ClearAllPoints(); UI.detailPoint(b, UI.DETAIL_X, y - 4) end
+        UI.fitDetail(y - 4 - ns.BUTTON_H, false)
         return
     end
     listingButtons(nil)
@@ -1236,6 +1242,13 @@ function UI.drawDetail()
             detail.more:Hide()
         end
     end
+    -- GF-UI-V2: as tall as its people; the scroll bar only when they do not all fit.
+    local scrolls = rest > 0 or state.detailOffset > 0
+    if UI.detailBar and not scrolls then UI.detailBar:Hide() end
+    if detail.more and rest > 0 then
+        detail.more:ClearAllPoints(); UI.detailPoint(detail.more, UI.DETAIL_X + 4, y - 2)
+    end
+    UI.fitDetail(y - (rest > 0 and UI.MORE_H or 0), scrolls)
 end
 
 -- GF-UI-M: the wheel over the detail moves one person at a time; it stops
@@ -1280,25 +1293,72 @@ end
 -- (above the row on the lower half of the screen, below on the upper half;
 -- clamped to the screen), as a recipe's window. A row with nothing more to
 -- show (no people, not my listing) opens nothing.
+-- GF-UI-V2 (owner 0.16.26: 「看板點一下的子視窗，能否是右邊的開啟畫面? 這樣有點重疊
+-- 且太大佔空間」): the window always opens on the toolkit window's right: just
+-- outside its right edge when the screen has room (the list is not covered),
+-- else inside it, against its right edge. Its top is level with the clicked
+-- row; clamped to the screen. No longer follows the mouse (Widgets.tipPlace).
+UI.POP_GAP, UI.POP_INSET = 4, 16
+local function num(o, m)
+    local f = o and o[m]
+    if type(f) ~= "function" then return nil end
+    local okCall, v = pcall(f, o)
+    return okCall and ns.num(v) or nil
+end
+-- "outside" or "inside": does the window fit right of the toolkit window?
+function UI.detailSide(win, popW)
+    local uw = num(UIParent, "GetWidth")
+    local right = num(win, "GetRight")
+    if not (uw and right and uw >= 300) then return "outside" end
+    local s, u = num(win, "GetEffectiveScale") or 1, num(UIParent, "GetEffectiveScale") or 1
+    if u <= 0 then return "outside" end
+    local ps = num(UI.detailPop, "GetEffectiveScale") or u
+    return (right * s / u + UI.POP_GAP + popW * ps / u <= uw) and "outside" or "inside"
+end
 function UI.placeDetail(index)
     local pop = UI.detailPop
     if not pop then return nil end
     if not (index and UI.hasDetail(state.items[index])) then pop:Hide(); return nil end
     local row
     for _, r in pairs(rows) do if r:IsShown() and r.index == index then row = r end end
-    row = row or panel
-    local place = W.tipPlace(row, pop)
+    local win = _G[ns.Framework.WINDOW_NAME] or panel
+    -- The row's top under the window's top (both in the window's scale).
+    local dy = 0
+    local rt, wt = num(row, "GetTop"), num(win, "GetTop")
+    if rt and wt then dy = math.min(0, rt - wt) end
+    local side = UI.detailSide(win, UI.POP_W) -- the widest it gets
     pop:ClearAllPoints()
-    pop:SetPoint(place.point, row, place.relPoint, place.x, place.y)
+    if side == "outside" then
+        pop:SetPoint("TOPLEFT", win, "TOPRIGHT", UI.POP_GAP, dy)
+    else
+        pop:SetPoint("TOPRIGHT", win, "TOPRIGHT", -UI.POP_INSET, dy)
+    end
     if pop.SetClampedToScreen then pop:SetClampedToScreen(true) end
-    pop.row, pop.place = row, place
+    pop.row, pop.side = row, side
+    -- GF-UI-V2: the row's item tooltip (the mouse is on the row) never stays over it.
+    if GameTooltip and GameTooltip.Hide then GameTooltip:Hide() end
     pop:Show()
     return pop
+end
+function UI.detailOpenFor(index)
+    return index ~= nil and UI.detailPop ~= nil and UI.detailPop:IsShown() and state.selected == index
 end
 function UI.openDetail(row)
     if not (row and row.index) then return nil end
     UI.select(row.index)
     return UI.detailPop and UI.detailPop:IsShown() and UI.detailPop or nil
+end
+-- GF-UI-V2: the window's size from its content: bottom = the last thing's
+-- bottom (page coordinates); at most POP_H (then the people scroll). As wide
+-- as the content, the scroll bar's room only when it is shown.
+UI.POP_W_MIN = 492 + 32 -- DETAIL_W and the margins
+function UI.fitDetail(bottom, scrolls)
+    local pop = UI.detailPop
+    if not pop then return end
+    local h = math.min(UI.POP_H, math.max(120, UI.POP_Y - bottom + 14))
+    local w = scrolls and UI.POP_W or UI.POP_W_MIN
+    pop:SetSize(w, h)
+    pop.gfFitH, pop.gfFitW = h, w
 end
 -- Page coordinates of the old right column, in the detail window.
 function UI.detailPoint(f, x, y, point)
@@ -1734,6 +1794,23 @@ local function build(p)
     detail.icon = dp:CreateTexture(nil, "ARTWORK")
     detail.icon:SetSize(40, 40)
     UI.detailPoint(detail.icon, UI.DETAIL_X, UI.HEAD_Y)
+    -- GF-UI-V2: the item's tooltip on the icon, left of the window (never over it).
+    detail.iconHit = CreateFrame("Frame", nil, dp)
+    detail.iconHit:SetAllPoints(detail.icon)
+    if detail.iconHit.EnableMouse then detail.iconHit:EnableMouse(true) end
+    detail.iconHit:SetScript("OnEnter", function(self)
+        local d = state.selected and state.items[state.selected]
+        if not (d and GameTooltip) then return end
+        GameTooltip:SetOwner(self, "ANCHOR_NONE")
+        GameTooltip:ClearAllPoints()
+        GameTooltip:SetPoint("TOPRIGHT", dp, "TOPLEFT", -UI.POP_GAP, 0)
+        local shown = false
+        if d.itemID and type(GameTooltip.SetItemByID) == "function" then shown = pcall(GameTooltip.SetItemByID, GameTooltip, d.itemID) end
+        if not shown then GameTooltip:AddLine((Supply.itemLabel(d.itemID))) end
+        for _, line in ipairs(d.tip or {}) do GameTooltip:AddLine(line, 0.8, 0.8, 0.8) end
+        GameTooltip:Show()
+    end)
+    detail.iconHit:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
     detail.name = label(dp, "", ns.TITLE_FONT)
     UI.detailPoint(detail.name, UI.DETAIL_X + 50, UI.HEAD_Y - 2)
     detail.name:SetWidth(UI.DETAIL_W - 50)

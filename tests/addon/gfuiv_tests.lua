@@ -309,8 +309,8 @@ return function(T)
         ok(not UI.detailPop:IsShown(), "nothing open yet")
         wow.click(row)
         ok(UI.detailPop:IsShown(), "the detail window opens")
-        eq(UI.detailPop._points[1][2], row, "anchored to the clicked row")
-        ok(UI.detailPop.place and UI.detailPop.place.point, "placed by Widgets.tipPlace (as a recipe's window)")
+        eq(UI.detailPop._points[1][2], _G[ns.Framework.WINDOW_NAME], "GF-UI-V2: on the toolkit window's right")
+        eq(UI.detailPop.row, row, "for the clicked row")
         local contact = UI.detailRowList()[1].contact
         ok(contact:IsShown() and contact._parent._parent == UI.detailPop, "聯絡 in the window")
         -- A row with nothing more: no window.
@@ -351,5 +351,113 @@ return function(T)
         wow.click(UI.rows()[1])
         ok(UI.detailPop:IsShown(), "window")
         ok(UI.detail.edit:IsShown() and UI.detail.renew:IsShown() and UI.detail.finish:IsShown(), "修改／續期／結束 kept")
+    end)
+
+    -- GF-UI-V2 (owner 0.16.26: 「能否是右邊的開啟畫面? 這樣有點重疊且太大佔空間」).
+    local function board(ns, n, people)
+        local UI = ns.SupplyUI
+        local function person(i)
+            return { member = { name = "測試" .. i .. "-測試伺服器", online = true }, direction = "need", qty = i, auto = true, fresh = "fresh" }
+        end
+        local items = {}
+        for i = 1, n do
+            local others = {}
+            for k = 1, people do others[k] = person(k) end
+            items[i] = { itemID = 2589 + i, item = { itemID = 2589 + i, others = others, needs = { 1 }, offers = {}, onlineCount = 1 },
+                cells = { "1 位", "", "", "", "1 位", "近期", "", "" }, tip = { "提示" } }
+        end
+        UI.state.items, UI.state.base, UI.state.offset = items, items, 0
+        UI.drawList()
+        return items
+    end
+
+    test("GF-UI-V2 1 細項 opens right of the toolkit window (outside when it fits, else inside its right edge), level with the row", function()
+        local ns = login()
+        local UI, F = ns.SupplyUI, ns.Framework
+        F.open("supply"); UI.showTab("guild")
+        board(ns, 5, 1)
+        local win = _G[F.WINDOW_NAME]
+        local row = UI.rows()[3]
+        local UW = UIParent.GetWidth
+        win.GetRight = function() return 1300 end
+        win.GetTop = function() return 900 end
+        row.GetTop = function() return 700 end
+        local okRun, err = pcall(function()
+            UIParent.GetWidth = function() return 2133 end -- room on the right
+            wow.click(row)
+            local p = UI.detailPop._points[1]
+            eq(p[1] .. ">" .. p[3], "TOPLEFT>TOPRIGHT", "outside the window's right edge")
+            eq(p[2], win, "on the toolkit window"); eq(p[4], UI.POP_GAP, "a small gap")
+            eq(p[5], -200, "level with the row (200 under the window's top)")
+            eq(UI.detailPop.side, "outside", "outside")
+            UIParent.GetWidth = function() return 1365 end -- no room
+            wow.click(row)
+            p = UI.detailPop._points[1]
+            eq(p[1] .. ">" .. p[3], "TOPRIGHT>TOPRIGHT", "inside, against the window's right edge")
+            eq(p[4], -UI.POP_INSET, "inset")
+            ok(UI.detailPop._clamped ~= false, "clamped to the screen")
+        end)
+        UIParent.GetWidth = UW
+        if not okRun then error(err, 0) end
+    end)
+
+    test("GF-UI-V2 2 細項 is as tall as its content: a listing's lines and buttons; few people; many people scroll", function()
+        local ns = login()
+        local UI = ns.SupplyUI
+        ns.Framework.open("supply")
+        UI.showTab("mine")
+        local l = { id = 1, direction = "need", itemID = 2589, quantity = 2, category = "material", status = "active",
+            terms = "negotiable", note = "要很多", expiresAt = ns.Share.serverNow() + 86400 * 3 }
+        local d = { itemID = 2589, listing = l, cells = { "徵求 2", "啟用中", "剩 3 天", "面議", "要很多" }, tip = {} }
+        UI.state.items, UI.state.base, UI.state.offset = { d }, { d }, 0
+        UI.drawList()
+        wow.click(UI.rows()[1])
+        local h = UI.detailPop._h
+        ok(h < 260, "a listing: a few lines and the buttons, no big empty part: " .. h)
+        local e = UI.detail.edit._points[1]
+        ok(e[5] > -(h - ns.BUTTON_H), "修改 inside the window, right under the lines")
+        eq(UI.detailPop._w, UI.POP_W_MIN, "no room for a scroll bar it does not need")
+        -- Two people: short, no scroll bar.
+        UI.showTab("guild")
+        board(ns, 3, 2)
+        wow.click(UI.rows()[1])
+        ok(UI.detailPop._h < 300, "two people: short: " .. UI.detailPop._h)
+        ok(not UI.detailBar:IsShown(), "no scroll bar")
+        -- Twelve people: as tall as it may get, the scroll bar shown.
+        board(ns, 3, 12)
+        wow.click(UI.rows()[2])
+        ok(UI.detailPop._h > 400 and UI.detailPop._h <= UI.POP_H, "tall, at most POP_H: " .. UI.detailPop._h)
+        ok(UI.detailBar:IsShown(), "the scroll bar")
+        eq(UI.detailPop._w, UI.POP_W, "with room for it")
+    end)
+
+    test("GF-UI-V2 3 no tooltip over 細項: the opened row shows none; its item is on the window's icon, left of the window", function()
+        local ns = login()
+        local UI = ns.SupplyUI
+        ns.Framework.open("supply"); UI.showTab("guild")
+        board(ns, 4, 1)
+        local row = UI.rows()[2]
+        row:GetScript("OnEnter")(row)
+        eq(GameTooltip._owner, row, "before: the row's tooltip")
+        wow.click(row)
+        ok(not GameTooltip:IsShown(), "the click hides it")
+        GameTooltip._owner = nil
+        row:GetScript("OnEnter")(row)
+        ok(GameTooltip._owner ~= row, "the opened row: no tooltip over the window")
+        local other = UI.rows()[3]
+        other:GetScript("OnEnter")(other)
+        eq(GameTooltip._owner, other, "other rows keep theirs")
+        local hit = UI.detail.iconHit
+        hit:GetScript("OnEnter")(hit)
+        local p = GameTooltip._points[1]
+        eq(p[1] .. ">" .. p[3], "TOPRIGHT>TOPLEFT", "the item's tooltip left of the window")
+        eq(p[2], UI.detailPop, "beside 細項, never over it")
+        -- 0.16.26's 「behind the profession window / map」 still covers it; the tab change closes it.
+        ns.Framework.gameWindowShown("trade")
+        eq(UI.detailPop:GetFrameStrata(), ns.Framework.BEHIND_STRATA, "behind the profession window")
+        ns.Framework.gameWindowClosed("trade")
+        ok(UI.detailPop:GetFrameStrata() ~= ns.Framework.BEHIND_STRATA, "back")
+        UI.showTab("mine")
+        ok(not UI.detailPop:IsShown(), "another tab closes it")
     end)
 end
