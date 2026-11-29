@@ -249,10 +249,17 @@ local function realmKey(r) return (str(r):gsub("[%s%-']", ""):lower()) end
 Comm.realmKey = realmKey
 
 -- "Name-Realm" for a sender that may come without a realm.
+-- GF-001-D24 (owner 0.16.30: 「伺服器 不明」, 「寄件人不在名冊 8」): with the
+-- realm unknown a bare sender stays bare (it was 「名字 姓氏-」, which no
+-- roster name and no "Name-Realm" split could match), and a trailing "-"
+-- (callers adding "-" .. ns.realm() to a bare name) is dropped.
 local function fullName(sender)
     sender = str(sender)
+    if sender:sub(-1) == "-" then sender = sender:sub(1, -2) end
     if sender:find("-", 1, true) then return sender end
-    return sender .. "-" .. realmNoSpace()
+    local realm = realmNoSpace()
+    if realm == "" then return sender end
+    return sender .. "-" .. realm
 end
 
 local rosterMember -- below
@@ -281,7 +288,7 @@ local function isSelf(sender)
     local own = str((ns.call(UnitName, "player")))
     if own == "" then return false end
     local s = keyName(fullName(sender))
-    if s == keyName(own .. "-" .. realmNoSpace()) or s == keyName(own .. "-" .. ns.realm()) then return true end
+    if s == keyName(fullName(own)) or s == keyName(own .. "-" .. ns.realm()) then return true end
     -- GF-001-D15: the same realm written without hyphens or apostrophes.
     local short, realm = fullName(sender):match("^([^-]+)-(.+)$")
     return short ~= nil and keyName(short) == keyName(own) and realmKey(realm) == realmKey(ns.realm())
@@ -474,6 +481,14 @@ function Comm.rxText()
         Comm.prefixText(), last and Comm.sendResultText(last.r) or "還沒送過",
         STATE_TEXT[(ns.guildState())] or "不明", n, withGuid)
         .. "\n" .. Comm.flowText()
+        .. Comm.realmNote()
+end
+
+-- GF-001-D24: in plain words, when this character cannot read the realm name.
+function Comm.realmNote()
+    if ns.realm() ~= "" then return "" end
+    return "\n伺服器名稱讀不到：會友的訊息改用名字（不看伺服器）對名冊"
+        .. (rx.roster > 0 and string.format("｜仍有 %d 則寄件人不在名冊：名冊裡沒有這個名字（或名冊還沒更新）", rx.roster) or "")
 end
 
 -- GF-001-D16: did recipes and the 黑箱 stock really come over? One line, no
