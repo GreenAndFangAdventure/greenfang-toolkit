@@ -443,11 +443,12 @@ return function(T)
         for _, z in ipairs(qp.zoneRows) do if z:IsShown() then zones[#zones + 1] = z.zone end end
         eq(table.concat(zones, ","), "雷霆崖,貧瘠之地,灰谷", "where I am first, then the log's zones")
         ok(not qp.rows[1] or not qp.rows[1]:IsShown(), "no quests before a zone")
-        for _, z in ipairs(qp.zoneRows) do if z.zone == "貧瘠之地" then ok(z.elite:IsShown(), "a zone with a group quest is marked"); wow.click(z) end end
+        for _, z in ipairs(qp.zoneRows) do if z.zone == "貧瘠之地" then ok(not z.elite, "GF-UI-U: no purple mark on a zone row (read as picked)"); wow.click(z) end end
         eq(d.zone, "貧瘠之地", "the zone chosen")
         local shown = {}
         for _, r in ipairs(qp.rows) do if r:IsShown() then shown[#shown + 1] = r.questId end end
         eq(table.concat(shown, ","), "3002,3001", "that zone's quests, the group one first")
+        ok(qp.rows[1].elite:IsShown() and not qp.rows[2].elite:IsShown(), "the group quest keeps its mark")
         wow.click(qp.rows[1])
         ok(qp.back:IsShown(), "區域: back to the zones")
         local id = U.submitTicket()
@@ -471,13 +472,14 @@ return function(T)
     test("GF-002-J R-17.21/R-17.22 a worker takes a whole zone; same zone matches; shared quests rank higher, group ones highest", function()
         local ns = login()
         local Adv, U = ns.Adventure, ns.AdventureUI
-        questLog({ { "貧瘠之地", { 3001, "測試任務 甲", 20 }, { 3002, "測試任務 精英", 22, 3 } } })
+        -- GF-UI-U: another zone in the log, or the whole of 貧瘠之地 would be 日誌全部.
+        questLog({ { "貧瘠之地", { 3001, "測試任務 甲", 20 }, { 3002, "測試任務 精英", 22, 3 } }, { "剃刀沼澤", { 3101, "測試任務 丙", 30 } } })
         -- My worker ticket: the whole 貧瘠之地.
         U.openWorker()
         local qp = (U.openWorker() and U.pickWorkerQuests(UIParent))
         local whole
         for _, b in ipairs(qp.wholes) do if b:IsShown() and b.zone == "貧瘠之地" then whole = b end end
-        ok(whole and whole.label._text == "全區", "全區 by the zone")
+        ok(whole and whole.label._text == "全選", "全選 by the zone (GF-UI-U: was 全區)")
         wow.click(whole)
         ok(whole.selected, "chosen")
         qp:Hide()

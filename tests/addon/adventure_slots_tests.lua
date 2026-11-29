@@ -791,36 +791,41 @@ return function(T)
     test("GF-002-H R-16.29 worker quests by name (+N); 日誌全部 with its count", function()
         local ns = login()
         local U = ns.AdventureUI
-        questLog(ROWS)
+        -- GF-UI-U: a second quest in 剃刀沼澤, so two picks from two zones stay quests
+        -- (a zone picked full becomes its 全選, the whole log 日誌全部).
+        local rows = {}
+        for _, r in ipairs(ROWS) do rows[#rows + 1] = r end
+        rows[#rows + 1] = { questID = 1102, title = "測試任務：沼澤之后", level = 35 }
+        questLog(rows)
         U.openWorker()
         local wf = _G[U.WORKER_NAME]
         U.pickWorkerQuests(wf.quests)
         local qp = U.questPickerFrame()
-        ok(qp.all:IsShown(), "日誌全部 at the top"); eq(qp.all.label._text, "日誌全部 3", "with the count")
+        ok(qp.all:IsShown(), "日誌全部 at the top"); eq(qp.all.label._text, "日誌全部 4", "with the count")
         -- GF-UI-K: the zones first (as the adventure ticket); each zone opens its quests, 區域 goes back.
         local zones = {}
         for _, z in ipairs(qp.zoneRows) do if z:IsShown() then zones[#zones + 1] = z.zone end end
         ok(#zones >= 1, "zones first: " .. #zones)
         for _, r in ipairs(qp.rows) do ok(not r:IsShown(), "no quest rows before a zone is chosen") end
-        local rows = {}
+        local picked = {}
         for _, name in ipairs(zones) do
             for _, z in ipairs(qp.zoneRows) do if z:IsShown() and z.zone == name then wow.click(z); break end end
-            for _, r in ipairs(qp.rows) do if r:IsShown() and (r.questId == 850 or r.questId == 851 or r.questId == 1101) then rows[#rows + 1] = r.questId; wow.click(r) end end
+            for _, r in ipairs(qp.rows) do if r:IsShown() and (r.questId == 850 or r.questId == 1101) then picked[#picked + 1] = r.questId; wow.click(r) end end
             wow.click(qp.back)
         end
-        eq(#rows, 3, "three quests from the zones")
-        ok(plain(wf.quests:GetText()):find("測試任務：草原之心 16、測試任務：綠洲 22 +1", 1, true), "names on the button: " .. plain(wf.quests:GetText()))
+        eq(#picked, 2, "two quests from two zones")
+        ok(plain(wf.quests:GetText()):find("測試任務：草原之心 16、測試任務：沼澤之王 34", 1, true), "names on the button: " .. plain(wf.quests:GetText()))
         U.saveWorker()
         local w = ns.Adventure.myWorker()
         -- GF-002-I (R-17.17): the first quest and +N, with the quest icon (and ❗: in my log too).
-        ok(plain(U.workerDest(w)):find("測試任務：草原之心 16 +2", 1, true), "the row: names, not 任務 3: " .. plain(U.workerDest(w)))
+        ok(plain(U.workerDest(w)):find("測試任務：草原之心 16 +1", 1, true), "the row: names, not 任務 3: " .. plain(U.workerDest(w)))
         ok(U.workerDest(w):find("AvailableQuestIcon", 1, true), "❗: a quest I have too")
         U.openWorker()
         U.pickWorkerQuests(wf.quests)
         wow.click(qp.all)
-        ok(plain(wf.quests:GetText()):find("日誌全部 3", 1, true), "日誌全部 3")
+        ok(plain(wf.quests:GetText()):find("日誌全部 4", 1, true), "日誌全部 4")
         U.saveWorker()
-        eq(plain(U.workerDest(ns.Adventure.myWorker())):gsub("^%s+", ""), "日誌全部 3", "shared with the count (and the quest icon, R-17.17)")
+        eq(plain(U.workerDest(ns.Adventure.myWorker())):gsub("^%s+", ""), "日誌全部 4", "shared with the count (and the quest icon, R-17.17)")
         C_QuestLog = nil
     end)
 end

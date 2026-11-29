@@ -3121,15 +3121,47 @@ UI.QP_ROW, UI.QP_HEAD, UI.QP_COL_W, UI.QP_MAX_Y = 30, 32, 420, 480
 -- GF-UI-N (owner 0.16.12: the left column's 「全區」 ran over the right column's zone
 -- names): the check and its name end QP_GAP before the next column; the zone name,
 -- the elite mark and the count move left to make room (a long name ends in 「…」).
-UI.QP_GAP, UI.QP_WHOLE_LABEL = 16, 40 -- 40: 「全區」 at 16 px with its margin
+UI.QP_GAP, UI.QP_WHOLE_LABEL = 16, 40 -- 40: 「全選」 at 16 px with its margin
 UI.QP_ZONE_WHOLE_X = UI.QP_COL_W - UI.QP_GAP - UI.QP_WHOLE_LABEL - 4 - 24
-UI.QP_COUNT_W = 36
--- A zone row's columns: { name width, elite x, count x } with and without 全區.
+-- GF-UI-U (owner 0.16.24: 「母選項應該要可以看出來」): the count is 「已選 2／5」
+-- once a zone has picks, so it is wider; the zone rows lost the purple group
+-- mark (read as 「已選」), the quests keep it with a tip.
+UI.QP_WHOLE_TEXT = "全選"
+UI.QP_COUNT_W = 104 -- 「已選 12／15」
+-- A zone row's columns: { name width, count x } with and without 全選.
 function UI.qpZoneCols(whole)
-    if not whole then return UI.QP_COL_W - 150, UI.QP_COL_W - 106, UI.QP_COL_W - 80 end
-    local countX = UI.QP_ZONE_WHOLE_X - 8 - UI.QP_COUNT_W
-    local eliteX = countX - 22
-    return eliteX - 4 - 34, eliteX, countX
+    local countEnd = whole and (UI.QP_ZONE_WHOLE_X - 8) or (UI.QP_COL_W - 28)
+    local countX = countEnd - UI.QP_COUNT_W
+    return countX - 4 - 34, countX
+end
+-- GF-UI-U: how many of a zone's quests are picked: picked, all of them.
+-- 日誌全部 or the zone's 全選 count as every one.
+function UI.qpZoneSel(o, zone, quests)
+    local total = #(quests or {})
+    if total == 0 then return 0, 0 end
+    if (o.all and o.all.on()) or (o.whole and zone ~= "其他" and o.whole.isOn(zone)) then return total, total end
+    local n = 0
+    for _, q in ipairs(quests) do if o.isOn(q.id) then n = n + 1 end end
+    return n, total
+end
+-- 「5」 with nothing picked, else 「已選 2／5」.
+function UI.qpCountText(sel, total)
+    if (sel or 0) <= 0 then return tostring(total or 0) end
+    return "已選 " .. sel .. "／" .. total
+end
+-- none / some / all (the 全選 box: empty, a bar in it, ticked).
+function UI.qpState(sel, total)
+    if (sel or 0) <= 0 or (total or 0) <= 0 then return "none" end
+    return sel >= total and "all" or "some"
+end
+-- The picks of the whole log (日誌全部): picked, all of them.
+function UI.qpLogSel(o, groups)
+    local sel, total = 0, 0
+    for _, gr in ipairs(groups or UI.questList()) do
+        local s, t = UI.qpZoneSel(o, gr.zone, gr.quests)
+        sel, total = sel + s, total + t
+    end
+    return sel, total
 end
 local qpicker
 function UI.questList()
@@ -3166,11 +3198,35 @@ function UI.zoneList()
     local out, seen = {}, {}
     local here = UI.currentZone()
     for _, gr in ipairs(UI.questList()) do
-        out[#out + 1] = { zone = gr.zone, count = #gr.quests, groups = gr.groups, here = gr.zone == here }
+        out[#out + 1] = { zone = gr.zone, count = #gr.quests, groups = gr.groups, here = gr.zone == here, quests = gr.quests }
         seen[gr.zone] = true
     end
-    if here and not seen[here] then table.insert(out, 1, { zone = here, count = 0, groups = 0, here = true }) end
+    if here and not seen[here] then table.insert(out, 1, { zone = here, count = 0, groups = 0, here = true, quests = {} }) end
     return out
+end
+
+-- GF-UI-U: the 全選 box of a zone: ticked (all), a gold bar (some), empty (none).
+function UI.qpCheck(b, state)
+    b.state = state
+    b.selected = state == "all"
+    ns.GameIcons.set(b.tex, state == "all" and "check_on" or "check_off")
+    if state == "some" then b.part:Show() else b.part:Hide() end
+end
+function UI.qpGreen(fs)
+    local c = ns.Theme.C.good
+    if fs then fs:SetTextColor(c[1], c[2], c[3]) end
+end
+-- The tip of a quest row: its name; the purple mark (團隊／精英), the exclamation mark (a ticket wants it).
+UI.QP_GROUP_TIP = "紫色圖示：團隊／精英任務，通常要組隊才做得完，排在最前面。"
+UI.QP_WANTED_TIP = "驚嘆號：有冒險單正在找這個任務。"
+function UI.qpQuestTip(r)
+    if not GameTooltip or not r.info then return end
+    GameTooltip:SetOwner(r, "ANCHOR_RIGHT")
+    GameTooltip:AddLine(str(r.info.title), 1, 1, 1)
+    if r.group then GameTooltip:AddLine(UI.QP_GROUP_TIP, 0.8, 0.6, 1, true) end
+    if r.wanted then GameTooltip:AddLine(UI.QP_WANTED_TIP, 1, 0.82, 0, true) end
+    GameTooltip:AddLine(r.selected and "已選；點一下取消" or "點一下選這個任務", 0.7, 0.7, 0.7, true)
+    GameTooltip:Show()
 end
 
 function UI.questPicker(owner, opts)
@@ -3227,6 +3283,9 @@ function UI.questPicker(owner, opts)
             if r.SetHighlightTexture then r:SetHighlightTexture("Interface\\Buttons\\UI-Listbox-Highlight2", "ADD") end
             ns.Theme.guardHover(r)
             r:SetScript("OnClick", function(self) qpicker.opts.onToggle(self.questId, self.info); qpicker.draw() end)
+            -- GF-UI-U: what the purple mark and the exclamation mark mean, on the quest itself.
+            r:SetScript("OnEnter", function(self) UI.qpQuestTip(self) end)
+            r:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
             qpicker.rows[k] = r
             return r
         end
@@ -3238,9 +3297,10 @@ function UI.questPicker(owner, opts)
             r.icon = r:CreateTexture(nil, "ARTWORK"); r.icon:SetSize(24, 24); r.icon:SetPoint("LEFT", r, "LEFT", 4, 0)
             r.name = r:CreateFontString(nil, "ARTWORK", ns.LABEL_FONT)
             r.name:SetPoint("LEFT", r, "LEFT", 34, 0); r.name:SetWidth(UI.QP_COL_W - 150); r.name:SetJustifyH("LEFT"); r.name:SetWordWrap(false)
-            r.elite = r:CreateTexture(nil, "ARTWORK"); r.elite:SetSize(18, 18); r.elite:SetPoint("LEFT", r, "LEFT", UI.QP_COL_W - 106, 0)
+            -- GF-UI-U: 「5」 or 「已選 2／5」 (green), right-aligned before 全選.
             r.count = r:CreateFontString(nil, "ARTWORK", ns.LABEL_FONT)
-            r.count:SetPoint("LEFT", r, "LEFT", UI.QP_COL_W - 80, 0)
+            r.count:SetWidth(UI.QP_COUNT_W); r.count:SetJustifyH("RIGHT")
+            if r.count.SetWordWrap then r.count:SetWordWrap(false) end
             if r.SetHighlightTexture then r:SetHighlightTexture("Interface\\Buttons\\UI-Listbox-Highlight2", "ADD") end
             ns.Theme.guardHover(r)
             r:SetScript("OnClick", function(self)
@@ -3266,7 +3326,10 @@ function UI.questPicker(owner, opts)
             b = CreateFrame("Button", nil, qpicker)
             b:SetSize(24, 24)
             b.tex = b:CreateTexture(nil, "ARTWORK"); b.tex:SetAllPoints()
-            ns.OrdersUI.setLabel(b, "全區")
+            -- GF-UI-U: some of the zone picked: a gold bar in the empty box.
+            b.part = b:CreateTexture(nil, "OVERLAY"); b.part:SetSize(12, 4); b.part:SetPoint("CENTER", b, "CENTER", 0, 0)
+            ns.Theme.color(b.part, ns.Theme.C.gold, 1); b.part:Hide()
+            ns.OrdersUI.setLabel(b, UI.QP_WHOLE_TEXT)
             b:SetScript("OnClick", function(self) qpicker.opts.whole.toggle(self.zone); qpicker.draw() end)
             qpicker.wholes[k] = b
             return b
@@ -3278,8 +3341,13 @@ function UI.questPicker(owner, opts)
             if o.all then
                 qpicker.all:Show()
                 qpicker.all:ClearAllPoints(); qpicker.all:SetPoint("TOPLEFT", qpicker, "TOPLEFT", 16, top)
-                O.setLabel(qpicker.all, "日誌全部" .. (o.all.count and (" " .. o.all.count) or ""))
+                -- GF-UI-U: the same rule as a zone: 「日誌全部 38」, or 「日誌全部 已選 7／38」.
+                local sel, total = UI.qpLogSel(o)
+                qpicker.allSel, qpicker.allState = sel, UI.qpState(sel, total)
+                if sel > 0 then O.setLabel(qpicker.all, "日誌全部 " .. UI.qpCountText(sel, total))
+                else O.setLabel(qpicker.all, "日誌全部" .. (o.all.count and (" " .. o.all.count) or "")) end
                 O.setSelected(qpicker.all, o.all.on())
+                if sel > 0 and not o.all.on() then UI.qpGreen(qpicker.all.label) end
                 top = top - 40
             else qpicker.all:Hide() end
             local zone = o.zoneFirst and o.getZone() or nil
@@ -3324,13 +3392,15 @@ function UI.questPicker(owner, opts)
                         r.zone = e.z.zone
                         local dg = UI.questDungeon({ zone = e.z.zone })
                         if dg then ns.GameIcons.set(r.icon, ns.GameIcons.dungeonKey(dg)) else ns.GameIcons.set(r.icon, e.z.here and "now" or "quest") end
-                        local nameW, eliteX, countX = UI.qpZoneCols(o.whole ~= nil)
+                        local nameW, countX = UI.qpZoneCols(o.whole ~= nil)
                         r.name:SetWidth(nameW)
-                        r.elite:ClearAllPoints(); r.elite:SetPoint("LEFT", r, "LEFT", eliteX, 0)
                         r.count:ClearAllPoints(); r.count:SetPoint("LEFT", r, "LEFT", countX, 0)
                         r.name:SetText(e.z.zone)
-                        r.count:SetText(tostring(e.z.count))
-                        if e.z.groups > 0 then ns.GameIcons.set(r.elite, "elite") else r.elite:Hide() end
+                        -- GF-UI-U: 「已選 2／5」 in green once something of the zone is picked.
+                        local sel, total = UI.qpZoneSel(o, e.z.zone, e.z.quests)
+                        r.sel, r.state = sel, UI.qpState(sel, total)
+                        r.count:SetText(UI.qpCountText(sel, e.z.count))
+                        if sel > 0 then UI.qpGreen(r.count); UI.qpGreen(r.name) else r.count:SetTextColor(0.85, 0.85, 0.85); r.name:SetTextColor(1, 1, 1) end
                         -- GF-UI-K: worker tickets take a whole zone right after its row (全區);
                         -- the row stops before the check so the two never overlap.
                         r:SetSize(o.whole and (UI.QP_ZONE_WHOLE_X - 10) or (UI.QP_COL_W - 20), UI.QP_ROW - 2)
@@ -3339,15 +3409,15 @@ function UI.questPicker(owner, opts)
                             nw = nw + 1
                             local b = whole(nw)
                             b.zone = e.z.zone
-                            local on = o.whole.isOn(e.z.zone)
-                            b.selected = on
-                            ns.GameIcons.set(b.tex, on and "check_on" or "check_off")
+                            UI.qpCheck(b, r.state)
                             b:ClearAllPoints(); b:SetPoint("TOPLEFT", qpicker, "TOPLEFT", x + UI.QP_ZONE_WHOLE_X, yy - 2); b:Show()
                         end
                     elseif e.kind == "head" then
                         nh = nh + 1
                         local h = head(nh)
-                        h:SetText(e.gr.zone)
+                        local sel, total = UI.qpZoneSel(o, e.gr.zone, e.gr.quests)
+                        h.sel, h.state = sel, UI.qpState(sel, total)
+                        h:SetText(e.gr.zone .. (sel > 0 and ("  " .. UI.qpCountText(sel, total)) or ""))
                         -- GF-UI-N: the zone name stops before 全區 (or the column's end); longer ends in 「…」.
                         h:SetWidth(o.whole and (UI.QP_ZONE_WHOLE_X - 8) or (UI.QP_COL_W - UI.QP_GAP - 8))
                         if h.SetWordWrap then h:SetWordWrap(false) end
@@ -3357,9 +3427,7 @@ function UI.questPicker(owner, opts)
                             nw = nw + 1
                             local b = whole(nw)
                             b.zone = e.gr.zone
-                            local on = o.whole.isOn(e.gr.zone)
-                            b.selected = on
-                            ns.GameIcons.set(b.tex, on and "check_on" or "check_off")
+                            UI.qpCheck(b, h.state)
                             b:ClearAllPoints(); b:SetPoint("TOPLEFT", qpicker, "TOPLEFT", x + UI.QP_ZONE_WHOLE_X, yy - 2); b:Show()
                         end
                     else
@@ -3378,11 +3446,13 @@ function UI.questPicker(owner, opts)
                         else r.name:SetTextColor(0.72, 0.72, 0.72); r.icon:SetAlpha(0.6) end
                         if wanted[q.id] then setIcon(r.want, "attention"); r.want:Show() else r.want:Hide() end
                         r.wanted = wanted[q.id] == true
-                        local on = o.isOn(q.id)
+                        -- GF-UI-U: a quest under 日誌全部 or its zone's 全選 shows picked too
+                        -- (clicking it takes it out and leaves the rest of the zone picked).
+                        local all = (o.all and o.all.on()) or (o.whole and o.whole.isOn(q.info.zone))
+                        local on = (o.isOn(q.id) or all) and true or false
                         r.selected = on
                         r.pick.set(on)
-                        local all = (o.all and o.all.on()) or (o.whole and o.whole.isOn(q.info.zone))
-                        if all then r:SetAlpha(0.5) else r:SetAlpha(1) end
+                        r:SetAlpha(1)
                         r:ClearAllPoints(); r:SetPoint("TOPLEFT", qpicker, "TOPLEFT", x, yy); r:Show()
                     end
                 end
@@ -3677,26 +3747,103 @@ function UI.pickWorkerQuests(owner)
     -- ticket, the zones; a zone opens its quests. The rules stay the worker
     -- ticket's: any number, from any zones, 全區 on each zone, 日誌全部 on top.
     -- The open zone is only the picker's (nothing is saved for it).
+    -- GF-UI-U (owner: 「母選項應該要可以看出來」): one rule for a zone and for
+    -- the whole log: every quest under it picked = its box ticked (全選 /
+    -- 日誌全部), one taken out = back to the others picked one by one.
     local zone = nil
     return UI.questPicker(owner, { title = "選擇任務", zoneFirst = true,
         getZone = function() return zone end,
         onZone = function(z) zone = z end,
         all = { count = A().questCount(), on = function() return wdraft.allQuests == true end,
-            toggle = function() wdraft.allQuests = not wdraft.allQuests; drawWorker() end },
-        -- GF-002-J (R-17.21): 全區 = every quest of that zone in my log.
-        whole = { isOn = function(z) for _, x in ipairs(wdraft.zones or {}) do if x == z then return true end end return false end,
-            toggle = function(z)
-                wdraft.zones = wdraft.zones or {}
-                for i, x in ipairs(wdraft.zones) do if x == z then table.remove(wdraft.zones, i); drawWorker(); return end end
-                wdraft.zones[#wdraft.zones + 1] = z
-                drawWorker()
-            end },
+            toggle = function() UI.workerPickAll(not wdraft.allQuests) end },
+        -- GF-002-J (R-17.21): 全選 (全區) = every quest of that zone in my log.
+        whole = { isOn = function(z) return UI.workerHasZone(z) end,
+            toggle = function(z) UI.workerPickZone(z, not (wdraft.allQuests or UI.workerHasZone(z))) end },
         isOn = function(id) for _, x in ipairs(wdraft.quests) do if x == id then return true end end return false end,
-        onToggle = function(id)
-            for i, x in ipairs(wdraft.quests) do if x == id then table.remove(wdraft.quests, i); drawWorker(); return end end
-            wdraft.quests[#wdraft.quests + 1] = id
-            drawWorker()
-        end })
+        onToggle = function(id, info) UI.workerPickQuest(id, info) end })
+end
+
+-- GF-UI-U: the worker draft's quest picks (日誌全部, whole zones, quests one by
+-- one), kept so a full zone is always its 全選 and a full log its 日誌全部.
+local function removeValue(list, v)
+    for i = #list, 1, -1 do if list[i] == v then table.remove(list, i) end end
+end
+local function hasValue(list, v)
+    for _, x in ipairs(list or {}) do if x == v then return true end end
+    return false
+end
+function UI.workerHasZone(z) return hasValue(wdraft.zones, z) end
+-- 日誌全部 off, everything it covered picked the other way (each zone 全選,
+-- the quests without a zone one by one).
+local function openAll()
+    if not wdraft.allQuests then return end
+    wdraft.allQuests = false
+    wdraft.zones, wdraft.quests = {}, {}
+    for _, gr in ipairs(UI.questList()) do
+        if gr.zone == "其他" then
+            for _, q in ipairs(gr.quests) do wdraft.quests[#wdraft.quests + 1] = q.id end
+        else wdraft.zones[#wdraft.zones + 1] = gr.zone end
+    end
+end
+-- Full zones become 全選; a full log becomes 日誌全部.
+function UI.workerTidyQuests()
+    wdraft.zones, wdraft.quests = wdraft.zones or {}, wdraft.quests or {}
+    if wdraft.allQuests then return end
+    local groups = UI.questList()
+    local covered, total = 0, 0
+    for _, gr in ipairs(groups) do
+        local whole = gr.zone ~= "其他" and hasValue(wdraft.zones, gr.zone)
+        local n = 0
+        for _, q in ipairs(gr.quests) do if whole or hasValue(wdraft.quests, q.id) then n = n + 1 end end
+        if not whole and gr.zone ~= "其他" and n > 0 and n == #gr.quests then
+            for _, q in ipairs(gr.quests) do removeValue(wdraft.quests, q.id) end
+            wdraft.zones[#wdraft.zones + 1] = gr.zone
+        end
+        covered, total = covered + n, total + #gr.quests
+    end
+    if total > 0 and covered == total then
+        wdraft.allQuests = true
+        wdraft.zones, wdraft.quests = {}, {}
+    end
+end
+-- 日誌全部 on (everything) or off (nothing).
+function UI.workerPickAll(on)
+    wdraft.allQuests = on and true or false
+    wdraft.zones, wdraft.quests = {}, {}
+    drawWorker()
+end
+-- A zone's 全選 on (its quests go into it) or off (none of them).
+function UI.workerPickZone(z, on)
+    openAll()
+    wdraft.zones, wdraft.quests = wdraft.zones or {}, wdraft.quests or {}
+    removeValue(wdraft.zones, z)
+    for _, gr in ipairs(UI.questList()) do
+        if gr.zone == z then for _, q in ipairs(gr.quests) do removeValue(wdraft.quests, q.id) end end
+    end
+    if on then wdraft.zones[#wdraft.zones + 1] = z end
+    UI.workerTidyQuests()
+    drawWorker()
+end
+-- One quest: picked or not; out of a 全選 zone (or 日誌全部), the rest stay picked.
+function UI.workerPickQuest(id, info)
+    openAll()
+    wdraft.zones, wdraft.quests = wdraft.zones or {}, wdraft.quests or {}
+    local z = info and str(info.zone) ~= "" and info.zone or nil
+    if z and hasValue(wdraft.zones, z) then
+        removeValue(wdraft.zones, z)
+        for _, gr in ipairs(UI.questList()) do
+            if gr.zone == z then
+                for _, q in ipairs(gr.quests) do if q.id ~= id and not hasValue(wdraft.quests, q.id) then wdraft.quests[#wdraft.quests + 1] = q.id end end
+            end
+        end
+        removeValue(wdraft.quests, id)
+    elseif hasValue(wdraft.quests, id) then
+        removeValue(wdraft.quests, id)
+    else
+        wdraft.quests[#wdraft.quests + 1] = id
+    end
+    UI.workerTidyQuests()
+    drawWorker()
 end
 
 function UI.pickWorkerRoles(owner)

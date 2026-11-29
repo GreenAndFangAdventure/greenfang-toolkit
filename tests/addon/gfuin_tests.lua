@@ -165,10 +165,10 @@ return function(T)
             U.openWorker()
             local qp = U.pickWorkerQuests(UIParent)
             local colW, gap = U.QP_COL_W, U.QP_GAP
-            local labelEnd = U.QP_ZONE_WHOLE_X + 24 + 4 + ns.labelWidth("全區")
+            local labelEnd = U.QP_ZONE_WHOLE_X + 24 + 4 + ns.labelWidth(U.QP_WHOLE_TEXT)
             ok(labelEnd <= colW - gap + 4, "全區 ends before the next column: " .. labelEnd .. " / " .. colW)
-            local nameW, eliteX, countX = U.qpZoneCols(true)
-            ok(34 + nameW <= eliteX, "the name stops before the elite mark")
+            local nameW, countX = U.qpZoneCols(true)
+            ok(34 + nameW <= countX, "the name stops before the count")
             ok(countX + U.QP_COUNT_W <= U.QP_ZONE_WHOLE_X, "the count stops before 全區")
             local cols, long = {}, nil
             for _, z in ipairs(qp.zoneRows) do
