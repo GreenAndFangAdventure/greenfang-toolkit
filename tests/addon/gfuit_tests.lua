@@ -285,23 +285,23 @@ return function(T)
         ok(has(f.matsCost._text, U.TEXT.noEstimate), "材料費: " .. f.matsCost._text)
         ok(has(f.matsCost._text, "測試銅錠") and has(f.matsCost._text, "測試石頭"), "names both materials")
         ok(not has(f.matsCost._text, "＞"), "no 「＞」 in 材料費")
-        eq(f.total._text, U.TEXT.noEstimate, "合計 says it cannot be estimated")
-        d.fee = 500
+        ok(has(f.suggest._text, U.TEXT.noEstimate), "建議價格 says it cannot be estimated (GF-006-F)")
+        d.crafter, d.feeQuoted, d.feeMats = "X", 500, false
         U.drawPopup()
-        eq(f.total._text, U.money(500) .. "  " .. U.TEXT.noEstimateFee, "with a fee: the fee, then the words")
-        ok(not has(f.total._text, "＞"), "no 「＞」 in 合計")
+        ok(has(f.suggest._text, U.money(500)) and has(f.suggest._text, U.TEXT.noEstimate), "with a fee: the fee and the words")
+        ok(not has(f.suggest._text, "＞"), "no 「＞」 in 建議價格")
         C_Item = nil
         -- One price known: the lower bound stays.
         ns, d, f = formLogin({ [STONE] = 40 })
         U = ns.OrdersUI
         ok(has(f.matsCost._text, "＞") and not has(f.matsCost._text, U.TEXT.noEstimate), "lower bound: " .. f.matsCost._text)
-        ok(has(f.total._text, "＞"), "合計 lower bound")
+        ok(has(f.suggest._text, "＞"), "建議價格 lower bound")
         -- Bring the unpriced one: exact.
         U.setBring(d, ORE, 1, 1); U.drawPopup()
         eq(f.matsCost._text, U.money(40), "exact")
         -- Bring all: nothing to buy, 0 and exact (not 無法估價).
         U.setBring(d, STONE, 1, 1); U.drawPopup()
-        eq(f.total._text, U.money(0), "all brought: 0")
+        ok(has(f.suggest._text, U.TEXT.sugAllBrought), "all brought: says so")
         ok(not U.noEstimate({ noList = true, unknown = false, total = 0 }), "no list is its own text")
         C_Item = nil
     end)

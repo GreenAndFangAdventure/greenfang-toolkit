@@ -10,6 +10,31 @@ package.path = ROOT .. "/tests/addon/?.lua;" .. package.path
 local realPrint = print
 local wow = require("mock")
 local WRITE_FIXTURE = GF_WRITE_FIXTURE
+
+-- GF-001-D16: 裸名字模式 (run_lupa.py --bare or GF_BARE_NAMES=1). The tests
+-- were written with "Name-測試伺服器" everywhere; in this mode that suffix is
+-- taken out of the test files' text (this file included) before they run, so
+-- every name a test writes is the bare form this realm's server uses. Other
+-- realms ("-別的伺服器", "-測試伺服器1PvE") stay as they are. The addon's own
+-- files are never changed.
+if wow.BARE and not GF_BARE_SOURCE then
+    GF_BARE_SOURCE = true
+    local function bareSource(path)
+        local f = assert(io.open(path, "rb"))
+        local s = f:read("*a")
+        f:close()
+        return (s:gsub("%-測試伺服器([^%w%s])", "%1"))
+    end
+    local realLoadfile = loadfile
+    loadfile = function(path, ...)
+        if type(path) == "string" and path:find("/tests/addon/", 1, true) then
+            return loadstring(bareSource(path), "@" .. path)
+        end
+        return realLoadfile(path, ...)
+    end
+    local chunk = assert(loadstring(bareSource(ROOT .. "/tests/addon/run.lua"), "@" .. ROOT .. "/tests/addon/run.lua"))
+    return chunk()
+end
 for _, a in ipairs(arg or {}) do if a == "--fixture" then WRITE_FIXTURE = true end end
 
 ---------------------------------------------------------------------------
@@ -131,7 +156,7 @@ test("fresh install creates schema v2 defaults", function()
     local db = GreenFangToolkitDB
     eq(db.schema, "gf.toolkit", "schema")
     eq(db.schemaVersion, 2, "schemaVersion")
-    eq(db.addonVersion, "0.16.24", "addonVersion")
+    eq(db.addonVersion, "0.16.25", "addonVersion")
     eq(db.sync.enabled, true, "sync.enabled default")
     eq(db.sync.noticeShown, false, "noticeShown before login")
     eq(#db.sync.outbox, 0, "outbox empty")
@@ -157,7 +182,7 @@ test("TOC declares the agreed names and loads every file", function()
     ok(toc:find("## Interface: 16001", 1, true), "Interface")
     ok(toc:find("## Title: 綠皮冒險工具箱", 1, true), "Title")
     ok(toc:find("## Author: 綠皮與獠牙冒險事務所", 1, true), "Author")
-    ok(toc:find("## Version: 0.16.24", 1, true), "Version")
+    ok(toc:find("## Version: 0.16.25", 1, true), "Version")
     ok(toc:find("## SavedVariables: GreenFangToolkitDB\r?\n"), "SavedVariables")
     local listed = {}
     for line in toc:gmatch("[^\r\n]+") do
@@ -429,7 +454,7 @@ test("unknown fields in an existing v2 table are preserved", function()
         sync = { enabled = false, noticeShown = true, outbox = {} },
     } })
     eq(GreenFangToolkitDB.futureModule.keep, true, "unknown field kept")
-    eq(GreenFangToolkitDB.addonVersion, "0.16.24", "addonVersion updated")
+    eq(GreenFangToolkitDB.addonVersion, "0.16.25", "addonVersion updated")
     eq(GreenFangToolkitDB.sync.enabled, true, "old off ignored (D-015)")
 end)
 
@@ -479,7 +504,7 @@ test("TSV/JSON export keep the v0.3.1 format", function()
     local s = ns.Roster.current()
     local json = ns.Export.jsonParts(s)
     eq(#json, 1, "one part")
-    ok(json[1]:find('^{"schema":"gfguildroster.report","schemaVersion":1,"addonVersion":"0.16.24"'), "json header")
+    ok(json[1]:find('^{"schema":"gfguildroster.report","schemaVersion":1,"addonVersion":"0.16.25"'), "json header")
     ok(json[1]:find('"part":1,"partCount":1', 1, true), "parts")
     ok(json[1]:find('"onlineAtCapture":true', 1, true), "member online in manual export")
     ok(not json[1]:find('"guid":', 1, true), "no guid in v1 export")
@@ -2675,7 +2700,7 @@ test("D10 diag window: sections, sharing stats, export moved here, /gftk sync st
     ok(has(all, "GF Sync 只是補充來源"), "site note")
     ok(has(all, "記錄 ") and has(all, "這次登入：送出"), "sharing statistics")
     ok(has(all, "掃描時間："), "roster scan")
-    ok(has(all, "工具箱 0.16.24"), "version")
+    ok(has(all, "工具箱 0.16.25"), "version")
     wow.click(ns.Diag.exportJSONButton)
     ok(_G.GreenFangToolkit_ExportWindow and _G.GreenFangToolkit_ExportWindow:IsShown(), "export from the window")
     GreenFangToolkitDB.settings.minimapAngle = 10
@@ -4607,7 +4632,11 @@ test("fixture: generated sample is up to date and free of zone/online in the out
     eq(#db.sync.outbox, 4, "fixture outbox: 2 character.self + 1 roster.snapshot + 1 member.share")
     local keys = outboxKeys(db.sync.outbox)
     ok(not keys.zone and not keys.online, "fixture outbox has no zone/online (outside character.self location)")
-    if WRITE_FIXTURE then
+    if wow.BARE then
+        -- GF-001-D16: the sample file is written in the normal mode (names
+        -- with "-測試伺服器"); 裸名字模式 only checks the outbox above.
+        ok(not WRITE_FIXTURE, "write the fixture in the normal mode")
+    elseif WRITE_FIXTURE then
         local f = assert(io.open(FIXTURE, "wb"))
         f:write(text); f:close()
         realPrint("  wrote " .. FIXTURE)
@@ -4875,6 +4904,21 @@ assert(loadfile(ROOT .. "/tests/addon/gfuit_tests.lua"))()({ test = test, eq = e
 -- button, /gftk probe auction (tests/addon/gf006e_tests.lua).
 assert(loadfile(ROOT .. "/tests/addon/gf006e_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
     ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
+-- GF-001-D16: two and three simulated players with this realm's names (bare,
+-- 「名字 姓氏」), WHISPER to the name the server knows, asked again on GUILD when
+-- whispers are lost, isSelf, the 同步與診斷 line, the 行情 line's age
+-- (tests/addon/gf001d16_tests.lua).
+assert(loadfile(ROOT .. "/tests/addon/gf001d16_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
+    ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
+-- GF-UI-U: the 選擇任務 picker shows what is picked under each zone (已選 2／5, the
+-- 全選 box empty / a bar / ticked, 日誌全部 the same); no purple mark on zones; 說明
+-- (tests/addon/gfuiu_tests.lua).
+assert(loadfile(ROOT .. "/tests/addon/gfuiu_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
+    ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
+-- GF-006-F: 下單價格 (one total) and 建議價格; 含料 / 自備料 on a crafter's fee
+-- (tests/addon/gf006f_tests.lua).
+assert(loadfile(ROOT .. "/tests/addon/gf006f_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
+    ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
 ---------------------------------------------------------------------------
 
 local passed = 0
@@ -4889,7 +4933,7 @@ for _, t in ipairs(tests) do
     end
 end
 print = realPrint
-realPrint(string.format("\n%d passed, %d failed", passed, #failures))
+realPrint(string.format("\n%d passed, %d failed%s", passed, #failures, wow.BARE and "（裸名字模式）" or ""))
 if #failures > 0 then
     if os and os.exit then os.exit(1) end
     error("tests failed")

@@ -498,6 +498,7 @@ function Recipes.rows(index, skill, query, onlyGuid, opts)
 end
 
 -- GF-002-E: the fee a row shows (OrdersUI.rowFee): nil = nobody filled one in.
+-- GF-006-F: the second value: that fee includes the materials (含料).
 function Recipes.rowFee(row)
     if not (ns.OrdersUI and ns.OrdersUI.rowFee) then return nil end
     return ns.OrdersUI.rowFee(row, row.crafters)
@@ -716,6 +717,39 @@ function Recipes.openCraft(skill, recipe)
     return false, "noui"
 end
 
+local professionName -- below
+-- GF-001-D16 (owner 2026-11-29: 「要對方也打開專業」才有資料): the game gives
+-- the recipe list only while that profession's window is open, so the toolkit
+-- records it then (Recipes.scan, no polling). My professions that have a
+-- window and no recipe record yet: the page says so and offers a button.
+Recipes.UNRECORDED_TEXT = "%s還沒記到配方"
+Recipes.OPEN_TEXT = "打開專業"
+Recipes.OPEN_TIP = { "打開專業", "打開一次這個專業的視窗，工具箱就會記下你會的配方，並自動分享給會友；會友的「工匠配方」才看得到你會做什麼。",
+    "打開就好，不用做任何事；之後學了新配方，再打開一次就會更新。" }
+function Recipes.unrecorded()
+    local a = Share.selfAuthor()
+    local out = {}
+    if not a then return out end
+    for _, p in ipairs(ns.Data.ownProfessionsDetailed() or {}) do
+        local id = tonumber(p.skillLineID)
+        if id and not ns.Professions.NO_WINDOW[id] and not Share.get(a, "R" .. id) then out[#out + 1] = id end
+    end
+    table.sort(out)
+    return out
+end
+
+-- The button: open the first one; if the client cannot, say how in the chat.
+function Recipes.openUnrecorded()
+    local skill = Recipes.unrecorded()[1]
+    if not skill then return false end
+    local okOpen, why = Recipes.openCraft(skill)
+    if not okOpen then
+        ns.say(string.format("請自己打開一次「%s」的專業視窗（%s），工具箱就會記下你的配方。",
+            professionName(skill), Recipes.CRAFT_TIP[why] or "開不了"))
+    end
+    return okOpen
+end
+
 ---------------------------------------------------------------------------
 -- 「配方」 page
 ---------------------------------------------------------------------------
@@ -728,7 +762,7 @@ local lastIndex = {} -- the index the page last drew (option lists use it)
 local current = { skills = {}, guid = nil, query = "", online = false }
 Recipes.state = current
 
-local function professionName(skill)
+professionName = function(skill)
     if not skill then return nil end
     return ns.Data.skillName(nil, skill) or ("專業 " .. skill)
 end
@@ -865,11 +899,12 @@ end
 function Recipes.orderTipLines(data)
     if Recipes.rowAction(data) ~= "order" then return {} end
     local O = ns.OrdersUI
-    local fee = Recipes.rowFee(data)
+    local fee, withMats = Recipes.rowFee(data)
     local kind = O.feeKind and O.feeKind(fee)
-    local feeLine = kind == "unset" and "工錢：灰色硬幣＝會做的人都還沒填工錢，下單時可以自己填"
-        or kind == "free" and "工錢：禮物＝有工匠寫免費"
-        or ("工錢：最低 " .. O.money(fee))
+    local tag = kind ~= "unset" and O.FEE_TAG and O.FEE_TAG[withMats == true] or ""
+    local feeLine = kind == "unset" and "工錢：灰色硬幣＝會做的人都還沒填工錢，下單時再和工匠談價格"
+        or kind == "free" and ("工錢：禮物＝有工匠寫免費" .. tag)
+        or ("工錢：最低 " .. O.money(fee) .. tag)
     return { { " ", 1, 1, 1 }, { feeLine, 0.85, 0.85, 0.85 },
         { "名字前的小錘子＝這位工匠目前有開「接單」", 0.85, 0.85, 0.85 },
         { Recipes.ORDER_HINT, 1, 0.82, 0 } }
@@ -989,9 +1024,10 @@ function Recipes.layoutRows()
                 row.who:SetText(Recipes.crafterText(data.crafters, data.skill))
                 local online = data.crafters[1] and data.crafters[1].online
                 if online then row.who:SetTextColor(0.4, 1, 0.4) else row.who:SetTextColor(0.8, 0.8, 0.8) end
-                local fee = Recipes.rowFee(data)
+                -- GF-006-F: 「35 銀（含料）」/「35 銀（自備料）」/「沒填」.
+                local fee, withMats = Recipes.rowFee(data)
                 ns.OrdersUI.showFee(row.feeTex, row.fee, fee)
-                row.fee:SetText(ns.OrdersUI.feeText(fee))
+                row.fee:SetText(ns.OrdersUI.feeText(fee, withMats == true))
                 local action = Recipes.rowAction(data)
                 if action then
                     row.order:SetText(action == "order" and "下單" or "我的工錢")
@@ -1065,6 +1101,18 @@ function Recipes.refresh()
         setEmpty(filtered and Recipes.EMPTY_TEXT.noMatch or Recipes.EMPTY_TEXT.none)
     else
         setEmpty("")
+    end
+    -- GF-001-D16: my professions whose recipes were never recorded.
+    if Recipes.unrecordedLine then
+        local missing = Recipes.unrecorded()
+        if #missing > 0 then
+            local names = {}
+            for i, sk in ipairs(missing) do if i <= 2 then names[#names + 1] = professionName(sk) end end
+            Recipes.unrecordedLine:SetText(string.format(Recipes.UNRECORDED_TEXT, table.concat(names, "、") .. (#missing > 2 and "等" or "")))
+            Recipes.unrecordedLine:Show(); Recipes.openButton:Show()
+        else
+            Recipes.unrecordedLine:SetText(""); Recipes.unrecordedLine:Hide(); Recipes.openButton:Hide()
+        end
     end
     if current.guid then
         local name
@@ -1167,6 +1215,16 @@ local function build(p)
     clearFilter:SetPoint("TOPLEFT", p, "TOPLEFT", 960, FILTER_Y - 1)
     clearFilter:Hide()
     Recipes.clearFilterButton = clearFilter
+    -- GF-001-D16: 「製皮還沒記到配方」 and 「打開專業」 on the second filter line.
+    Recipes.unrecordedLine = ns.freeText(p:CreateFontString(nil, "ARTWORK", ns.FIELD_FONT))
+    Recipes.unrecordedLine:SetPoint("TOPLEFT", p, "TOPLEFT", C[4], FILTER_Y2 - 6)
+    ns.setTextColor(Recipes.unrecordedLine, "warn")
+    Recipes.unrecordedLine:Hide()
+    Recipes.openButton = ns.OrdersUI.textButton(p, Recipes.OPEN_TEXT, function() Recipes.openUnrecorded() end)
+    Recipes.openButton:SetPoint("LEFT", Recipes.unrecordedLine, "RIGHT", 8, 0)
+    Recipes.openButton:HookScript("OnEnter", function(self) ns.OrdersUI.hint(self, Recipes.OPEN_TIP) end)
+    Recipes.openButton:HookScript("OnLeave", function() GameTooltip:Hide() end)
+    Recipes.openButton:Hide()
     local HEAD_Y = -122
     for _, h in ipairs({ { "配方", 52 }, { "會做的人", 20 + Recipes.COL_WHO }, { "工錢", 20 + Recipes.COL_FEE } }) do
         local fs = ns.freeText(p:CreateFontString(nil, "ARTWORK", ns.FIELD_FONT))

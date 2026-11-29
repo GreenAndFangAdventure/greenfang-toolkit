@@ -115,6 +115,7 @@ return function(T)
         eq(est.mats[1].own, 2, "2 ore brought of 6"); eq(est.mats[1].buy, 4, "4 bought")
         eq(est.mats[2].own, 4, "all stones follow the quantity")
         eq(est.total, 400, "4 ore x 100")
+        d.price = 400 -- GF-006-F: a guild order starts with an empty 下單價格
         local id = U.submit(d)
         local v = ns.Orders.get(id)
         eq(v.mats[ORE], 2, "ore: 2"); eq(v.mats[STONE], 4, "stone: all 4")
@@ -218,7 +219,7 @@ return function(T)
         U.openOrder({ recipe = RECIPE, skill = SKILL, crafters = {} })
         local f = _G[U.POPUP_NAME]
         local list = { item = f.item, guild = f.guild, named = f.named, minus = f.minus, plus = f.plus,
-            matsIcon = f.matsIcon, feeIcon = f.feeIcon, marketIcon = f.marketIcon,
+            matsIcon = f.matsIcon, priceIcon = f.priceIcon, suggestIcon = f.suggestIcon, marketIcon = f.marketIcon,
             matIcon = f.matRows[1].icon, matBox = f.matRows[1].box }
         for name, b in pairs(list) do
             local text = hover(b)
@@ -226,7 +227,7 @@ return function(T)
             ok(b.tipPoint ~= nil, name .. ": by the mouse (rowTip)")
         end
         ok(has(hover(f.named), "接單中"), "接單中 explained (GF-UI-T: no hammer on the icon)")
-        ok(has(hover(f.feeIcon), "紅色問號"), "the red ? explained")
+        ok(has(hover(f.priceIcon), "只是參考"), "GF-006-F: 下單價格 says 建議價格 is only a reference")
         ok(has(hover(f.matRows[1].icon), "自帶"), "the material icon explains 自帶")
         C_Item = nil
     end)
@@ -263,11 +264,11 @@ return function(T)
         ok(has(s, "測試銅錠") and has(s, "測試亞麻布"), "names the two without a price")
         ok(not has(s, "測試石頭"), "not the one with a price")
         eq(f.matRows[1].cost._text, U.TEXT.noPrice, "the row says 沒有價格")
-        ok(has(f.total._text, "＞"), "合計 too")
+        ok(has(f.suggest._text, "＞"), "建議價格 too (GF-006-F: 合計 is gone)")
         -- Bring the unpriced ones: the cost is exact, no 「＞」.
         U.setBring(d, ORE, 1, 1); U.setBring(d, CLOTH, 1, 1); U.drawPopup()
         eq(f.matsCost._text, U.money(30), "exact")
-        ok(not has(f.total._text, "＞"), "合計 exact")
+        ok(not has(f.suggest._text, "＞"), "建議價格 exact")
         C_Item = nil
     end)
 
@@ -281,7 +282,8 @@ return function(T)
         eq(f.marketSource, "none", "none")
         ns.Prices.marketOf = function() return { price = 12345, source = "addon" } end
         U.drawPopup()
-        eq(f.market._text, U.money(12345), "the price"); eq(f.marketSource, "addon", "from an addon")
+        -- GF-001-D16: and where it came from.
+        eq(f.market._text, U.money(12345) .. "（" .. U.TEXT.marketAddon .. "）", "the price"); eq(f.marketSource, "addon", "from an addon")
         ns.Prices.marketOf = function() return nil end
         ns.Prices.reference = function() return { price = 500, single = true, newestDay = 1 } end
         U.drawPopup()
@@ -297,7 +299,7 @@ return function(T)
         local f = _G[U.POPUP_NAME]
         eq(f.matsCost._text, U.TEXT.noList, "材料費 says the list is asked for")
         eq(f.matEmpty._text, U.TEXT.noList, "and the material area")
-        ok(has(f.total._text, "＞"), "合計 is a lower bound")
+        ok(has(f.suggest._text, U.TEXT.sugNoList), "建議價格: the materials are not known yet")
         -- A member answers.
         ns.Orders.onCustom("S", { ns.Share.b36(RECIPE), "2862.1.2770*3+2835*2" }, nil, "GUILD")
         ok(d.reagents and #d.reagents.list == 2, "the draft has the list")

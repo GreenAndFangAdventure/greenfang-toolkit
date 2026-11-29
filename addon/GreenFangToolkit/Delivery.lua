@@ -281,7 +281,7 @@ local function finish(complete)
     local touched = Delivery.apply(t.other, received, given, "trade", code == "ok")
     if (t.snap.money or 0) > 0 then
         for _, v in ipairs(O().between(me(), t.other)) do
-            if v.customer == t.other and v.crafter == me() and t.snap.money >= (v.fee or 0) then
+            if v.customer == t.other and v.crafter == me() and t.snap.money >= O().priceOf(v) then -- GF-006-F: the 下單價格 (old orders: the fee)
                 O().crafter(v, "paid")
                 break
             end

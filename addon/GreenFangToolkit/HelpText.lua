@@ -46,10 +46,10 @@ H.TEXT = {
     roster_info = { "公會", "看公會訊息與公會資訊；有權限的人可以修改。" },
 
     -- 委託業務｜製作委託
-    orders_new = { "＋下單", "請公會工匠幫你做東西：按了切到「工匠配方」，在要的配方那列按「下單」，再填數量和工錢送出。" },
+    orders_new = { "＋下單", "請公會工匠幫你做東西：按了切到「工匠配方」，在要的配方那列按「下單」，再填數量和下單價格送出。" },
     orders_services = { "我的服務", "設定你接哪些專業的委託、工錢多少。" },
-    orders_prof = { "接單設定", "你會的專業：點圖示切換接單或不接，按「工錢」設定收多少。" },
-    orders_list = { "委託清單", "你下的單和別人交給你的單都在這裡；每一列右邊是能做的下一步。" },
+    orders_prof = { "接單設定", "你會的專業：點圖示切換接單或不接，按「工錢」設定收多少、含不含材料。" },
+    orders_list = { "委託清單", "你下的單和別人交給你的單都在這裡；每一列右邊是能做的下一步。工匠可以按「修改」提出改價格或材料，下單人按「看修改」回覆；點對方的名字（後面有對話圖示）是「密語」。" },
     orders_history = { "歷史", "看已經結束的委託。" },
     orders_paste = { "匯入", "貼上網站產生的匯入碼，把網站上的訂單帶進來。" },
     -- 委託業務｜工匠配方
@@ -67,10 +67,15 @@ H.TEXT = {
     form_target = { "對象", "交給整個公會（誰有空誰接），或指定一位工匠；名字後面寫「接單中」表示他現在有開接單。" },
     form_mats = { "材料", "這個配方要的材料、你背包裡有幾個、要不要自己帶去。" },
     form_matcost = { "材料費", "不是自己帶的材料大約要花多少錢；材料都沒有價格時寫「無法估價」。" },
-    form_fee = { "工錢", "付給工匠的工錢，可以自己改。" },
-    form_total = { "合計", "材料費加工錢的總數；前面有「＞」表示有材料沒有價格，實際會更多。" },
-    form_market = { "行情", "這個成品在拍賣場大約賣多少，給你比較用。要有行情：找拍賣師打開拍賣場，按拍賣場視窗旁的「掃描行情」（拍賣場開著時這裡「行情」旁也有一顆）；公會裡有人掃過也會自動分享給你。" },
+    form_suggest = { "建議價格", "只是參考：工匠要準備的材料估價加上工匠標的工錢；工匠標「含料」時就是他的報價。公會單或工匠沒填工錢時寫「工錢未定」。" },
+    form_price = { "下單價格", "你願意付給工匠的全部金額（一個總價），一定要填；算得出建議價格時會先幫你填好，可以自己改。工匠收到這個金額就算付清。" },
+    form_market = { "行情", "「拍賣場價：」後面是這個成品在拍賣場大約賣多少，給你比較用；括號寫這個價格是多久以前的、從哪來（例如「3 小時前掃描」「2 天前，會友分享」），3 天以上的舊價格用橘色提醒。要有行情：找拍賣師打開拍賣場，按拍賣場視窗旁的「掃描行情」（拍賣場開著時這裡「行情」旁也有一顆）；公會裡有人掃過也會自動分享給你。" },
     form_send = { "下單", "確認後送出，工匠會收到通知。" },
+    prop_price = { "下單價格", "左邊是原本的價格；工匠在右邊填新的價格。下單人看到的是「原本」和「改成」。" },
+    prop_mats = { "材料", "每種材料原本客人自備幾個，改成幾個；有變的數字是橘色。" },
+    prop_reason = { "原因", "工匠寫一句話說明為什麼要改（約 15 個字）。" },
+    prop_buttons = { "送出／回覆", "工匠：送出提議、或撤回提議。下單人：同意就照新內容做；不同意就維持原內容，工匠可以照做或退單。" },
+    prop_talk = { "密語", "打開和對方的密語框，先講清楚再決定。" },
 
     -- 物資調度｜綠皮調貨所
     supply_tabs = { "看板與刊登", "調貨看板看全公會的徵求、供應和臨時黑箱存貨；我的刊登管理你自己發的。" },
@@ -137,6 +142,14 @@ H.TEXT = {
     cal_view = { "週、月", "切換週曆或月曆。" },
     cal_days = { "日期格", "每一格是一天，裡面是那天的單；點一天在下面列出明細。" },
     cal_list = { "當天明細", "點選那一天的所有單；點一列可以打開那張單。" },
+    -- 選擇任務（冒險單、職工單的「任務」）
+    qp_all = { "日誌全部", "勾起來＝任務日誌裡的任務全部都要。沒全勾時，後面寫「已選 7／38」＝總共選了幾個。" },
+    qp_zones = { "地區", "任務日誌的地區，右邊數字是那裡有幾個任務；點地區名打開它的任務一個一個選。綠色的「已選 2／5」＝這個地區 5 個任務選了 2 個。" },
+    qp_whole = { "全選", "勾起來＝這個地區的任務全部都要。方框裡一條金色橫線＝只選了一部分；底下全部勾滿會自動打勾，取消其中一個就變回一部分。" },
+    qp_back = { "區域", "回到地區清單。" },
+    qp_quests = { "任務", "點一下選或取消，選到的那列會亮起來。紫色圖示＝團隊／精英任務（通常要組隊），排在前面；驚嘆號＝有冒險單正在找這個任務（滑鼠移上去也看得到）。" },
+    qp_pages = { "換頁", "任務多時分好幾頁，看上一頁、下一頁。" },
+    qp_done = { "完成", "選好了，關掉這個小視窗；表單上的「任務」那一列會寫出選了什麼。" },
 
     -- 冒險指南｜睡袋指南
     sb_progress = { "進度", "你走到整條路線的哪裡。" },
@@ -266,6 +279,18 @@ H.register("recipes", {
     { key = "recipes_list", area = function() return panel("recipes"), 20, -118, 1040, 536 end },
 })
 
+H.POPUP[ns.OrdersUI.PROPOSE_NAME] = "proposal"
+H.register("proposal", {
+    { key = "prop_price", get = function() local f = popup(ns.OrdersUI.PROPOSE_NAME); return { f.oldPrice, f.price[1], f.newPrice } end },
+    { key = "prop_mats", get = function() local f = popup(ns.OrdersUI.PROPOSE_NAME); return { f.head.need, f.head.old, f.head.new } end },
+    { key = "prop_reason", get = function() local f = popup(ns.OrdersUI.PROPOSE_NAME); return { f.reason, f.reasonText } end },
+    { key = "prop_buttons", get = function()
+        local f = popup(ns.OrdersUI.PROPOSE_NAME)
+        return { f.send, f.withdraw, f.agree, f.disagree }
+    end },
+    { key = "prop_talk", get = function() return popup(ns.OrdersUI.PROPOSE_NAME).talk end },
+})
+
 H.POPUP[ns.OrdersUI.POPUP_NAME] = "orderform"
 H.register("orderform", {
     { key = "form_item", get = function() local f = popup(ns.OrdersUI.POPUP_NAME); return withLabel(f.item) end },
@@ -276,8 +301,11 @@ H.register("orderform", {
     end },
     { key = "form_mats", get = function() local f = popup(ns.OrdersUI.POPUP_NAME); return { f.matHead, f.matBox } end },
     { key = "form_matcost", get = function() local f = popup(ns.OrdersUI.POPUP_NAME); return { f.matsIcon, f.matsCost } end },
-    { key = "form_fee", get = function() local f = popup(ns.OrdersUI.POPUP_NAME); return { f.feeIcon, f.fee } end },
-    { key = "form_total", get = function() return popup(ns.OrdersUI.POPUP_NAME).total end },
+    { key = "form_suggest", get = function() local f = popup(ns.OrdersUI.POPUP_NAME); return { f.suggestIcon, f.suggest } end },
+    { key = "form_price", get = function()
+        local f = popup(ns.OrdersUI.POPUP_NAME)
+        return { f.priceIcon, f.price[1], f.price[2], f.price[3] }
+    end },
     { key = "form_market", get = function() local f = popup(ns.OrdersUI.POPUP_NAME); return { f.marketIcon, f.market } end },
     { key = "form_send", get = function() return popup(ns.OrdersUI.POPUP_NAME).send end },
 })
@@ -396,6 +424,36 @@ H.register("calendar", {
     { key = "cal_days", get = function() return cal().cells end },
     { key = "cal_list", get = function() local f = cal(); return { f.dayLabel, f.list } end },
 })
+
+-- GF-UI-U: 選擇任務 (a frame of its own, not a pop-up window): its 「說明」
+-- left of the X the first time it opens.
+local function qp() return ns.AdventureUI.questPickerFrame() end
+local function shownOnly(list)
+    local out = {}
+    for _, x in ipairs(list or {}) do if x:IsShown() then out[#out + 1] = x end end
+    return out
+end
+H.register("questpicker", {
+    { key = "qp_all", get = function() return withLabel(qp().all) end },
+    { key = "qp_zones", get = function() return shownOnly(qp().zoneRows) end },
+    { key = "qp_whole", get = function()
+        local out = {}
+        for _, b in ipairs(shownOnly(qp().wholes)) do out[#out + 1] = withLabel(b) end
+        return out
+    end },
+    { key = "qp_back", get = function() return qp().back end },
+    { key = "qp_quests", get = function() return shownOnly(qp().rows) end },
+    { key = "qp_pages", get = function() local f = qp(); return { f.prev, f.pageText, f.next } end },
+    { key = "qp_done", get = function() return qp().done end },
+})
+if ns.AdventureUI and type(ns.AdventureUI.questPicker) == "function" then
+    local openPicker = ns.AdventureUI.questPicker
+    ns.AdventureUI.questPicker = function(...)
+        local f = openPicker(...)
+        if f and not f.gfHelpButton then H.attach(f, "questpicker") end
+        return f
+    end
+end
 
 ---------------------------------------------------------------------------
 -- 冒險指南

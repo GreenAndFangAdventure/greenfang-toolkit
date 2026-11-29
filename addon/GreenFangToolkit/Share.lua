@@ -86,6 +86,16 @@ Share.TARGET_FRESH = 120          -- only whisper someone heard from this recent
 Share.MAX_QUEUE = 300             -- queued replies beyond this are dropped
 Share.MAX_PER_TARGET = 60         -- queued whispers per member
 Share.GONE_HIDE = 30              -- seconds a "player not found" may follow our whisper
+-- GF-001-D16: this realm writes names 「名字 姓氏」 (no realm). A whisper goes
+-- to the name the server itself put on that member's last message; when the
+-- server answers "No player named", the next way of writing it is tried
+-- (the roster name, the part before the space), and only then GUILD.
+Share.BAD_FORM_KEEP = 600         -- a name form the server did not know is not used again this long
+-- GF-001-D16: a record asked for by G (with the WHISPER mark) that has not
+-- come after this long is asked again once without the mark (the reply then
+-- comes on GUILD). If no whispered data came at all this session, every later
+-- request goes without the mark: whispers do not reach this character.
+Share.WHISPER_WAIT = 40
 -- Catalog buckets (GF-001-D14, EVAL-1000 §3.3): authors are split into 64
 -- buckets by a hash of their id. A 0.10 Q carries every bucket's digest
 -- (3 characters each, 192 in all); a 0.10 replier answers only the buckets
@@ -96,8 +106,19 @@ Share.BUCKET_WIDTH = 3
 Share.rand = function(a, b) return a + math.random() * (b - a) end -- tests replace it
 
 local stats = { sent = 0, received = 0, throttled = 0, dropped = 0, relayed = 0, whispered = 0, evicted = 0,
-    cancelled = 0, healed = 0 } -- GF-FIX-A: replies dropped after someone else answered; own data re-published
+    cancelled = 0, healed = 0,
+    -- GF-001-D16 (同步與診斷): records taken by kind, whispered data that came
+    -- in, "No player named" answers to our whispers, records asked again.
+    inRecipe = 0, inStock = 0, inOther = 0, whisperIn = 0, notFound = 0, reasked = 0, outStock = 0 } -- GF-FIX-A: replies dropped after someone else answered; own data re-published
 Share.stats = stats
+
+-- GF-001-D16: one received record, by kind (配方 R<n>, 黑箱庫存 KS*, other).
+function Share.countIn(g)
+    g = str(g)
+    if g:match("^R%d+$") then stats.inRecipe = stats.inRecipe + 1
+    elseif g:sub(1, 2) == "KS" then stats.inStock = stats.inStock + 1
+    else stats.inOther = stats.inOther + 1 end
+end
 
 ---------------------------------------------------------------------------
 -- Encoding (pure)
@@ -823,6 +844,50 @@ local lastHeard = {}   -- [author] = time we last heard anything from them
 local claimed = {}     -- ["to|a|g"] = time someone claimed (or we sent) that reply
 local gone = {}        -- [author] = time "player not found" came for them
 local recentWhisper = {} -- [lower full name] = { at, a }
+local noteSentWhisper   -- GF-001-D16 (below)
+local heardAs = {}      -- GF-001-D16: [author] = the sender name of their last message
+local badForm = {}      -- GF-001-D16: [author] = { [lower name form] = time the server did not know it }
+local whisperOff = false -- GF-001-D16: whispers never reached us this session: ask for GUILD replies
+
+-- GF-001-D16: the WHISPER mark, or nil once whispers are known not to reach us.
+local function mark() if whisperOff then return nil end return Share.MARK end
+function Share.whisperOff() return whisperOff end
+
+-- The ways to write a member's name for WHISPER, best first: as the server
+-- wrote it on their last message, the roster name, the part before a space.
+local function formsOf(a, m)
+    local list, seen = {}, {}
+    local function add(n)
+        n = str(n)
+        local k = ns.keyName(n)
+        if n ~= "" and not seen[k] then seen[k] = true; list[#list + 1] = n end
+    end
+    add(heardAs[a])
+    add(m and m.name)
+    add(m and str(m.name):match("^(%S+)%s"))
+    return list
+end
+local function usableForm(a, m)
+    local bad = badForm[a]
+    local now = ns.now()
+    for _, n in ipairs(formsOf(a, m)) do
+        local at = bad and bad[ns.keyName(n)]
+        if not at or now - at > Share.BAD_FORM_KEEP then return n end
+    end
+    return nil
+end
+Share.usableForm = usableForm
+
+-- GF-001-D16: the name to WHISPER a member the ledgers (orders, adventure,
+-- prices) heard as name: the best form the server has not refused.
+function Share.whisperName(name)
+    local m = ns.Comm.memberFor(name)
+    local a = m and Share.authorOf(m.guid)
+    local bad = a and badForm[a]
+    local at = bad and bad[ns.keyName(name)]
+    if not at or ns.now() - at > Share.BAD_FORM_KEEP then return name end
+    return usableForm(a, m) or name
+end
 
 local function canSend()
     if not (C_ChatInfo and type(C_ChatInfo.SendAddonMessage) == "function") then return false end
@@ -850,10 +915,23 @@ Share.isThrottled = throttledCode
 
 -- GF-006-B2 (review 1-3): a ledger whispered name: hide its "No player named
 -- X" line like ours, and drop the ledgers' queues when it comes.
+-- GF-001-D16: whispers to one name within GONE_HIDE are counted, so each
+-- "No player named" line one of them causes is hidden (a burst of several,
+-- not only the first), and never more lines than whispers.
+noteSentWhisper = function(key, a, name)
+    local now = ns.now()
+    local w = recentWhisper[key]
+    if w and now - w.at <= Share.GONE_HIDE then
+        w.at, w.n, w.a, w.name = now, (w.n or 1) + 1, a or w.a, name or w.name
+    else
+        recentWhisper[key] = { at = now, a = a, name = name, n = 1 }
+    end
+end
+
 function Share.noteWhisper(name)
     local m = ns.Comm.memberFor(name)
     local a = m and Share.authorOf(m.guid)
-    recentWhisper[ns.keyName(name)] = { at = ns.now(), a = a, name = name }
+    noteSentWhisper(ns.keyName(name), a, name)
 end
 
 local drain
@@ -910,7 +988,7 @@ drain = function()
             stats.sent = stats.sent + 1
             if item.to then
                 stats.whispered = stats.whispered + 1
-                recentWhisper[ns.keyName(item.to.name)] = { at = now, a = item.to.a }
+                noteSentWhisper(ns.keyName(item.to.name), item.to.a)
             end
         end
     end
@@ -1004,6 +1082,8 @@ function Share.sendRecord(a, g, force, to)
         return enqueue(msg("X", a, g, Share.b36(tomb)), "data", to)
     end
     lastSent[key] = now
+    -- GF-001-D16 (同步與診斷): my own 黑箱 stock records sent.
+    if a == Share.selfAuthor() and g:sub(1, 2) == "KS" then stats.outStock = stats.outStock + 1 end
     local t = Share.b36(rec.t)
     local single = msg("V", a, g, t, rec.h, rec.v)
     if a ~= Share.selfAuthor() then stats.relayed = stats.relayed + 1 end
@@ -1030,7 +1110,9 @@ function Share.sendIndex(a, tag)
     if not mayShare() then return false end
     local items = Share.indexItems(a)
     if #items == 0 then return false end
-    packed(msg("I", a, Share.b36(#items), Share.MARK), items, "index", tag)
+    local m = mark()
+    if m then packed(msg("I", a, Share.b36(#items), m), items, "index", tag)
+    else packed(msg("I", a, Share.b36(#items)), items, "index", tag) end
     return true
 end
 
@@ -1068,7 +1150,9 @@ local function targetFor(senderA)
     if not at or ns.now() - at > Share.CAPABLE_KEEP or gone[senderA] then return nil end
     local m = Share.memberFor(senderA)
     if not m or str(m.name) == "" then return nil end
-    return { a = senderA, name = m.name }
+    local name = usableForm(senderA, m) -- GF-001-D16
+    if not name then return nil end
+    return { a = senderA, name = name }
 end
 Share.targetFor = targetFor
 
@@ -1255,8 +1339,49 @@ local function byPriority(wants)
 end
 Share.byPriority = byPriority
 
-local flushPending = false
+-- GF-001-D16: records asked for by G, until they come (or WHISPER_WAIT).
+-- One one-shot timer at a time, only while something is being waited for.
+local askedG = {} -- ["a.g.t"] = { a, g, t, at, marked, again }
+local checkPending = false
 local flushSoon
+local checkAskedSoon
+local function checkAsked()
+    checkPending = false
+    local s = store()
+    if not s then return end
+    local now = ns.now()
+    local n, waiting = 0, false
+    for k, it in pairs(askedG) do
+        local rec = s.rec[it.a] and s.rec[it.a][it.g]
+        local tomb = s.tomb[it.a] and s.tomb[it.a][it.g]
+        if (rec and rec.t >= it.t) or (tomb and tomb >= it.t) then
+            askedG[k] = nil
+        elseif now - it.at >= Share.WHISPER_WAIT then
+            askedG[k] = nil
+            -- Once again, on GUILD, only for what was asked with the mark.
+            if it.marked and not it.again then
+                wantRecords[k] = { a = it.a, g = it.g, t = it.t, again = true }
+                n = n + 1
+            end
+        else
+            waiting = true
+        end
+    end
+    if n > 0 then
+        stats.reasked = stats.reasked + n
+        if stats.whisperIn == 0 then whisperOff = true end
+        flushSoon()
+    end
+    if waiting then checkAskedSoon() end
+end
+checkAskedSoon = function()
+    if checkPending then return end
+    checkPending = true
+    ns.after(Share.WHISPER_WAIT, checkAsked)
+end
+Share.checkAsked = checkAsked
+
+local flushPending = false
 -- One round of requests: a few A and G messages, most important first. What
 -- is left waits Share.ASK_EVERY seconds, so a big catch-up is spread out;
 -- beyond the per-login caps it waits for the next login (or the next Q/C).
@@ -1272,23 +1397,35 @@ local function flushWants()
     for i = 1, #list, 15 do
         local chunk = {}
         for j = i, math.min(#list, i + 14) do chunk[#chunk + 1] = list[j] end
-        chunk[#chunk + 1] = Share.MARK
+        chunk[#chunk + 1] = mark()
         enqueue(msg("A", unpack(chunk)), "ask")
     end
-    local recs = {}
+    -- GF-001-D16: records asked again go in their own G without the mark.
+    local recs, again = {}, {}
     local roundG = Share.ASK_G_PER_ROUND * 8
+    local now = ns.now()
     for _, it in ipairs(byPriority(wantRecords)) do
-        if asks.records >= Share.maxRecordAsks() then wantRecords[it.k] = nil
-        elseif #recs < roundG then
-            recs[#recs + 1] = it.k; asks.records = asks.records + 1; wantRecords[it.k] = nil
+        local w = wantRecords[it.k]
+        if not w.again and asks.records >= Share.maxRecordAsks() then wantRecords[it.k] = nil
+        elseif #recs + #again < roundG then
+            local marked = not w.again and mark() ~= nil
+            table.insert(marked and recs or again, it.k)
+            if not w.again then asks.records = asks.records + 1 end
+            wantRecords[it.k] = nil
+            if w.g then askedG[it.k] = { a = w.a, g = w.g, t = w.t, at = now, marked = marked, again = w.again } end
         end
     end
-    for i = 1, #recs, 8 do
-        local chunk = {}
-        for j = i, math.min(#recs, i + 7) do chunk[#chunk + 1] = recs[j] end
-        chunk[#chunk + 1] = Share.MARK
-        enqueue(msg("G", unpack(chunk)), "ask")
+    local function sendG(list, withMark)
+        for i = 1, #list, 8 do
+            local chunk = {}
+            for j = i, math.min(#list, i + 7) do chunk[#chunk + 1] = list[j] end
+            if withMark then chunk[#chunk + 1] = Share.MARK end
+            enqueue(msg("G", unpack(chunk)), "ask")
+        end
     end
+    sendG(recs, true)
+    sendG(again, false)
+    if next(askedG) then checkAskedSoon() end
     if next(wantIndex) or next(wantRecords) then flushSoon(Share.ASK_EVERY) end
 end
 flushSoon = function(delay)
@@ -1315,7 +1452,9 @@ function Share.login()
     local count, digest = Share.totalDigest()
     qid = Share.b36(math.floor(Share.rand(0, 1679615)))
     catalogParts = {}
-    enqueue(msg("Q", qid, Share.b36(count), digest, "b" .. Share.bucketDigests(), Share.MARK), "ask")
+    local m = mark()
+    if m then enqueue(msg("Q", qid, Share.b36(count), digest, "b" .. Share.bucketDigests(), m), "ask")
+    else enqueue(msg("Q", qid, Share.b36(count), digest, "b" .. Share.bucketDigests()), "ask") end
     return true
 end
 
@@ -1430,7 +1569,7 @@ local function compareItem(a, g, t, h, to)
         if rec and rec.h == h then
             Share.offer(a, g, t, h, nil, false, nil)
         else
-            wantRecords[a .. "." .. g .. "." .. Share.b36(t)] = { a = a, t = t }
+            wantRecords[a .. "." .. g .. "." .. Share.b36(t)] = { a = a, g = g, t = t }
             flushSoon()
         end
     elseif rec.t > t then
@@ -1555,7 +1694,7 @@ local function onValue(senderA, a, g, t, h, v, channel)
         if rec and rec.t <= t then lastSent[recordKey(a, g)] = ns.now() end
     end
     local r = Share.offer(a, g, t, h, v, senderA == a, senderA)
-    if r == "new" or r == "confirm" then stats.received = stats.received + 1 end
+    if r == "new" or r == "confirm" then stats.received = stats.received + 1; Share.countIn(g) end
     if r == "older" then push(targetFor(senderA), a, g) end
     return r
 end
@@ -1595,11 +1734,13 @@ function Share.onMessage(prefix, text, channel, sender)
     local function known(a) return a and byA and byA[a] ~= nil end
     lastHeard[senderA] = ns.now()
     gone[senderA] = nil
+    heardAs[senderA] = str(sender) -- GF-001-D16: the form the server knows them by
     pruneSession(ns.now())
     -- Only data comes by WHISPER (replies to our own requests).
     if channel == "WHISPER" and kind ~= "V" and kind ~= "B" and kind ~= "D" and kind ~= "X" then
         return "channel"
     end
+    if channel == "WHISPER" then stats.whisperIn = stats.whisperIn + 1 end
     -- Requests from 0.9.2+ end with the mark; an index carries it right after
     -- its item count (each part of a long index starts with that header).
     -- Marked senders get their data by WHISPER.
@@ -1609,6 +1750,10 @@ function Share.onMessage(prefix, text, channel, sender)
     elseif (kind == "Q" or kind == "A" or kind == "G") and fields[#fields] == Share.MARK then
         table.remove(fields)
         capable[senderA] = ns.now()
+    elseif kind == "Q" or kind == "A" or kind == "G" then
+        -- GF-001-D16: a request without the mark wants its replies on GUILD
+        -- (whispers do not reach them, or an old client).
+        capable[senderA] = nil
     end
 
     if kind == "I" then
@@ -1734,7 +1879,7 @@ function Share.fromV1(member, d)
     local function try(g, v)
         if not v then return end
         local r = Share.offer(a, g, d.capturedAt, Share.hash(v), v, true, a)
-        if r == "new" or r == "confirm" then any = true elseif r == "future" then why = "future" end
+        if r == "new" or r == "confirm" then any = true; Share.countIn(g) elseif r == "future" then why = "future" end
     end
     try("B", d.level and Share.encodeValue("B", d) or nil)
     try("P", d.professions and Share.encodeValue("P", d.professions) or nil)
@@ -1791,7 +1936,24 @@ function Share.systemFilter(_, _, text, ...)
     if not name then return false, text, ... end
     local full, w = whisperedTarget(name)
     if not full then return false, text, ... end
-    recentWhisper[full] = nil
+    w.n = (w.n or 1) - 1 -- GF-001-D16: one line per whisper sent
+    if w.n <= 0 then recentWhisper[full] = nil end
+    stats.notFound = stats.notFound + 1
+    -- GF-001-D16: maybe only this way of writing the name is unknown to the
+    -- server: what is still queued for them goes to the next form.
+    local m = w.a and Share.memberFor(w.a)
+    if m then
+        badForm[w.a] = badForm[w.a] or {}
+        badForm[w.a][full] = ns.now()
+        local nextName = usableForm(w.a, m)
+        if nextName then
+            for _, item in ipairs(queue) do
+                if item.to and item.to.a == w.a then item.to = { a = w.a, name = nextName } end
+            end
+            -- The ledgers' queues stay: Share.whisperName picks the next form when they send.
+            return true
+        end
+    end
     Share.targetGone(w.a, w.name or full)
     return true
 end
@@ -1814,6 +1976,7 @@ end
 function Share.resetSession()
     queue, partials, lastSent, indexParts = {}, {}, {}, {}
     capable, lastHeard, claimed, gone, recentWhisper, pushes = {}, {}, {}, {}, {}, {}
+    heardAs, badForm, whisperOff, askedG, checkPending = {}, {}, false, {}, false -- GF-001-D16
     recordCount, indexFor, indexByA, decodedCache = nil, nil, nil, {}
     digestCache, totalsCache = {}, {}
     for k in pairs(pending) do pending[k] = nil end
