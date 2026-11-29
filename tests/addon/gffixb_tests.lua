@@ -218,7 +218,7 @@ return function(T)
         ok(b.menu:IsShown(), "open")
         eq(b.optionReads - reads, 1, "one read to open")
         local items = {}
-        for _, it in ipairs(b.menu.items) do if it:IsShown() and it.isOption then items[#items + 1] = it end end
+        for _, it in ipairs(b.menu.items) do if it:IsShown() and it.isOption and it.value ~= nil then items[#items + 1] = it end end
         ok(#items >= 2, "options listed")
         wow.click(items[1]); wow.click(items[2]); wow.click(items[1])
         eq(b.optionReads - reads, 1, "three ticks: no more reads")

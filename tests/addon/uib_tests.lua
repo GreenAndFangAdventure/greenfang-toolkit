@@ -349,7 +349,7 @@ return function(T)
         wow.click(w)
         local boxes = {}
         for _, it in ipairs(w.menu.items) do
-            if it:IsShown() and it.isOption then
+            if it:IsShown() and it.isOption and it.value ~= nil then -- the options (GF-UI-W: 全選 has a box too)
                 ok(it.check:IsShown(), "box drawn: " .. it.label._text)
                 eq(it.check._texture, "Interface\\Common\\UI-DropDownRadioChecks", "drop-down check sheet")
                 boxes[#boxes + 1] = it.label._text .. (it.checked and "[x]" or "[ ]") .. it.check._texCoord[1]
