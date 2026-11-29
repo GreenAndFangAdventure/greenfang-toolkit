@@ -88,7 +88,7 @@ H.TEXT = {
     supply_kind = { "種類", "只看徵求、供應或臨時黑箱存貨。" },
     supply_scope = { "範圍", "只看你缺的、你可能有多的，或和你有關的。" },
     supply_group = { "收集組", "只看某一組收集規則（例如某個任務線）要的物品。" },
-    supply_list = { "物品清單", "點一列，右邊會列出誰有、誰要。" },
+    supply_list = { "物品清單", "每一列寫出誰徵求、誰供應、臨時黑箱有幾個可申領、交易條件；點一列會在旁邊開「細項」小視窗，列出每一位和「聯絡」，你自己的刊登可以在那裡修改、續期或結束。" },
     supply_detail = { "誰有誰要", "選到的物品有哪些職工徵求或供應、在不在線；你自己的刊登可以在這裡修改、續期或結束。" },
     -- 物資調度｜臨時黑箱
     bank_views = { "臨時黑箱分頁", "庫存看臨時黑箱裡有什麼；申領處理領取申請；保管人與分享設定管理誰保管；公會銀行看存款與進出。" },
@@ -145,9 +145,9 @@ H.TEXT = {
     cal_list = { "當天明細", "點選那一天的所有單；點一列可以打開那張單。" },
     -- 選擇任務（冒險單、職工單的「任務」）
     qp_all = { "日誌全部", "勾起來＝任務日誌裡的任務全部都要。沒全勾時，後面寫「已選 7／38」＝總共選了幾個。" },
-    qp_zones = { "地區", "任務日誌的地區，右邊數字是那裡有幾個任務；點地區名打開它的任務一個一個選。綠色的「已選 2／5」＝這個地區 5 個任務選了 2 個。" },
+    qp_zones = { "地區", "任務日誌的地區，右邊數字是那裡有幾個任務；點地區名打開它的任務一個一個選。綠色的「已選 2／5」＝這個地區 5 個任務選了 2 個；冒險單只選了地區、沒選任務時寫「已選地區」。" },
     qp_whole = { "全選", "勾起來＝這個地區的任務全部都要。方框裡一條金色橫線＝只選了一部分；底下全部勾滿會自動打勾，取消其中一個就變回一部分。" },
-    qp_back = { "區域", "回到地區清單。" },
+    qp_back = { "區域", "回到地區清單；已經選的地區和任務不會清掉，點另一個地區才會換。" },
     qp_quests = { "任務", "點一下選或取消，選到的那列會亮起來。紫色圖示＝團隊／精英任務（通常要組隊），排在前面；驚嘆號＝有冒險單正在找這個任務（滑鼠移上去也看得到）。" },
     qp_pages = { "換頁", "任務多時分好幾頁，看上一頁、下一頁。" },
     qp_done = { "完成", "選好了，關掉這個小視窗；表單上的「任務」那一列會寫出選了什麼。" },
@@ -327,12 +327,9 @@ H.register("supply", {
     { key = "supply_group", get = function() return { ns.SupplyUI.groupLabel, ns.SupplyUI.groupButton } end },
     { key = "supply_list", area = function()
         local U = ns.SupplyUI
-        return panel(U.ID), U.LIST_X, U.HEAD_Y, U.LIST_W, U.HEAD_Y - U.TOP + U.ROWS * U.ROW_H
+        return panel(U.ID), U.LIST_X, U.HEAD_Y, U.listWidth(), U.HEAD_Y - U.TOP + U.ROWS * U.ROW_H
     end },
-    { key = "supply_detail", area = function()
-        local U = ns.SupplyUI
-        return panel(U.ID), U.DETAIL_X, U.HEAD_Y, U.DETAIL_W, U.HEAD_Y - U.TOP + U.ROWS * U.ROW_H
-    end },
+    -- GF-UI-V: no right column any more (supply_detail is the 細項 window's words, in supply_list).
 })
 
 local function bankC() return ns.BankUI.controls end
