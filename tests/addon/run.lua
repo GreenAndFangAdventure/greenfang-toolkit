@@ -4930,6 +4930,11 @@ assert(loadfile(ROOT .. "/tests/addon/gf001d17_tests.lua"))()({ test = test, eq 
 -- (tests/addon/gfuiv_tests.lua).
 assert(loadfile(ROOT .. "/tests/addon/gfuiv_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
     ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
+-- GF-UI-V3: every sub-window (pop-ups, 細項, forms, menus, drop-down lists,
+-- the confirm box, cards, the recipe's window) takes one brass-ring look from
+-- ns.Theme.subWindow; the main window keeps its own (tests/addon/gfuiv3_tests.lua).
+assert(loadfile(ROOT .. "/tests/addon/gfuiv3_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
+    ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
 ---------------------------------------------------------------------------
 
 local passed = 0
