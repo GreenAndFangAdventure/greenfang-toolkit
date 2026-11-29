@@ -76,6 +76,18 @@ UI.CONTACT_W = 260
 UI.CONTACT_BEST = "（建議）"
 UI.CONTACT_SELF = "（自己）"
 UI.AVAIL_TEXT = "可申領 " -- GF-012-D
+-- GF-001-D18 (owner: 物品需要可以備註): 備註 on my own rows (left of 誰有, the
+-- count moves left by UI.NOTE_ROOM), the note on the row's second line (cut
+-- when long; the tooltip has the whole text), and a small bar in place of the
+-- 「共 N 項」 line to write it (no new window).
+UI.NOTE_ROOM = 68
+UI.NOTE_BUTTON = "備註"
+UI.NOTE_HINT = "最多 %d 字（%d/%d）"
+UI.NOTE_LETTERS = 120 -- the box takes this many, so a long text is told, not cut silently
+UI.NOTE_RESULT = {
+    ["too-long"] = "備註最多 %d 字，請刪短一點", ["no-authority"] = "只有保管人本人可以寫自己物品的備註",
+    wait = "公會名冊還在載入，請稍後再試", invalid = "這個物品不能寫備註", same = "沒有變更",
+}
 
 local panel
 local c = {}
@@ -332,7 +344,7 @@ local function buildStock(p)
     c.stockHead:SetSize(UI.STOCK_W, 28)
     ns.Theme.headerBar(c.stockHead)
     c.stockHead.cells = {}
-    local cols = { { x = 52, w = 300 }, { right = UI.STOCK_COL.who + 20, w = 80 },
+    local cols = { { x = 52, w = 300 }, { right = UI.STOCK_COL.who + 20 + UI.NOTE_ROOM, w = 80 },
         { right = UI.STOCK_COL.who, w = 240 }, { right = UI.STOCK_COL.ago, w = 130 } }
     for i, col in ipairs(cols) do
         local fs = ns.freeText(c.stockHead:CreateFontString(nil, "ARTWORK", ns.FIELD_FONT))
@@ -357,6 +369,7 @@ local function buildStock(p)
     c.stockMore = text(p, ns.DISABLED_FONT, X + 220, bottom - 6, 500)
     c.stock = W().statePanel(p, UI.STOCK_W, 140)
     c.stock:SetPoint("TOPLEFT", p, "TOPLEFT", X, Y.stockRows - 20)
+    UI.buildNoteBar(p, bottom)
 end
 
 ---------------------------------------------------------------------------
@@ -430,7 +443,7 @@ local function build(p)
     UI.buildRequests(c.requestsView)
     c.setupView:Hide()
     c.requestsView:Hide()
-    if p.HookScript then p:HookScript("OnHide", function() UI.closeContact() end) end
+    if p.HookScript then p:HookScript("OnHide", function() UI.closeContact(); UI.closeNote() end) end
     UI.controls = c
 end
 
@@ -453,6 +466,7 @@ function UI.setView(key)
         for k, f in pairs(c.viewFrames) do shown(f, k == key) end
     end
     UI.closeContact()
+    UI.closeNote()
     UI.refresh()
     if key == "setup" and K() then K().askIfNeeded() end
     return true
@@ -486,11 +500,16 @@ function UI.stockRow(p, i)
     r.ask = ns.Theme.button(r, "申領", 72, ns.BUTTON_H)
     r.ask:SetPoint("RIGHT", r, "RIGHT", -UI.STOCK_COL.ask, 0)
     r.ask:SetScript("OnClick", function(self) if self.item then UI.openRequest(self.item) end end)
-    r.setRightWidth(UI.STOCK_COL.who + 4)
+    -- GF-001-D18: 備註 (only on rows where I am one of the custodians).
+    r.noteBtn = ns.Theme.button(r, UI.NOTE_BUTTON, UI.NOTE_ROOM - 8, ns.BUTTON_H)
+    r.noteBtn:SetPoint("RIGHT", r, "RIGHT", -(UI.STOCK_COL.who + 8), 0)
+    r.noteBtn:SetScript("OnClick", function(self) if self.item then UI.openNote(self.item) end end)
+    r.noteBtn:Hide()
+    r.setRightWidth(UI.STOCK_COL.who + 4 + UI.NOTE_ROOM)
     r:SetScript("OnEnter", function(self)
         W().itemTooltip(self, self.info)
         if self.stockItem and GameTooltip then
-            for _, line in ipairs(UI.tipLines(self.stockItem)) do GameTooltip:AddLine(line, 1, 1, 1) end
+            for _, line in ipairs(UI.tipLines(self.stockItem)) do GameTooltip:AddLine(line, 1, 1, 1, true) end
             GameTooltip:Show()
         end
     end)
@@ -511,6 +530,8 @@ function UI.tipLines(item)
         out[#out + 1] = K().placeText(p) .. (K().isOnline(h) and "（在線）" or "（離線）")
             .. (#when > 0 and ("｜" .. table.concat(when, "、") .. "看到") or "")
     end
+    -- GF-001-D18: every custodian's note, in full.
+    for _, n in ipairs(item.notes or {}) do out[#out + 1] = "備註（" .. n.h.name .. "）：" .. n.s end
     return out
 end
 
@@ -817,13 +838,16 @@ function UI.drawStock()
     local rest = #rows - c.stockOffset - UI.STOCK_ROWS
     c.stockMore:SetText(rest > 0 and string.format(UI.STOCK_MORE, rest) or "")
     c.stockCount:SetText(#rows > 0 and string.format(UI.STOCK_COUNT, #rows) or "")
+    local mayNote = K().canNote() -- GF-001-D18 (once per draw)
     for i, r in ipairs(c.stockRows) do
         local item = rows[c.stockOffset + i]
         if item then
             r.stockItem = item
             -- GF-012-D: 可申領 N (shared − reserved) under the name.
             local avail = R() and R().itemAvailable(item) or nil
-            r.set(item.itemID, item.total, { stripe = c.stockOffset + i, sub = avail and (UI.AVAIL_TEXT .. avail) or nil })
+            r.set(item.itemID, item.total, { stripe = c.stockOffset + i, sub = UI.subText(item, avail) })
+            r.noteBtn.item = item
+            shown(r.noteBtn, mayNote and UI.isMine(item))
             r.who:SetText(K().whoText(item))
             r.ago:SetText(item.t and ns.Recipes.agoText(item.t) or "")
             r.contact.item = item
@@ -832,7 +856,7 @@ function UI.drawStock()
             r.ask.item = item
             setEnabled(r.ask, avail ~= nil and UI.requestChoiceCount(item) > 0)
         else
-            r.stockItem, r.contact.item, r.ask.item = nil, nil, nil
+            r.stockItem, r.contact.item, r.ask.item, r.noteBtn.item = nil, nil, nil, nil
             r:Hide()
         end
     end
@@ -846,6 +870,106 @@ function UI.drawStock()
         shown(c.stockHead, false)
     end
 end
+
+---------------------------------------------------------------------------
+-- GF-001-D18: 備註
+---------------------------------------------------------------------------
+
+-- 「可申領 3｜備註：…」 (either part may be missing).
+function UI.subText(item, avail)
+    local parts = {}
+    if avail then parts[#parts + 1] = UI.AVAIL_TEXT .. avail end
+    local note = K().noteText(item)
+    if note ~= "" then parts[#parts + 1] = note end
+    return #parts > 0 and table.concat(parts, "｜") or nil
+end
+
+-- Am I one of the custodians that have this item?
+function UI.isMine(item)
+    for _, p in ipairs(item and item.places or {}) do if p.h.own then return true end end
+    return false
+end
+
+-- The bar: 「備註：<物品>」 [box] 儲存 清除 取消 and the count / result.
+function UI.buildNoteBar(p, bottom)
+    local bar = CreateFrame("Frame", nil, p)
+    bar:SetPoint("TOPLEFT", p, "TOPLEFT", UI.X, bottom)
+    bar:SetSize(UI.STOCK_W, 34)
+    bar.label = text(bar, ns.FIELD_FONT, 4, -6, 196)
+    bar.box = ns.Theme.editBox(bar, 420, 30)
+    bar.box:SetPoint("TOPLEFT", bar, "TOPLEFT", 206, 0)
+    if bar.box.SetMaxLetters then bar.box:SetMaxLetters(UI.NOTE_LETTERS) end
+    bar.box:SetScript("OnTextChanged", function() UI.drawNoteHint() end)
+    bar.box:SetScript("OnEnterPressed", function() UI.saveNote() end)
+    bar.box:SetScript("OnEscapePressed", function() UI.closeNote() end)
+    local O = ns.OrdersUI
+    bar.save = O.textButton(bar, "儲存", function() UI.saveNote() end, 72)
+    bar.save:SetPoint("TOPLEFT", bar, "TOPLEFT", 640, -2)
+    bar.clear = O.textButton(bar, "清除", function() UI.clearNote() end, 72)
+    bar.clear:SetPoint("TOPLEFT", bar, "TOPLEFT", 720, -2)
+    bar.cancel = O.textButton(bar, "取消", function() UI.closeNote() end, 72)
+    bar.cancel:SetPoint("TOPLEFT", bar, "TOPLEFT", 800, -2)
+    bar.hint = text(bar, ns.DISABLED_FONT, 882, -6, UI.STOCK_W - 886)
+    bar:Hide()
+    c.noteBar = bar
+end
+
+local function hintColor(key)
+    local col = c.noteBar and W().COLOR[key]
+    if col then c.noteBar.hint:SetTextColor(col[1], col[2], col[3]) end
+end
+
+-- The count under the box (red past the limit), or a message.
+function UI.drawNoteHint(msg)
+    local bar = c.noteBar
+    if not bar then return end
+    if msg then bar.hint:SetText(msg); hintColor("bad"); return end
+    local raw = str(bar.box:GetText())
+    local n, max = K().chars(K().cleanNote(raw) or raw), K().NOTE_MAX
+    bar.hint:SetText(string.format(UI.NOTE_HINT, max, n, max))
+    hintColor(n > max and "bad" or "muted")
+end
+
+-- item: a stock row with a place of mine. Returns the bar or nil.
+function UI.openNote(item)
+    local bar = c.noteBar
+    if not bar or not item or not UI.isMine(item) or not K().canNote() then return nil end
+    UI.closeContact()
+    bar.itemID = item.itemID
+    bar.label:SetText("備註：" .. (ns.Supply.itemName(item.itemID) or ("物品 " .. item.itemID)))
+    bar.box:SetText(K().myNote(item.itemID))
+    shown(c.stockCount, false); shown(c.stockMore, false)
+    bar:Show()
+    UI.drawNoteHint()
+    if bar.box.SetFocus then bar.box:SetFocus() end
+    return bar
+end
+
+function UI.closeNote()
+    local bar = c.noteBar
+    if not bar or not bar:IsShown() then return end
+    if bar.box.ClearFocus then bar.box:ClearFocus() end
+    bar.itemID = nil
+    bar:Hide()
+    shown(c.stockCount, true); shown(c.stockMore, true)
+end
+
+-- Returns BankStock.setNote's result; the bar closes when it was kept.
+function UI.saveNote(value)
+    local bar = c.noteBar
+    if not bar or not bar.itemID then return nil end
+    local r = K().setNote(bar.itemID, value or bar.box:GetText())
+    if r == "saved" or r == "cleared" or r == "same" then
+        UI.closeNote()
+        if panel and panel:IsShown() then UI.drawStock() end
+    elseif r == "too-long" then
+        UI.drawNoteHint(string.format(UI.NOTE_RESULT["too-long"], K().NOTE_MAX))
+    else
+        UI.drawNoteHint(UI.NOTE_RESULT[r] or tostring(r))
+    end
+    return r
+end
+function UI.clearNote() return UI.saveNote("") end
 
 function UI.scrollStock(delta)
     local before = c.stockOffset or 0

@@ -34,6 +34,13 @@
 --   An emptied part (left the scope, sharing off, revoked): 2;;0;
 -- No slot, no bag number of an item, nothing outside the scope. Format 1
 -- (0.16.15, one KS of at most 150 items) is refused, never stored.
+--   KSN  notes (GF-001-D18): 1;<id>=<note>,<id>=<note>,...   (by itemID)
+--        id    b36(itemID); only items in the custodian's shared stock now
+--        note  1..60 characters of plain text, %XX-escaped (bytes < 32, 127
+--              and % , ; = ~ |); at most Stock.NOTE_MAX_SENT notes and
+--              Stock.NOTE_MAX_VALUE bytes (Stock.NOTE_MAX_READ when read)
+--        "1;"  no notes. Only the custodian writes it (Share guards it like
+--              B/P/Z); 0.16.27 and older do not know the group and drop it.
 -- API evidence: C_Container fields itemID / stackCount / isBound and
 -- Enum.BagIndex 0-5 / 6-14 are from the owner's 0.16.12 probe; the rest is
 -- offline only (not checked in game).
@@ -58,6 +65,17 @@ Stock.NOT_SEEN = "還沒看過"
 Stock.CONFIRM_TEXT = "會把勾選範圍內的物品與數量分享給公會，要開始分享嗎？"
 Stock.SCOPE_NOTE = "勾選的範圍會分享給公會：物品與數量"
 Stock.SOURCE_NAME = { bags = "背包", bank = "銀行" }
+-- GF-001-D18 (owner: 「臨時黑箱的物品需要可以備註」): one line per item, by itemID.
+Stock.NOTE_GROUP = "KSN"
+Stock.NOTE_FORMAT = "1"
+Stock.NOTE_EMPTY = "1;"
+Stock.NOTE_MAX = 60            -- characters (a Chinese character is one)
+Stock.NOTE_MAX_SENT = 60       -- notes in one KSN record
+Stock.NOTE_MAX_VALUE = 4000    -- bytes of the KSN value I send (about 20 messages at most)
+Stock.NOTE_MAX_READ = 6000     -- bytes of a KSN value I take (room for a later version)
+Stock.NOTE_KEEP = 30 * 86400   -- a note whose item left my stock is kept this long
+Stock.NOTE_MAX_KEPT = 200      -- notes kept in my save at most (the oldest unused go first)
+Stock.NO_NOTES = {}            -- (never written to)
 
 local stats = { scans = 0, bagReads = 0, bankReads = 0, slots = 0, published = 0, confirmed = 0, resent = 0,
     combat = 0, asked = 0, ignored = 0, rejected = 0, truncated = 0, lastMs = nil, parts = 0 }
@@ -107,6 +125,7 @@ function Stock.mine()
     if type(m.sent) ~= "table" then m.sent = {} end
     for g, t in pairs(m.sent) do if type(g) ~= "string" or type(t) ~= "number" then m.sent[g] = nil end end
     m.sentAt = nil
+    Stock.checkNotes(m) -- GF-001-D18
     return m
 end
 
@@ -345,7 +364,7 @@ local function publish(g, value, floor)
         end
         return "confirm"
     end
-    if not rec and (value == Stock.EMPTY or value == Stock.EMPTY_PART) then return "none" end
+    if not rec and (value == Stock.EMPTY or value == Stock.EMPTY_PART or value == Stock.NOTE_EMPTY) then return "none" end
     local r = S().ownRecord(g, value)
     if r == "stored" then
         stats.published = stats.published + 1
@@ -396,6 +415,7 @@ function Stock.scan(kind)
         -- Not sharing: nothing kept, empty values so the others drop mine.
         if m then m.bank = {} end
         emptyOthers({})
+        Stock.publishNotes() -- GF-001-D18: "1;" (the notes stay in my save)
         return publish(Stock.GROUP, Stock.EMPTY)
     end
     -- Tabs that left the scope: their copy goes.
@@ -419,6 +439,10 @@ function Stock.scan(kind)
         stats.parts = n
     end
     local r = publish(Stock.GROUP, head, floor)
+    -- GF-001-D18: which notes' items are in my stock now (my records as just
+    -- published, head included), then my notes.
+    Stock.notesSeen(m)
+    Stock.publishNotes(floor)
     if t0 then stats.lastMs = debugprofilestop() - t0 end
     if Stock.onChanged then Stock.onChanged() end
     return r
@@ -537,13 +561,16 @@ function Stock.holders()
             if e.enabled and (m or e.a == me) then
                 on[e.a] = true
                 local h = { a = e.a, member = m, own = e.a == me, state = "none", bags = {}, bank = {}, tabs = {},
-                    unseen = {}, waiting = {}, more = 0 }
+                    unseen = {}, waiting = {}, more = 0, notes = Stock.NO_NOTES }
                 h.name = m and ns.shortName(m.name) or ns.shortName(ns.str(ns.Data.player().name))
                 local head, rec = partOf(e.a, Stock.GROUP, e.epoch)
                 if head then
                     local giveBags = e.kinds:find("b", 1, true) ~= nil
                     local giveBank = e.kinds:find("k", 1, true) ~= nil
                     h.t = rec.t
+                    -- GF-001-D18: my notes, read like the parts (not older than my entry).
+                    local np = partOf(e.a, Stock.NOTE_GROUP, e.epoch)
+                    if np then h.notes = np.notes end
                     local anyScope = false
                     if giveBags and head.bags then
                         anyScope = true
@@ -623,6 +650,7 @@ function Stock.rows()
             return x.h.a < y.h.a
         end)
         r.byHolder = nil
+        Stock.rowNotes(r) -- GF-001-D18
     end
     table.sort(rows, function(x, y) if x.total ~= y.total then return x.total > y.total end return x.itemID < y.itemID end)
     -- Why the list is empty (the most advanced custodian decides).
@@ -699,7 +727,7 @@ function Stock.filter(opts)
             end
             if #places == 0 then keep = false
             elseif #places < #r.places then
-                r = { itemID = r.itemID, total = total, places = places, t = r.t, base = r }
+                r = Stock.rowNotes({ itemID = r.itemID, total = total, places = places, t = r.t, base = r })
             end
         end
         if keep then out[#out + 1] = r end
@@ -937,12 +965,13 @@ function Stock.diagText()
         #rows, with, #holders, Stock.STATE_NAME[(Stock.myState())] or "?", stats.parts, stats.scans, stats.bankReads,
         stats.published, stats.confirmed, stats.resent, stats.combat, stats.rejected, stats.ignored,
         stats.truncated > 0 and string.format("、超過上限沒列出 %d 項", stats.truncated) or "",
-        stats.lastMs and string.format("｜上次掃描 %.1f 毫秒", stats.lastMs) or "")
+        stats.lastMs and string.format("｜上次掃描 %.1f 毫秒", stats.lastMs) or "") .. "｜" .. Stock.noteDiagText()
 end
 
 function Stock.resetSession()
     for k, v in pairs(stats) do if type(v) == "number" then stats[k] = 0 end end
     stats.lastMs = nil
+    for k in pairs(Stock.noteStats) do Stock.noteStats[k] = 0 end -- GF-001-D18
     Stock.resetScan()
     viewCache = {}
 end
@@ -957,6 +986,9 @@ Stock.isGroup = isStockGroup
 local STOCK_GROUPS = { Stock.GROUP }
 for _, g in ipairs(allParts()) do STOCK_GROUPS[#STOCK_GROUPS + 1] = g end
 Stock.GROUPS = STOCK_GROUPS
+-- GF-001-D18: a change of someone's notes redraws the page too.
+local WATCHED = { Stock.NOTE_GROUP }
+for _, g in ipairs(STOCK_GROUPS) do WATCHED[#WATCHED + 1] = g end
 
 ns.Share.registerGroup({
     name = "CUSTODY_STOCK",
@@ -971,7 +1003,7 @@ local ksSig = {}
 ns.Share.onUpdate(function(a)
     if a == nil then return end
     local parts = {}
-    for _, g in ipairs(STOCK_GROUPS) do
+    for _, g in ipairs(WATCHED) do
         local rec = S().get(a, g)
         if rec then parts[#parts + 1] = g .. ":" .. tostring(rec.h) .. ":" .. tostring(rec.t) end
     end
@@ -988,3 +1020,270 @@ Stock.onChanged = function()
     -- GF-012-C: 調貨看板 lists the stock too.
     if ns.SupplyUI and ns.SupplyUI.refreshSoon then ns.SupplyUI.refreshSoon() end
 end
+
+---------------------------------------------------------------------------
+-- GF-001-D18: 備註 (one line per item, written by the custodian who holds it)
+--
+-- Saved: GreenFangToolkitDB.bank.stock[<my GUID>].notes[itemID] =
+--   { s = text, t = server time written, seen = server time the item was
+--     last in my shared stock, on = true while it is }
+-- Only notes whose item is in my shared stock now go out (KSN, above); the
+-- others stay in my save Stock.NOTE_KEEP after the item was last seen (an
+-- item that comes back gets its note again), at most Stock.NOTE_MAX_KEPT.
+-- Sharing turned off: KSN goes out as "1;" and the notes stay in my save.
+-- Only I write my notes: the guild master or an officer cannot (a record has
+-- one author; notes of somebody else would need a record of their own).
+---------------------------------------------------------------------------
+
+local noteStats = { saved = 0, cleared = 0, refused = 0, left = 0, rejected = 0 }
+Stock.noteStats = noteStats
+
+local function chars(s)
+    local n = 0
+    for i = 1, #s do
+        local b = s:byte(i)
+        if b < 0x80 or b >= 0xC0 then n = n + 1 end
+    end
+    return n
+end
+Stock.chars = chars
+
+-- Plain text only: the game's codes go (|c colour |r, |H link |h -> the
+-- link's text, |T texture |t, |A atlas |a, |n new line), then every "|" that
+-- is left; new lines and other control bytes become one space; trimmed.
+-- Returns the note ("" = none), or nil and "too-long".
+function Stock.cleanNote(v)
+    local s = ns.str(v)
+    s = s:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|cn[^:|]*:", ""):gsub("|r", "")
+    s = s:gsub("|H.-|h(.-)|h", "%1"):gsub("|T.-|t", ""):gsub("|A.-|a", ""):gsub("|n", " ")
+    s = s:gsub("|", "")
+    s = s:gsub("[%z\1-\31\127]", " "):gsub("%s%s+", " ")
+    s = s:gsub("^%s+", ""):gsub("%s+$", "")
+    if chars(s) > Stock.NOTE_MAX then return nil, "too-long" end
+    return s
+end
+
+local NOTE_SPECIAL = { [37] = true, [44] = true, [59] = true, [61] = true, [126] = true, [124] = true }
+local function escNote(v)
+    return (v:gsub(".", function(c)
+        local b = c:byte()
+        if b < 32 or b == 127 or NOTE_SPECIAL[b] then return string.format("%%%02X", b) end
+        return c
+    end))
+end
+local function unescNote(v) return (v:gsub("%%(%x%x)", function(x) return string.char(tonumber(x, 16)) end)) end
+
+-- notes = { [itemID] = text } -> the KSN value (sorted by itemID).
+function Stock.encodeNotes(notes)
+    local ids = {}
+    for id in pairs(notes or {}) do ids[#ids + 1] = id end
+    table.sort(ids)
+    local out = {}
+    for _, id in ipairs(ids) do out[#out + 1] = b36(id) .. "=" .. escNote(notes[id]) end
+    return Stock.NOTE_FORMAT .. ";" .. table.concat(out, ",")
+end
+
+local function badNote() noteStats.rejected = noteStats.rejected + 1; return nil end
+
+-- KSN value -> { notes = { [itemID] = text }, n } or nil (the whole record is
+-- refused: another format, too long, a broken or unsafe entry).
+function Stock.decodeNotes(_, v)
+    if type(v) ~= "string" or #v > Stock.NOTE_MAX_READ then return badNote() end
+    local f, list = v:match("^(%d+);(.*)$")
+    if f ~= Stock.NOTE_FORMAT or list:find(";", 1, true) then return badNote() end
+    local d = { notes = {}, n = 0 }
+    if list == "" then return d end
+    for item in (list .. ","):gmatch("([^,]*),") do
+        local id, raw = item:match("^([0-9a-z]+)=(.+)$")
+        id = id and unb36(id)
+        if not id or id <= 0 or d.notes[id] then return badNote() end
+        local text = unescNote(raw)
+        if text:find("[%z\1-\31\127|]") or chars(text) > Stock.NOTE_MAX or text:match("^%s*$") then return badNote() end
+        d.n = d.n + 1
+        if d.n > Stock.NOTE_MAX_SENT then return badNote() end
+        d.notes[id] = text
+    end
+    return d
+end
+
+-- The saved notes, checked once per table (a damaged entry goes).
+local checked = setmetatable({}, { __mode = "k" })
+function Stock.checkNotes(m)
+    if type(m.notes) ~= "table" then m.notes = {} end
+    if checked[m.notes] then return m.notes end
+    checked[m.notes] = true
+    for id, n in pairs(m.notes) do
+        local good = type(id) == "number" and id > 0 and type(n) == "table" and type(n.s) == "string" and n.s ~= ""
+            and type(n.t) == "number" and type(n.seen) == "number"
+        if good then
+            local clean = Stock.cleanNote(n.s)
+            good = clean ~= nil and clean == n.s
+        end
+        if not good then m.notes[id] = nil else n.on = n.on == true end
+    end
+    return m.notes
+end
+
+-- The items in my shared stock now, as the others see them (my own records).
+function Stock.ownItems()
+    local a = S().selfAuthor()
+    local set = {}
+    local head = a and S().decoded(a, Stock.GROUP)
+    if not head or head.empty then return set end
+    if head.bags == "1" then
+        local p = S().decoded(a, Stock.BAGS_GROUP)
+        for id in pairs(p and p.items or {}) do set[id] = true end
+    end
+    for _, tab in ipairs(head.order) do
+        local p = head.tabs[tab] and S().decoded(a, Stock.tabGroup(tab))
+        for id in pairs(p and p.items or {}) do set[id] = true end
+    end
+    return set
+end
+
+-- Old notes go: an item not in my stock for Stock.NOTE_KEEP, then the oldest
+-- unused ones past Stock.NOTE_MAX_KEPT.
+local function pruneNotes(notes, now)
+    local list = {}
+    for id, n in pairs(notes) do
+        if not n.on and now - n.seen > Stock.NOTE_KEEP then notes[id] = nil
+        else list[#list + 1] = { id = id, n = n } end
+    end
+    if #list <= Stock.NOTE_MAX_KEPT then return end
+    table.sort(list, function(x, y)
+        if x.n.on ~= y.n.on then return y.n.on end
+        if x.n.seen ~= y.n.seen then return x.n.seen < y.n.seen end
+        return x.id < y.id
+    end)
+    for i = 1, #list - Stock.NOTE_MAX_KEPT do notes[list[i].id] = nil end
+end
+Stock.pruneNotes = pruneNotes
+
+-- After a scan: which notes' items are in my stock now.
+function Stock.notesSeen(m)
+    if not m then return end
+    local notes = Stock.checkNotes(m)
+    if not next(notes) then return end
+    local items = Stock.ownItems()
+    local now = S().serverNow()
+    for id, n in pairs(notes) do
+        n.on = items[id] == true
+        if n.on then n.seen = now end
+    end
+    pruneNotes(notes, now)
+end
+
+-- My KSN value now (nil while the list is not known). Past the limits the
+-- newest notes go first; the count left out is in noteStats.left.
+function Stock.noteValue()
+    local st = Stock.myState()
+    if st == "wait" then return nil end
+    if st ~= "on" then return Stock.NOTE_EMPTY end
+    local m = Stock.mine()
+    if not m then return nil end
+    local list = {}
+    for id, n in pairs(Stock.checkNotes(m)) do if n.on then list[#list + 1] = { id = id, n = n } end end
+    table.sort(list, function(x, y) if x.n.t ~= y.n.t then return x.n.t > y.n.t end return x.id < y.id end)
+    local pick, n, bytes, left = {}, 0, #Stock.NOTE_EMPTY, 0
+    for _, e in ipairs(list) do
+        local size = #b36(e.id) + 2 + #escNote(e.n.s)
+        if n < Stock.NOTE_MAX_SENT and bytes + size <= Stock.NOTE_MAX_VALUE then
+            pick[e.id], n, bytes = e.n.s, n + 1, bytes + size
+        else
+            left = left + 1
+        end
+    end
+    noteStats.left = left
+    return Stock.encodeNotes(pick)
+end
+
+function Stock.publishNotes(floor)
+    local v = Stock.noteValue()
+    if not v then return "wait" end
+    return Stock.publish(Stock.NOTE_GROUP, v, floor)
+end
+
+-- May I write notes? Only an enabled custodian on the list in force (me).
+function Stock.canNote()
+    local st = Stock.myState()
+    return st ~= "wait" and st ~= "off"
+end
+
+-- My own note of an item ("" = none).
+function Stock.myNote(itemID)
+    local m = Stock.canNote() and Stock.mine()
+    local n = m and Stock.checkNotes(m)[tonumber(itemID) or 0]
+    return n and n.s or ""
+end
+
+-- Write (or with "" clear) my note of an item. Returns "saved", "cleared",
+-- "same", "too-long", "no-authority", "wait" or "invalid".
+function Stock.setNote(itemID, text)
+    itemID = tonumber(itemID)
+    if not itemID or itemID <= 0 or itemID ~= math.floor(itemID) then return "invalid" end
+    local st = Stock.myState()
+    if st == "wait" then return "wait" end
+    if st == "off" then noteStats.refused = noteStats.refused + 1; return "no-authority" end
+    local s, why = Stock.cleanNote(text)
+    if not s then return why end
+    local m = Stock.mine()
+    if not m then return "wait" end
+    local notes = Stock.checkNotes(m)
+    local old = notes[itemID]
+    local now = S().serverNow()
+    if s == "" then
+        if not old then return "same" end
+        notes[itemID] = nil
+        noteStats.cleared = noteStats.cleared + 1
+    else
+        if old and old.s == s then return "same" end
+        local on = (old and old.on) or Stock.ownItems()[itemID] == true
+        notes[itemID] = { s = s, t = now, seen = (on or not old) and now or old.seen, on = on }
+        noteStats.saved = noteStats.saved + 1
+        pruneNotes(notes, now)
+    end
+    Stock.publishNotes(myEpoch())
+    if Stock.onChanged then Stock.onChanged() end
+    return s == "" and "cleared" or "saved"
+end
+
+-- A stock row's notes, best place first: r.notes = { { h, s } }, r.note =
+-- the first one's text. Returns r.
+function Stock.rowNotes(r)
+    local list
+    for _, p in ipairs(r.places) do
+        local s = p.h.notes and p.h.notes[r.itemID]
+        if s then list = list or {}; list[#list + 1] = { h = p.h, s = s } end
+    end
+    r.notes, r.note = list, list and list[1].s or nil
+    return r
+end
+
+-- 「備註：…」 for the row's second line ("" = none).
+function Stock.noteText(r)
+    if not r or not r.note then return "" end
+    return "備註：" .. r.note
+end
+
+-- 同步與診斷
+function Stock.noteDiagText()
+    local m = Stock.canNote() and Stock.mine()
+    local mineN, onN = 0, 0
+    for _, n in pairs(m and Stock.checkNotes(m) or {}) do mineN = mineN + 1; if n.on then onN = onN + 1 end end
+    local others = 0
+    for _, h in ipairs((Stock.holders())) do
+        if not h.own then for _ in pairs(h.notes or {}) do others = others + 1 end end
+    end
+    return string.format("備註：我寫了 %d 則（分享中 %d 則%s）｜別人的 %d 則｜拒收 %d",
+        mineN, onN, noteStats.left > 0 and string.format("，太多沒送出 %d 則", noteStats.left) or "", others, noteStats.rejected)
+end
+
+ns.Share.registerGroup({
+    name = "CUSTODY_NOTES",
+    ["local"] = true, -- GF Sync does not upload it (the site does not show notes yet)
+    guard = true,     -- only I write my notes: a different one under my id from someone else is not taken
+    match = function(g) return g == Stock.NOTE_GROUP end,
+    encode = function(_, v) return type(v) == "string" and v or nil end,
+    decode = Stock.decodeNotes,
+    ownValue = function() return Stock.noteValue() end,
+})

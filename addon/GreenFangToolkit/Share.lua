@@ -1245,6 +1245,7 @@ end
 -- (who had taken the forgery) moves back to mine.
 
 local healFloor = {} -- [g] = the latest t a forgery for my group g carried
+local guardedCodec -- GF-001-D18 (set below with LIVE)
 
 function Share.healOwn(g, t)
     if type(g) ~= "string" then return end
@@ -1261,8 +1262,12 @@ function Share.healOwn(g, t)
         for hg, floor in pairs(healFloor) do
             healFloor[hg] = nil
             local rec = s.rec[a] and s.rec[a][hg]
+            local codec = guardedCodec(hg) -- GF-001-D18
             if rec then
                 if rec.t <= floor then Share.offer(a, hg, floor + 1, rec.h, rec.v, true, a) end
+            elseif codec then
+                local v = type(codec.ownValue) == "function" and codec.ownValue(hg) or nil
+                if v then Share.offer(a, hg, math.max(floor + 1, math.floor(Share.serverNow())), Share.hash(v), v, true, a) end
             elseif hg == "Z" then
                 -- Location not shared (D-019): my withdrawal goes after theirs.
                 s.tomb[a] = s.tomb[a] or {}
@@ -1277,14 +1282,29 @@ end
 -- Groups I observe myself (B level and class, P professions, Z location).
 local LIVE = { B = true, P = true, Z = true }
 
+-- GF-001-D18: a registered group with guard = true is guarded the same way
+-- (only I write it: the 黑箱 notes). codec.ownValue(g) gives my value now
+-- (nil = not known yet) for when I hold no record of it.
+guardedCodec = function(g)
+    if LIVE[g] then return nil end
+    local codec = Share.codecFor(g)
+    return (codec and codec.guard == true) and codec or nil
+end
+
 -- A value for my author id from someone else: true = do not store it (my own
 -- goes out again). An older one or the same value takes the usual path.
 local function guardOwn(senderA, a, g, t, h)
-    if senderA == a or not LIVE[g] or a ~= Share.selfAuthor() then return false end
+    if senderA == a or a ~= Share.selfAuthor() then return false end
+    local codec = guardedCodec(g)
+    if not LIVE[g] and not codec then return false end
     local s = store()
     if not s then return false end
     local rec = s.rec[a] and s.rec[a][g]
     if rec and (h == rec.h or (type(t) == "number" and t <= rec.t)) then return false end
+    if codec and not rec then
+        local mine = type(codec.ownValue) == "function" and codec.ownValue(g) or nil
+        if mine == nil or Share.hash(mine) == h then return false end
+    end
     if g == "Z" and not rec and ns.Sync.shareLocation() and not ns.Data.location() then return false end
     Share.healOwn(g, t)
     return true
