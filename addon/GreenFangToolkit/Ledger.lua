@@ -354,8 +354,10 @@ function L:drain()
         while #self.queue > 0 and self.allowance >= 1 do
             local item = table.remove(self.queue, 1)
             local r
+            -- GF-001-D16: the form of their name the server has not refused.
+            local target = item.to and (Share.whisperName and Share.whisperName(item.to) or item.to)
             if item.to then
-                r = ns.call(C_ChatInfo.SendAddonMessage, cfg.prefix, item.msg, "WHISPER", item.to)
+                r = ns.call(C_ChatInfo.SendAddonMessage, cfg.prefix, item.msg, "WHISPER", target)
             else
                 r = ns.call(C_ChatInfo.SendAddonMessage, cfg.prefix, item.msg, "GUILD")
             end
@@ -372,7 +374,7 @@ function L:drain()
             self.stats.sent = self.stats.sent + 1
             self.sentThisSession = self.sentThisSession + 1
             -- Review 1-3: Share hides "No player named X" for names we just whispered.
-            if item.to and Share.noteWhisper then Share.noteWhisper(item.to) end
+            if item.to and Share.noteWhisper then Share.noteWhisper(target) end
         end
     end
     if #self.queue > 0 then self:schedule(1 / math.max(refill, 0.05)) end

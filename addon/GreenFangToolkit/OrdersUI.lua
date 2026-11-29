@@ -927,6 +927,9 @@ UI.TEXT = {
     noEstimateFee = "（材料無法估價）",
     marketSingle = "只有 1 位會友回報過，僅供參考",
     marketOld = "天前的價格",
+    -- GF-001-D16 (owner: the coin in front looked like an amount): a word, not a coin.
+    marketLabel = "拍賣場價",
+    marketAddon = "拍賣插件的價格",
     scanName = "掃描行情",
 }
 UI.HINT = {
@@ -944,6 +947,7 @@ UI.HINT = {
     scan = { "掃描行情", "按一下，工具箱就記下目前拍賣場所有物品的價格，用來估下單時的材料費和行情；掃完會自動分享給公會。",
         "掃描時遊戲不會卡，可以繼續逛；按右鍵停止。開始、完成或沒辦法掃，聊天框都會說一行。" },
     market = { "行情", "這個成品在拍賣場最近的價格，用來和合計比較，看自己做划不划算。",
+        "括號寫價格是多久以前的、從哪來：「3 小時前掃描」＝你自己掃的；「2 天前，會友分享」＝會友掃了分享給你。3 天以上的舊價格是橘色。",
         "怎麼有行情：找拍賣師打開拍賣場，拍賣場視窗右上角外側會多一顆「掃描行情」按鈕（右邊放不下時在左邊或視窗裡，找不到拍賣場視窗時在螢幕上方中間），按一下，工具箱就記下目前拍賣場的價格，用來估材料費和行情。",
         "拍賣場開著時，這裡「行情」旁也會有「掃描行情」可以直接按。公會裡有人掃過也會自動分享給你。",
         "裝了拍賣插件的話，也會用插件的價格。" },
@@ -1154,21 +1158,41 @@ function UI.matsCostText(est)
     return s
 end
 
--- 行情 of the product: the text, and how it was found ("addon", "scan", "single", "none").
+-- 行情 of the product: the text, how it was found ("addon", "scan", "single",
+-- "none") and whether it is old (shown in the warning colour).
+-- GF-001-D16 (owner: 「行情應該要有時間」): the price says how old it is and
+-- where it came from: 「12 銀（3 小時前掃描）」「12 銀（2 天前，會友分享）」.
 function UI.marketText(item)
-    if not item then return UI.TEXT.noMarket, "none" end
+    if not item then return UI.TEXT.noMarket, "none", false end
+    local rk = P().homeKey()
     local m = P().marketOf(item)
     if m then
-        local s = UI.money(m.price)
-        local r = m.source == "scan" and P().reference(P().homeKey(), item) or nil
-        if m.grey and r and r.newestDay then
-            s = s .. "   （" .. (P().today() - r.newestDay) .. " " .. UI.TEXT.marketOld .. "）"
-        end
-        return s, m.source
+        if m.source == "addon" then return UI.money(m.price) .. "（" .. UI.TEXT.marketAddon .. "）", "addon", false end
+        local age = P().ageOf(P().reference(rk, item), rk)
+        local when = P().ageText(age)
+        return UI.money(m.price) .. (when and ("（" .. when .. "）") or ""), m.source, age and age.old or false
     end
-    local r = P().reference(P().homeKey(), item)
-    if r and r.single then return UI.money(r.price) .. "   （" .. UI.TEXT.marketSingle .. "）", "single" end
-    return UI.TEXT.noMarket, "none"
+    local r = P().reference(rk, item)
+    if r and r.single then
+        local when = P().ageText(P().ageOf(r, rk))
+        return UI.money(r.price) .. "（" .. (when and (when .. "；") or "") .. UI.TEXT.marketSingle .. "）", "single", false
+    end
+    return UI.TEXT.noMarket, "none", false
+end
+
+-- GF-001-D16: one tooltip line about a material's price (where from, how
+-- old) and whether it is old, or nil.
+function UI.priceLine(id)
+    if not id then return nil end
+    local rk = P().homeKey()
+    local p = P().priceOf(id, rk)
+    if not p then return nil end
+    if p.source == "vendor" then return "價格：商人賣的價格", false end
+    if p.source == "addon" then return "價格：" .. UI.TEXT.marketAddon, false end
+    local age = P().ageOf(P().reference(rk, id), rk)
+    local when = P().ageText(age)
+    if not when then return nil end
+    return "價格：拍賣場，" .. when .. (age.old and "（很久以前的價格，可能不準）" or ""), age.old
 end
 
 -- One material row of the form (made once, reused while scrolling).
@@ -1191,6 +1215,12 @@ local function matRow(f, i)
         local shown = row.id and type(GameTooltip.SetItemByID) == "function" and pcall(GameTooltip.SetItemByID, GameTooltip, row.id)
         if not shown then GameTooltip:AddLine(UI.itemName(row.id) or UI.TEXT.productLoading, 1, 1, 1) end
         GameTooltip:AddLine("需要 " .. tostring(row.need or 0) .. " 個，你背包有 " .. tostring(row.have or 0) .. " 個", 1, 0.82, 0)
+        -- GF-001-D16: where the price came from and how old it is.
+        local priceLine, old = UI.priceLine(row.id)
+        if priceLine then
+            local c = old and ns.COLOR.warn or { 0.85, 0.85, 0.85 }
+            GameTooltip:AddLine(priceLine, c[1], c[2], c[3], true)
+        end
         for _, l in ipairs(UI.HINT.mat) do GameTooltip:AddLine(l, 0.85, 0.85, 0.85, true) end
         GameTooltip:Show()
         self.hintShown = UI.HINT.mat
@@ -1299,14 +1329,16 @@ local function drawPopup(keepBoxes)
         popup.feeIcon.hintExtra = { "工匠寫了免費。" }
     end
     popup.total:SetText(UI.totalText(est, d.fee))
-    local text, source = UI.marketText(d.item)
+    local text, source, old = UI.marketText(d.item)
     -- GF-006-E: no market yet and the auction house open: scan from here.
     local canScan = source == "none" and P().ah.open and true or false
     if canScan then text = UI.TEXT.noMarketOpen end
     popup.market:SetText(text)
     if canScan then popup.scanLink:Show() else popup.scanLink:Hide() end
     popup.marketSource = source
-    if source == "none" or source == "single" then ns.setTextColor(popup.market, "muted") else popup.market:SetTextColor(1, 1, 1) end
+    if old then ns.setTextColor(popup.market, "warn") -- GF-001-D16: an old price
+    elseif source == "none" or source == "single" then ns.setTextColor(popup.market, "muted")
+    else popup.market:SetTextColor(1, 1, 1) end
 end
 UI.drawPopup = drawPopup
 
@@ -1436,11 +1468,18 @@ local function createPopup()
     f.total = ns.freeText(f:CreateFontString(nil, "ARTWORK", "GameFontHighlightLarge"))
     f.total:SetPoint("TOPLEFT", f, "TOPLEFT", X, y(7) - 6)
     UI.fieldLabel(f, "行情", UI.FIELD_X, y(8) - 8)
+    -- GF-001-D16 (owner: 「前面的金幣圖案容易讓人誤會」): the words 「拍賣場價：」
+    -- instead of a coin; they carry the same hint by the mouse.
     f.marketIcon = UI.hintIcon(f, 20, UI.HINT.market)
     f.marketIcon:SetPoint("TOPLEFT", f, "TOPLEFT", X, y(8) - 6)
-    Icons.set(f.marketIcon.tex, UI.ICON.gold)
+    f.marketIcon.tex:Hide()
+    f.marketIcon.label = ns.freeText(f.marketIcon:CreateFontString(nil, "ARTWORK", ns.LABEL_FONT))
+    f.marketIcon.label:SetPoint("LEFT", f.marketIcon, "LEFT", 0, 0)
+    f.marketIcon.label:SetText(UI.TEXT.marketLabel .. "：")
+    ns.setTextColor(f.marketIcon.label, "muted")
+    f.marketIcon:SetWidth(ns.labelWidth(UI.TEXT.marketLabel .. "：") + 2)
     f.market = ns.freeText(f:CreateFontString(nil, "ARTWORK", ns.LABEL_FONT))
-    f.market:SetPoint("LEFT", f.marketIcon, "RIGHT", 6, 0)
+    f.market:SetPoint("LEFT", f.marketIcon, "RIGHT", 4, 0)
     f.scanLink = UI.textButton(f, UI.TEXT.scanName, function() P().scanNow() end)
     f.scanLink:SetPoint("LEFT", f.market, "RIGHT", 8, 0)
     f.scanLink:HookScript("OnEnter", function(self) UI.hint(self, UI.HINT.scan) end)

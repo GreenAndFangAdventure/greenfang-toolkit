@@ -641,7 +641,7 @@ function Prices.reference(rk, id, today)
     local own = {}
     for _, e in ipairs(Prices.decodeDays(Prices.items(rk)[id])) do own[e.d] = e end
     local shared = Prices.shared(rk)[id] or {}
-    local values, newest = {}, nil
+    local values, newest, newestOwn = {}, nil, false
     local single
     for day = today - Prices.REF_DAYS + 1, today do
         local o = own[day]
@@ -656,14 +656,45 @@ function Prices.reference(rk, id, today)
                 for _, x in pairs(others) do single = { price = x, day = day } end
             end
         end
-        if v then values[#values + 1] = v; newest = day end
+        if v then
+            values[#values + 1] = v; newest = day
+            -- GF-001-D16: that day has our own scan (not only folded shared days).
+            newestOwn = o ~= nil and o.m ~= nil and o.n == nil
+        end
     end
     local price = Prices.median(values)
     if not price then
         if single then return { price = single.price, newestDay = single.day, grey = true, single = true } end
         return nil
     end
-    return { price = price, newestDay = newest, grey = today - newest >= Prices.GREY_AFTER }
+    return { price = price, newestDay = newest, grey = today - newest >= Prices.GREY_AFTER, newestOwn = newestOwn }
+end
+
+-- GF-001-D16 (owner: 「行情應該要有時間」): how old a reference price is.
+-- { days, at (our last full scan's time when it is that day's own scan),
+-- own, old } or nil. Shared prices are kept per day, so they say days only.
+function Prices.ageOf(r, rk)
+    if not (r and r.newestDay) then return nil end
+    local today = Prices.today()
+    local out = { days = math.max(0, today - r.newestDay), own = r.newestOwn == true and not r.single, old = r.grey == true }
+    local last = out.own and Prices.db().scan.last
+    if type(last) == "table" and last.rk == (rk or Prices.homeKey()) and type(last.at) == "number"
+        and Prices.today(last.at) == r.newestDay then
+        out.at = last.at
+    end
+    return out
+end
+
+-- "3 小時前掃描", "今天掃描", "2 天前，會友分享", ...
+function Prices.ageText(age)
+    if not age then return nil end
+    if age.at then
+        local d = math.max(0, S().serverNow() - age.at)
+        if d < 3600 then return math.max(1, math.floor(d / 60)) .. " 分鐘前掃描" end
+        return math.floor(d / 3600) .. " 小時前掃描"
+    end
+    local when = age.days == 0 and "今天" or (age.days .. " 天前")
+    return age.own and (when .. "掃描") or (when .. "，會友分享")
 end
 
 ---------------------------------------------------------------------------

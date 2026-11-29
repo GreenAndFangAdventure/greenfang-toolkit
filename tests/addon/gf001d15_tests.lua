@@ -130,7 +130,9 @@ return function(T)
         local out = table.concat(wow.state.printed, "\n")
         ok(has(out, "送出測試訊息：成功"), out)
         ok(has(out, "自己的回音：有聽到"), out)
-        ok(has(out, "寄件人格式：名字-伺服器｜伺服器含空白：否｜伺服器和本角色相同：是"), out)
+        -- GF-001-D16: in 裸名字模式 the server writes my own name bare.
+        if wow.BARE then ok(has(out, "寄件人格式：只有名字（沒有伺服器）"), out)
+        else ok(has(out, "寄件人格式：名字-伺服器｜伺服器含空白：否｜伺服器和本角色相同：是"), out) end
         ok(has(out, "這個寄件人對得到名冊：是｜認得是自己：是"), out)
         ok(has(out, "名字不含伺服器 4 人"), out)
         ok(not has(out, "測試甲") and not has(out, "測試乙"), "no character name printed")

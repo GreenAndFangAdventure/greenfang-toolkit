@@ -216,8 +216,37 @@ function wow.defaultPlayer()
     }
 end
 
+-- GF-001-D16: 裸名字模式 (GF_BARE_NAMES=1 or run_lupa.py --bare). The realm of
+-- the owner (2026-11-28, /gftk probe share): GetGuildRosterInfo names and
+-- CHAT_MSG_ADDON senders of same-realm players carry no "-Realm"; a WHISPER
+-- addon message only arrives when its target is written the way the server
+-- knows the player (a "-Realm" it does not use is "No player named").
+local function envBare()
+    local v = rawget(_G, "GF_BARE_NAMES")
+    if v == nil and type(os) == "table" and type(os.getenv) == "function" then v = os.getenv("GF_BARE_NAMES") end
+    return v == true or v == "1"
+end
+wow.BARE = envBare()
+
+-- "Name-Realm" -> "Name" in 裸名字模式 (same realm only); else unchanged.
+function wow.serverName(name, realm)
+    if not wow.BARE or type(name) ~= "string" then return name end
+    realm = realm or (state and state.player and state.player.realm) or "測試伺服器"
+    local short, r = name:match("^([^-]+)-(.+)$")
+    if short and (r == realm or r == (realm:gsub("%s", ""))) then return short end
+    return name
+end
+
 -- One guild member per row, in GetGuildRosterInfo order.
+local defaultRosterFull
 function wow.defaultRoster()
+    local r = defaultRosterFull()
+    if wow.BARE then
+        for _, m in ipairs(r) do m.name = wow.serverName(m.name, "測試伺服器") end
+    end
+    return r
+end
+defaultRosterFull = function()
     return {
         { name = "測試甲-測試伺服器", rank = "會員", level = 32, class = "德魯伊", classToken = "DRUID",
           zone = "雷霆崖", online = true, guid = "Player-0000-0000000A" },
@@ -316,6 +345,45 @@ function wow.advance(seconds)
 end
 
 function wow.fire(event, ...)
+    if event == "PLAYER_REGEN_DISABLED" then state.regenWindow = true end
+    if event == "CHAT_MSG_ADDON" and wow.BARE then
+        -- GF-001-D16: this realm's server writes same-realm senders bare.
+        local a, b, c, d = ...
+        return wow.fireRaw(event, a, b, c, wow.serverName(d), select(5, ...))
+    end
+    return wow.fireRaw(event, ...)
+end
+
+-- GF-001-D16: several game clients in one test. Each client is its own mock
+-- state (clock, timers, frames, sent messages), its own set of globals (the
+-- installed API, its SavedVariables) and its own copy of the addon. Set one
+-- up with wow.reset + wow.login, keep wow.captureClient(), and switch with
+-- wow.useClient(c): the globals of the client left are kept in it.
+local function copyGlobals()
+    local g = {}
+    for k, v in pairs(_G) do g[k] = v end
+    return g
+end
+wow.current = nil
+function wow.captureClient()
+    local c = { state = state, G = copyGlobals() }
+    wow.current = c
+    return c
+end
+function wow.useClient(c)
+    if wow.current == c then return c end
+    if wow.current then wow.current.G = copyGlobals() end
+    local gone = {}
+    for k in pairs(_G) do if c.G[k] == nil then gone[#gone + 1] = k end end
+    for _, k in ipairs(gone) do _G[k] = nil end
+    for k, v in pairs(c.G) do _G[k] = v end
+    state = c.state
+    wow.state = state
+    wow.current = c
+    return c
+end
+
+function wow.fireRaw(event, ...)
     if event == "PLAYER_REGEN_DISABLED" then state.regenWindow = true end
     for _, f in ipairs(state.frames) do
         if f._events[event] and f._scripts.OnEvent then f._scripts.OnEvent(f, event, ...) end
@@ -638,7 +706,12 @@ function wow.installGlobals()
             RegisterAddonMessagePrefix = function(prefix) state.prefixes[prefix] = true; return 0 end,
             SendAddonMessage = function(prefix, msg, chatType, target)
                 if #msg > 255 then error("message too long") end
-                state.sent[#state.sent + 1] = { prefix = prefix, msg = msg, chatType = chatType, target = target }
+                local entry = { prefix = prefix, msg = msg, chatType = chatType, target = target }
+                -- GF-001-D16: 裸名字模式: a "-Realm" target never arrives.
+                if chatType == "WHISPER" and wow.BARE and type(target) == "string" and target:find("-", 1, true) then
+                    entry.undeliverable = true
+                end
+                state.sent[#state.sent + 1] = entry
                 return 0
             end,
         }

@@ -255,7 +255,29 @@ local function fullName(sender)
     return sender .. "-" .. realmNoSpace()
 end
 
+local rosterMember -- below
+
+-- GF-001-D16 (owner 2026-11-29: probe 「認得是自己：否」 while the echo was
+-- counted): on this realm every character has a two-part name. The roster
+-- and CHAT_MSG_ADDON give 「名字 姓氏」, UnitName("player") only 「名字」, so
+-- comparing names never found us. The roster member the sender is, by GUID,
+-- decides first; then the names (UnitName and the full name, with or
+-- without the space and the realm).
+local function nameForms(n)
+    n = str(n)
+    if n == "" then return {} end
+    return { n, (n:gsub("%s", "")) }
+end
 local function isSelf(sender)
+    local guid = ns.selfGUID and ns.selfGUID() or nil
+    local m = rosterMember(sender)
+    if m and guid and m.guid then return m.guid == guid end
+    local full = guid and ns.Data and ns.Data.fullName and ns.Data.fullName(guid) or nil
+    local bare = keyName(str(sender))
+    local bareShort = bare:match("^([^-]+)%-") or bare
+    for _, n in ipairs(nameForms(full)) do
+        if keyName(n) == bare or keyName(n) == bareShort then return true end
+    end
     local own = str((ns.call(UnitName, "player")))
     if own == "" then return false end
     local s = keyName(fullName(sender))
@@ -270,7 +292,7 @@ Comm.isSelf = isSelf
 -- Name -> member, rebuilt only when the roster snapshot changes (GF-001-D14:
 -- a scan per message cost about 1.7 ms at 1,000 members).
 local byNameFor, byName
-local function rosterMember(sender)
+rosterMember = function(sender)
     local snap = ns.Roster.current()
     if not snap then return nil end
     if byNameFor ~= snap then
@@ -451,13 +473,45 @@ function Comm.rxText()
         .. "\n" .. string.format("檢查：前綴註冊 %s｜最後送出 %s｜公會狀態 %s｜名冊 %d 人（有 GUID %d）",
         Comm.prefixText(), last and Comm.sendResultText(last.r) or "還沒送過",
         STATE_TEXT[(ns.guildState())] or "不明", n, withGuid)
+        .. "\n" .. Comm.flowText()
+end
+
+-- GF-001-D16: did recipes and the 黑箱 stock really come over? One line, no
+-- names: records taken this session by kind, our whispers and the server's
+-- "No player named" answers, whispered data that reached us, records asked
+-- again on the guild channel, and the other characters in the saved records
+-- (and how many of them have recipes).
+function Comm.others()
+    local Share = ns.Share
+    local s = Share and Share.store and Share.store()
+    local me = Share and Share.selfAuthor and Share.selfAuthor()
+    local others, withRecipes = 0, 0
+    for a, groups in pairs(s and s.rec or {}) do
+        if a ~= me then
+            others = others + 1
+            for g in pairs(groups) do
+                if type(g) == "string" and g:match("^R%d+$") then withRecipes = withRecipes + 1; break end
+            end
+        end
+    end
+    return others, withRecipes
+end
+
+function Comm.flowText()
+    local st = ns.Share and ns.Share.stats or {}
+    local others, withRecipes = Comm.others()
+    local off = ns.Share and ns.Share.whisperOff and ns.Share.whisperOff()
+    return string.format("收下的紀錄（這次登入）：配方 %d、黑箱庫存 %d、其他 %d｜密語送出 %d 則（找不到玩家 %d）、收到密語資料 %d 則、沒收到改問公會 %d 筆%s｜存檔裡別的角色 %d 位（有配方 %d 位）",
+        st.inRecipe or 0, st.inStock or 0, st.inOther or 0, st.whispered or 0, st.notFound or 0,
+        st.whisperIn or 0, st.reasked or 0, off and "（已改走公會頻道）" or "", others, withRecipes)
 end
 
 -- How a sender string is written, without the name itself.
 function Comm.senderShape(sender)
     sender = str(sender)
     local short, realm = sender:match("^([^-]+)-(.+)$")
-    if not short then return "只有名字（沒有伺服器）" end
+    -- GF-001-D16: whether the server writes 「名字 姓氏」 with the space.
+    if not short then return "只有名字（沒有伺服器）" .. (sender:find("%s") and "｜名字含空白" or "") end
     local yes = function(v) return v and "是" or "否" end
     return string.format("名字-伺服器｜伺服器含空白：%s｜伺服器和本角色相同：%s",
         yes(realm:find("%s") ~= nil), yes(realmKey(realm) == realmKey(ns.realm())))
