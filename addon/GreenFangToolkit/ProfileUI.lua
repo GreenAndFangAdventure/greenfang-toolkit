@@ -19,7 +19,7 @@ local P = function() return ns.Profile end
 ProfileUI.X, ProfileUI.W = 600, 470
 ProfileUI.ROLE_ICON = 32
 ProfileUI.ROLE_STEP = 108          -- icon + 4 + a 2-3 character name + gap
-ProfileUI.Y = { head = -40, main = -76, can = -120, share = -162, bizHead = -208, biz = -240, needs = -520 }
+ProfileUI.Y = { head = -40, main = -76, can = -120, share = -162, talent = -200, bizHead = -244, biz = -276, needs = -556 }
 ProfileUI.BIZ_ROWS, ProfileUI.BIZ_ROW = 7, 36
 ProfileUI.CARD_NAME = "GreenFangToolkit_ProfileCard"
 ProfileUI.CARD_W, ProfileUI.CARD_H = 460, 340 -- GF-011-B: +40 for 天賦
@@ -159,6 +159,15 @@ function ProfileUI.build(p)
     controls.unset = ns.OrdersUI.textButton(p, P().CLEAR_NAME, function() ProfileUI.askClear() end)
     controls.unset:SetPoint("TOPLEFT", p, "TOPLEFT", x0 + 3 * ProfileUI.ROLE_STEP, Y.main + 1)
     controls.share = ns.checkBox(p, "分享給公會", X, Y.share, function(on) P().setShare(on); ProfileUI.refresh() end)
+    -- GF-011-D: my own talents, the same summary the guild sees, and 「天賦樹」 (the game's window).
+    controls.talentLabel = fieldLabel(p, "天賦", X, Y.talent - 6)
+    controls.talentText = ns.freeText(p:CreateFontString(nil, "ARTWORK", ns.LABEL_FONT))
+    controls.talentText:SetPoint("TOPLEFT", p, "TOPLEFT", X + 70, Y.talent - 6)
+    controls.talentTree = ns.OrdersUI.textButton(p, "天賦樹", function()
+        local me = ns.Profile and ns.Profile.selfGuid()
+        if me and ns.Talents then ns.Talents.openTree(me) end
+    end, 96)
+    controls.talentTree:SetPoint("TOPLEFT", p, "TOPLEFT", X + 250, Y.talent)
     controls.bizHead = header(p, "我的業務", X, Y.bizHead)
     controls.rows = {}
     for i = 1, ProfileUI.BIZ_ROWS do controls.rows[i] = bizRow(p, i) end
@@ -211,6 +220,7 @@ function ProfileUI.refresh()
     ns.Theme.setSelected(controls.unset, false)
     if ProfileUI.hasRoles(own) then controls.unset:Enable() else controls.unset:Disable() end
     controls.share.set(own ~= nil and own.share == true)
+    ProfileUI.refreshOwnTalents()
     -- 我的業務
     local items = Pr.myBusiness()
     for i, row in ipairs(controls.rows) do
@@ -253,12 +263,28 @@ function ProfileUI.rolesText(p)
     return main, (#can > 0 and table.concat(can, "、") or (p.state == "unknown" and Pr.UNKNOWN_NAME or "無"))
 end
 
+-- GF-011-D: the own page's 天賦 line: 「14/32/5」 or 「讀不到」, 「天賦樹」 greyed in combat or without the window.
+ProfileUI.OWN_TALENT_NONE = "讀不到"
+function ProfileUI.refreshOwnTalents()
+    local T = ns.Talents
+    local me = ns.Profile and ns.Profile.selfGuid()
+    local t = T and me and T.of(me) or nil
+    controls.talentText:SetText(t and t.text or ProfileUI.OWN_TALENT_NONE)
+    local mode, why = nil, "noui"
+    if T and me then mode, why = T.treeMode(me) end
+    if mode and ns.inCombat() then mode, why = nil, "combat" end
+    controls.talentTree:SetEnabled(mode ~= nil)
+    controls.talentTree.tip = mode and nil or (T and T.TREE_TIP[why] or nil)
+end
+
 -- GF-011-B: the card's 天賦 line and 「天賦樹」 (greyed when it cannot open:
 -- no talents received, no import string, in combat, or no talent window).
 function ProfileUI.fillTalents(f, m)
     local T = ns.Talents
     local t = T and T.of(m.guid) or nil
-    f.talentText:SetText(t and t.text or P().UNKNOWN_NAME)
+    -- GF-011-D: nothing shared says so in words (my own unread talents: 未知).
+    local isMe = m.guid == (ns.Profile and ns.Profile.selfGuid())
+    f.talentText:SetText(t and t.text or ((T and not isMe) and T.NONE_TEXT or P().UNKNOWN_NAME))
     local mode, why = nil, "noui"
     if T and T.treeMode then mode, why = T.treeMode(m.guid) end
     if mode and ns.inCombat() then mode, why = nil, "combat" end

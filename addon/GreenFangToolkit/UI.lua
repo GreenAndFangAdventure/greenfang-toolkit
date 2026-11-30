@@ -749,8 +749,17 @@ function UI.fillCardTalents(f, m, x, y, inner)
     local C = UI.CARD
     local t = ns.Talents and ns.Talents.of(m.guid) or nil
     f.talents = t
-    showIf(f.head.talent, t ~= nil); showIf(f.talentSum, t ~= nil); showIf(f.talentAge, t ~= nil)
+    -- GF-011-D: someone else with nothing shared says so in words (my own unread talents stay hidden).
+    local none = not t and ns.Talents and m.guid ~= (ns.Profile and ns.Profile.selfGuid())
+    showIf(f.head.talent, t ~= nil or none); showIf(f.talentSum, t ~= nil or none); showIf(f.talentAge, t ~= nil)
     for i = 1, 4 do f.talentIcon[i]:Hide(); f.talentText[i]:Hide() end
+    if none then
+        place(f.head.talent, x, y); y = y - C.line
+        f.talentSum:SetText(ns.Talents.NONE_TEXT)
+        f.talentAge:SetText("")
+        place(f.talentSum, x, y)
+        return y - C.line - C.gap
+    end
     if not t then return y end
     place(f.head.talent, x, y); y = y - C.line
     local cx = x
@@ -1457,6 +1466,11 @@ function UI.drawActionBar()
     -- game can inspect this member), as 30 px text buttons. Officer tools
     -- are in the right-click menu.
     local list = G.barActions(m)
+    -- GF-011-D: 「天賦樹」 right under the list when this member's talents can be opened.
+    local T = ns.Talents
+    if T and T.treeMode and T.treeMode(m.guid) and not ns.inCombat() then
+        list[#list + 1] = { key = "talenttree", text = T.TREE_LABEL, fn = function(who) T.openTree(who.guid, who.name) end }
+    end
     local shown = {}
     for i = 1, UI.BAR_MAX do
         local b = bar.buttons[i]
@@ -1484,7 +1498,7 @@ function UI.drawActionBar()
         x = x + b.gfWidth + 10
     end
 end
-UI.BAR_MAX = 3
+UI.BAR_MAX = 4 -- 密語, 組隊, 查看, 天賦樹 (GF-011-D)
 UI.BAR_NAME_W = 216 -- GF-UI-M: 12 characters at 18 px
 
 -- 公會資訊: the message of the day and the guild info, with 編輯 where allowed.
