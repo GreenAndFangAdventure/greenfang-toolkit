@@ -98,7 +98,8 @@ function Ledger.new(cfg)
     l.stats = { sent = 0, received = 0, throttled = 0, dropped = 0, queuedMax = 0, capped = 0,
         -- GF-001-D16 (同步與診斷): records I put (own changes), whispers that reached
         -- me, requests answered, catch-ups asked on GUILD.
-        put = 0, whisperIn = 0, answered = 0, guildAsk = 0, heard = 0 }
+        put = 0, whisperIn = 0, answered = 0, guildAsk = 0, heard = 0,
+        lastSentAt = 0 } -- GF-001-D25: when a message last went (ns.now; 0 = not yet)
     l:resetSession()
     Ledger.list[#Ledger.list + 1] = l
     return l
@@ -386,6 +387,7 @@ function L:drain()
             end
             self.allowance = self.allowance - 1
             self.stats.sent = self.stats.sent + 1
+            self.stats.lastSentAt = now -- GF-001-D25
             self.sentThisSession = self.sentThisSession + 1
             -- Review 1-3: Share hides "No player named X" for names we just whispered.
             if item.to and Share.noteWhisper then Share.noteWhisper(target) end

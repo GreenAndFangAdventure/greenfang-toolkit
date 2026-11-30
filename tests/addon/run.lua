@@ -4982,6 +4982,11 @@ assert(loadfile(ROOT .. "/tests/addon/gfuix_tests.lua"))()({ test = test, eq = e
 -- several clients, forgeries, old clients; tests/addon/gf010d_tests.lua).
 assert(loadfile(ROOT .. "/tests/addon/gf010d_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
     ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
+-- GF-001-D25: how soon one member's action reaches another member's data and
+-- open page; merged repeats, combat, rate gates, old and new clients
+-- (tests/addon/gf001d25_tests.lua).
+assert(loadfile(ROOT .. "/tests/addon/gf001d25_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
+    ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
 ---------------------------------------------------------------------------
 
 local passed = 0

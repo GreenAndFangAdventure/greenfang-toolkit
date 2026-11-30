@@ -397,6 +397,9 @@ return function(T)
         local ns = use(w.clients.A)
         installItems()
         ok(ns.SupplyListings.create({ itemID = ITEM, direction = "offer", category = "material", quantity = 2, days = 7 }), "a listing")
+        -- GF-001-D25: the listing goes on GUILD a second later (was 30 s); an ask
+        -- within Share.RESEND of that is not answered again. Ask after it.
+        wow.advance(ns.Share.RESEND + 5)
         local rec = ns.Share.get(AID, "L")
         local from = rosterName("B", "two")
         local function ask()
