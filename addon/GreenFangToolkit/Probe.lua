@@ -1061,9 +1061,9 @@ end
 -- Auras the guides name (label: a plain name until the game gives its own).
 Probe.CAMP_AURAS = {
     { id = 1283391, label = "營火在附近" },   -- Campfire Nearby
-    { id = 1289723, label = "歡迎營火" },     -- Welcoming Campfire (the 1-minute wait)
+    { id = 1229739, label = "歡迎營火" },     -- Welcoming Campfire (CampWise checked it in the client; guides said 1289723)
     { id = 1229741, label = "營地效果" },     -- Camp Benefits (the buffs together)
-    { id = 1229451, label = "加強休息冷卻" }, -- Boosted Rest (the tent's cooldown)
+    { id = 1229451, label = "加強休息冷卻" }, -- Boosted Rest: a debuff, the tent's lockout (ID not checked by CampWise)
     { id = 429959, label = "睡袋休息" },      -- Well-Rested (Cozy Sleeping Bag)
 }
 -- Spells that build a campfire or a camp object: name and cooldown only.
