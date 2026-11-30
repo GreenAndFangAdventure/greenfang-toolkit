@@ -2188,7 +2188,7 @@ function UI.recipeMenuItems(data)
     for _, m in ipairs(data.crafters or {}) do if not m.self then others[#others + 1] = m end end
     if #others > 0 or (data.mine and O().testOn()) then
         items[#items + 1] = { text = "下單", fn = function()
-            local pick = UI.pendingCrafter
+            local pick = UI.pendingCrafter or (ns.Recipes and ns.Recipes.pickedCrafter and ns.Recipes.pickedCrafter(data))
         UI.pendingCrafter, UI.pendingMark = nil, nil
         UI.openOrder({ recipe = data.id, skill = data.skill, crafters = data.crafters, crafter = pick })
         end }

@@ -2643,9 +2643,9 @@ test("D10 recipe page: tabs per profession, rows, filter by member, empty text",
     eq(table.concat(ns.Recipes.state.skills, ","), "164,197", "every profession ticked (D22)")
     ns.Recipes.show("Player-0000-0000000C")
     eq(table.concat(ns.Recipes.state.skills, ","), "197", "member's own profession")
-    ok(has(texts(), "只看：測試丙"), "filter shown")
-    ok(ns.Recipes.clearFilterButton:IsShown(), "clear button")
-    wow.click(ns.Recipes.clearFilterButton)
+    -- GF-006-E: the 工匠 drop-down names the member and has 全部 (was 「只看：名字」 + 「全部」).
+    eq(ns.Recipes.crafterChoice:GetText(), "測試丙", "filter shown")
+    ns.Recipes.crafterChoice.choose(nil)
     eq(ns.Recipes.state.guid, nil, "filter cleared")
     ns.Recipes.searchBox:SetText("鎖甲")
     ns.Recipes.searchBox._scripts.OnTextChanged(ns.Recipes.searchBox)
@@ -4978,6 +4978,11 @@ assert(loadfile(ROOT .. "/tests/addon/gf007d_tests.lua"))()({ test = test, eq = 
 -- GF-UI-X: the 物資調度 switch cells read 「ON｜OFF」 (tests/addon/gfuix_tests.lua).
 assert(loadfile(ROOT .. "/tests/addon/gfuix_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
     ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
+-- GF-006-E: 工匠配方 search by crafter name, the 工匠 drop-down, the order starts with
+-- that crafter (tests/addon/gf006e2_tests.lua).
+assert(loadfile(ROOT .. "/tests/addon/gf006e2_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
+    ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint, shareLogin = shareLogin, shareFrom = shareFrom,
+    rMsg = rMsg, PEER = PEER, A_PEER = A_PEER, A_THIRD = A_THIRD })
 -- GF-010-D: 主分身 (a voluntary link, the main confirms; GFTKS group AL,
 -- several clients, forgeries, old clients; tests/addon/gf010d_tests.lua).
 assert(loadfile(ROOT .. "/tests/addon/gf010d_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
