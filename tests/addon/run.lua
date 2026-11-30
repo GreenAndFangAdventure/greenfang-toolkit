@@ -4955,9 +4955,13 @@ assert(loadfile(ROOT .. "/tests/addon/gf008g_tests.lua"))()({ test = test, eq = 
 -- messages are no longer dropped as not-in-roster (tests/addon/gf001d24_tests.lua).
 assert(loadfile(ROOT .. "/tests/addon/gf001d24_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
     ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
--- GF-011-D: talents seen by inspecting a guild member, kept on this computer
--- and shown as 觀察於 <date> when the member shares nothing (tests/addon/gf011d_tests.lua).
+-- GF-011-D: a member's shared talents end to end between clients; the own page's
+-- 天賦 line, 天賦樹 under the list, 對方沒有分享天賦 (tests/addon/gf011d_tests.lua).
 assert(loadfile(ROOT .. "/tests/addon/gf011d_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
+    ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
+-- GF-007-A: 同步與診斷 「野外營地（GF-007）」 reads what the game gives about
+-- a camp; nothing in combat, no listener, no timer (tests/addon/gf007a_tests.lua).
+assert(loadfile(ROOT .. "/tests/addon/gf007a_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
     ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
 ---------------------------------------------------------------------------
 
