@@ -4971,6 +4971,13 @@ assert(loadfile(ROOT .. "/tests/addon/gf007a_tests.lua"))()({ test = test, eq = 
 -- pins, the two switches and the first-time confirm; tests/addon/gf007b_tests.lua).
 assert(loadfile(ROOT .. "/tests/addon/gf007b_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
     ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
+-- GF-007-D: 營地物品對照 (no head or name wraps or overlaps in either view, an
+-- icon per object, the question mark until the client has it; tests/addon/gf007d_tests.lua).
+assert(loadfile(ROOT .. "/tests/addon/gf007d_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
+    ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
+-- GF-UI-X: the 物資調度 switch cells read 「ON｜OFF」 (tests/addon/gfuix_tests.lua).
+assert(loadfile(ROOT .. "/tests/addon/gfuix_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
+    ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
 -- GF-010-D: 主分身 (a voluntary link, the main confirms; GFTKS group AL,
 -- several clients, forgeries, old clients; tests/addon/gf010d_tests.lua).
 assert(loadfile(ROOT .. "/tests/addon/gf010d_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
