@@ -54,12 +54,13 @@ H.TEXT = {
     orders_history = { "歷史", "看已經結束的委託。" },
     orders_paste = { "匯入", "貼上網站產生的匯入碼，把網站上的訂單帶進來。" },
     -- 委託業務｜工匠配方
-    recipes_search = { "搜尋", "打配方或物品的名字，只列出符合的。" },
+    recipes_search = { "搜尋", "打配方、物品或工匠的名字，只列出符合的；打人名會列出他會做的配方。" },
     recipes_skill = { "專業", "只看某些專業的配方，可以複選。" },
     recipes_who = { "會做的人", "依會做的人篩選，例如只看在公會裡有人會的。" },
     recipes_online = { "只看在線", "只列出現在有人在線上能做的配方。" },
     recipes_active = { "接單中", "只看有工匠開放接單的配方。" },
     recipes_fee = { "工錢", "依工錢篩選，例如只看免費的。" },
+    recipes_crafter = { "工匠", "只看某位工匠會做的配方，在線的排前面；選了再按「下單」會直接指定他。" },
     recipes_all = { "全部", "現在只看一個人的配方；按這裡回到全部的人。" },
     recipes_list = { "配方清單", "公會裡有人會做的配方、誰會做、工錢多少；按列上的「下單」開始下單（在搜尋按 Enter＝第一列下單）。" },
     -- 下單
@@ -278,6 +279,7 @@ H.register("recipes", {
     { key = "recipes_online", get = function() return withLabel(ns.Recipes.onlineCheck) end },
     { key = "recipes_active", get = function() return withLabel(ns.Recipes.activeCheck) end },
     { key = "recipes_fee", get = function() return ns.Recipes.feeChoice end },
+    { key = "recipes_crafter", get = function() return ns.Recipes.crafterChoice end },
     { key = "recipes_all", get = function() return ns.Recipes.clearFilterButton end },
     { key = "recipes_list", area = function() return panel("recipes"), 20, -118, 1040, 536 end },
 })
