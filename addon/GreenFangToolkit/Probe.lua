@@ -1045,3 +1045,380 @@ function Probe.command(rest)
     end
     return probeCommand2(rest)
 end
+
+---------------------------------------------------------------------------
+-- GF-007-A 野外營地: what this client tells an AddOn about a camp. Read when
+-- 同步與診斷 opens (and on 更新), never on a timer, never in combat; no
+-- event is listened to (the camp events are only checked for existence with
+-- the same register-then-unregister as the main probe). Everything is read
+-- only: auras, spell names and cooldowns, vignettes and area POIs of the
+-- current map, whether the own position can be read (the coordinates are not
+-- kept), rest state. The spell IDs come from public guides (Warcraft Tavern
+-- camping guide, read 2026-11-30); a screenshot beside a camp confirms them.
+-- Evidence: research note GF-007-A.md.
+---------------------------------------------------------------------------
+
+-- Auras the guides name (label: a plain name until the game gives its own).
+Probe.CAMP_AURAS = {
+    { id = 1283391, label = "營火在附近" },   -- Campfire Nearby
+    { id = 1229739, label = "歡迎營火" },     -- Welcoming Campfire (CampWise checked it in the client; guides said 1289723)
+    { id = 1229741, label = "營地效果" },     -- Camp Benefits (the buffs together)
+    { id = 1229451, label = "加強休息冷卻" }, -- Boosted Rest: a debuff, the tent's lockout (ID not checked by CampWise)
+    { id = 429959, label = "睡袋休息" },      -- Well-Rested (Cozy Sleeping Bag)
+}
+-- Spells that build a campfire or a camp object: name and cooldown only.
+Probe.CAMP_SPELLS = {
+    { id = 1229737, label = "基本營火" }, { id = 1283400, label = "熟練營火" }, { id = 1291341, label = "專家營火" },
+    { id = 1229432, label = "營帳" }, { id = 1230564, label = "法力之泉" }, { id = 1230171, label = "磨刀輪" },
+    { id = 1229517, label = "營地椅" }, { id = 1263425, label = "陣營旗幟" },
+}
+Probe.CAMP_APIS = {
+    "C_UnitAuras.GetPlayerAuraBySpellID", "C_UnitAuras.GetAuraDataByIndex", "C_UnitAuras.GetBuffDataByIndex",
+    "C_UnitAuras.GetUnitAuras", "C_Spell.GetSpellInfo", "C_Spell.GetSpellName", "C_Spell.GetSpellCooldown",
+    "C_VignetteInfo.GetVignettes", "C_VignetteInfo.GetVignetteInfo", "C_VignetteInfo.GetVignettePosition",
+    "C_AreaPoiInfo.GetAreaPOIForMap", "C_AreaPoiInfo.GetAreaPOIInfo", "C_Map.GetBestMapForUnit",
+    "C_Map.GetPlayerMapPosition", "IsResting", "GetXPExhaustion", "GetRestState", "UnitXPMax", "GetTime",
+    "UnitAura", "UnitBuff",
+}
+Probe.CAMP_EVENTS = { "UNIT_AURA", "PLAYER_UPDATE_RESTING", "UPDATE_EXHAUSTION", "VIGNETTES_UPDATED",
+    "VIGNETTE_MINIMAP_UPDATED", "AREA_POIS_UPDATED", "SPELL_UPDATE_COOLDOWN", "UNIT_SPELLCAST_SUCCEEDED" }
+Probe.CAMP_MAX = { buffs = 40, vignettes = 15, pois = 8, globals = 12 }
+
+do -- /gftk probe checks these names too
+    local have = {}
+    for _, a in ipairs(Probe.APIS) do have[a] = true end
+    for _, a in ipairs(Probe.CAMP_APIS) do if not have[a] then Probe.APIS[#Probe.APIS + 1] = a end end
+end
+
+local function clock()
+    local f = rawget(_G, "GetTime")
+    if type(f) == "function" then
+        local ok, v = pcall(f)
+        if ok and type(plain(v)) == "number" then return v end
+    end
+    return nil
+end
+
+-- true, results... / false, "nil" (missing) or "err".
+local function call(path, ...)
+    local fn = Probe.resolve(path)
+    if type(fn) ~= "function" then return false, "nil" end
+    local res = { pcall(fn, ...) }
+    if not res[1] then return false, "err" end
+    return true, unpack(res, 2, table.maxn(res))
+end
+
+-- One aura -> { name, id, stacks, duration, left } (nil fields when secret or missing).
+local function auraShape(a, now)
+    if type(a) ~= "table" or isSecret(a) then return nil end
+    local r = { name = plain(a.name), id = plain(a.spellId), stacks = plain(a.applications) }
+    local dur, exp = plain(a.duration), plain(a.expirationTime)
+    r.duration = type(dur) == "number" and dur or nil
+    if type(exp) == "number" and exp > 0 and now then r.left = math.max(0, exp - now)
+    elseif r.duration == 0 then r.left = 0 end
+    return r
+end
+Probe.auraShape = auraShape
+
+-- Names in _G that look like a camp API (not Campaign); once per session.
+local campGlobals
+local function globals()
+    if campGlobals then return campGlobals end
+    local found = {}
+    local ok = pcall(function()
+        for k, v in pairs(_G) do
+            if type(k) == "string" then
+                local l = k:lower()
+                if (l:find("camp", 1, true) and not l:find("campaign", 1, true))
+                    or (k:match("^C_") and l:find("rest", 1, true) and not l:find("restrict", 1, true)) then
+                    found[#found + 1] = k .. "=" .. type(v)
+                    if #found >= 40 then break end
+                end
+            end
+        end
+    end)
+    table.sort(found)
+    while #found > Probe.CAMP_MAX.globals do table.remove(found) end
+    campGlobals = ok and found or { "err" }
+    return campGlobals
+end
+function Probe.resetCampGlobals() campGlobals = nil end
+
+-- nil, "combat" in combat; otherwise the result, also kept in db.probe.camp.
+function Probe.camp()
+    if Probe.inCombat() then return nil, "combat" end
+    local now = clock()
+    local r = { at = ns.now() }
+    -- What the client has.
+    local missing = {}
+    for _, path in ipairs(Probe.CAMP_APIS) do
+        if Probe.resolve(path) == nil then missing[#missing + 1] = path end
+    end
+    r.missingApis = missing
+    probeFrame = probeFrame or CreateFrame("Frame")
+    local missingEv = {}
+    for _, e in ipairs(Probe.CAMP_EVENTS) do
+        if pcall(probeFrame.RegisterEvent, probeFrame, e) then pcall(probeFrame.UnregisterEvent, probeFrame, e)
+        else missingEv[#missingEv + 1] = e end
+    end
+    r.missingEvents = missingEv
+    -- The guides' camp auras on me.
+    r.auras = {}
+    local byID = Probe.resolve("C_UnitAuras.GetPlayerAuraBySpellID")
+    for _, a in ipairs(Probe.CAMP_AURAS) do
+        local e = { id = a.id, label = a.label }
+        local okN, name = call("C_Spell.GetSpellName", a.id)
+        e.spellName = okN and plain(name) or nil
+        if type(byID) ~= "function" then e.state = "nofn"
+        else
+            local ok, aura = pcall(byID, a.id)
+            if not ok then e.state = "err"
+            elseif aura == nil then e.state = "no"
+            elseif isSecret(aura) then e.state = "secret"
+            else
+                e.state = "yes"
+                e.aura = auraShape(aura, now)
+                e.fields = Probe.fields(aura)
+            end
+        end
+        r.auras[#r.auras + 1] = e
+    end
+    -- Every buff on me (IDs and names find the camp buffs the guides missed).
+    local byIndex = Probe.resolve("C_UnitAuras.GetBuffDataByIndex") or Probe.resolve("C_UnitAuras.GetAuraDataByIndex")
+    if type(byIndex) ~= "function" then r.buffs = "nofn"
+    else
+        local list = {}
+        for i = 1, Probe.CAMP_MAX.buffs do
+            local ok, aura = pcall(byIndex, "player", i, "HELPFUL")
+            if not ok then list.err = true; break end
+            if aura == nil then break end
+            list[#list + 1] = auraShape(aura, now) or { secret = true }
+            if not list.fields then list.fields = Probe.fields(aura) end
+        end
+        r.buffs = list
+    end
+    -- Camp spells: does the client know the ID, its name, its cooldown left.
+    r.spells = {}
+    for _, s in ipairs(Probe.CAMP_SPELLS) do
+        local e = { id = s.id, label = s.label }
+        local okN, name = call("C_Spell.GetSpellName", s.id)
+        if okN then e.state = plain(name) and "yes" or "no" else e.state = name end -- "nil" / "err"
+        e.name = okN and plain(name) or nil
+        if e.state == "yes" then
+            local okC, cd = call("C_Spell.GetSpellCooldown", s.id)
+            if okC and isSecret(cd) then e.cdLeft = "secret"
+            elseif okC and type(cd) == "table" then
+                local start, dur = plain(cd.startTime), plain(cd.duration)
+                if type(start) == "number" and type(dur) == "number" then
+                    e.cdLeft = (dur > 0 and now) and math.max(0, start + dur - now) or 0
+                end
+            end
+        end
+        r.spells[#r.spells + 1] = e
+    end
+    -- Where I am: the map, and whether the position can be read (no coordinates kept).
+    local okM, mapID = call("C_Map.GetBestMapForUnit", "player")
+    mapID = okM and plain(mapID) or nil
+    r.mapID = mapID
+    if type(mapID) == "number" then
+        local okP, pos = call("C_Map.GetPlayerMapPosition", mapID, "player")
+        if okP then r.position = (pos ~= nil and not isSecret(pos)) and "yes" or "no" else r.position = pos end
+    end
+    -- Vignettes (the minimap's special marks): is a campfire one of them?
+    local okV, guids = call("C_VignetteInfo.GetVignettes")
+    if not okV then r.vignettes = guids -- "nil" / "err"
+    elseif type(guids) ~= "table" or isSecret(guids) then r.vignettes = "none"
+    else
+        local v = { n = #guids }
+        for i = 1, math.min(#guids, Probe.CAMP_MAX.vignettes) do
+            local okI, info = call("C_VignetteInfo.GetVignetteInfo", guids[i])
+            if okI and type(info) == "table" and not isSecret(info) then
+                local e = { name = plain(info.name), id = plain(info.vignetteID), type = plain(info.type),
+                    atlas = plain(info.atlasName), minimap = plain(info.onMinimap), worldMap = plain(info.onWorldMap) }
+                if type(mapID) == "number" then
+                    local okP, pos = call("C_VignetteInfo.GetVignettePosition", guids[i], mapID)
+                    e.pos = okP and pos ~= nil
+                end
+                v[#v + 1] = e
+                v.fields = v.fields or Probe.fields(info)
+            end
+        end
+        r.vignettes = v
+    end
+    -- Area POIs on this map (names only).
+    if type(mapID) == "number" then
+        local okA, ids = call("C_AreaPoiInfo.GetAreaPOIForMap", mapID)
+        if not okA then r.pois = ids
+        elseif type(ids) ~= "table" or isSecret(ids) then r.pois = "none"
+        else
+            local p = { n = #ids }
+            for i = 1, math.min(#ids, Probe.CAMP_MAX.pois) do
+                local okI, info = call("C_AreaPoiInfo.GetAreaPOIInfo", mapID, ids[i])
+                if okI and type(info) == "table" and not isSecret(info) then p[#p + 1] = plain(info.name) or "?" end
+            end
+            r.pois = p
+        end
+    end
+    -- Rest: in a rest area, rested XP and its share of the level.
+    local okR, resting = call("IsResting")
+    r.resting = okR and plain(resting) or nil
+    local okX, xp = call("GetXPExhaustion")
+    r.restXP = okX and plain(xp) or nil
+    local okU, max = call("UnitXPMax", "player")
+    max = okU and plain(max) or nil
+    if type(r.restXP) == "number" and type(max) == "number" and max > 0 then
+        r.restPct = math.floor(r.restXP * 1000 / max + 0.5) / 10
+    end
+    local okS, _, stateName = call("GetRestState")
+    r.restState = okS and plain(stateName) or nil
+    r.globals = globals()
+    local p = Probe.store()
+    if p then p.camp = r end
+    return r
+end
+
+local function mmss(sec)
+    if type(sec) ~= "number" then return "?" end
+    sec = math.floor(sec + 0.5)
+    if sec >= 3600 then
+        return string.format("%d:%02d:%02d", math.floor(sec / 3600), math.floor((sec % 3600) / 60), sec % 60)
+    end
+    return string.format("%d:%02d", math.floor(sec / 60), sec % 60)
+end
+Probe.mmss = mmss
+
+local function yesNo(v) return v == true and "是" or v == false and "否" or "不明" end
+
+-- Plain-language lines for 同步與診斷 (and the copy text).
+function Probe.campLines(r)
+    local out = {}
+    local function nofn(what) return "這個用戶端沒有" .. what end
+    -- Auras.
+    local parts = {}
+    for _, e in ipairs(r.auras or {}) do
+        if e.state == "nofn" then parts = { nofn("查增益的功能") }; break end
+        local s
+        if e.state == "yes" then
+            local a = e.aura or {}
+            s = "有" .. ((a.left and a.left > 0) and ("，剩 " .. mmss(a.left)) or (a.duration == 0 and "，不會到期" or ""))
+                .. ((a.duration and a.duration > 0) and ("／共 " .. mmss(a.duration)) or "")
+        elseif e.state == "no" then s = "沒有"
+        elseif e.state == "secret" then s = "有但遊戲不給看"
+        else s = "讀取出錯" end
+        parts[#parts + 1] = string.format("%s%s #%d：%s", e.label,
+            e.spellName and ("「" .. e.spellName .. "」") or "", e.id, s)
+    end
+    out[#out + 1] = "營地增益：" .. table.concat(parts, "｜")
+    -- Every buff.
+    if r.buffs == "nofn" then
+        out[#out + 1] = "身上的增益：" .. nofn("逐一讀增益的功能")
+    elseif type(r.buffs) == "table" then
+        local b = {}
+        for _, a in ipairs(r.buffs) do
+            if a.secret then b[#b + 1] = "（遊戲不給看）"
+            else
+                b[#b + 1] = string.format("%s #%s %s", tostring(a.name or "?"), tostring(a.id or "?"),
+                    (a.left and a.left > 0) and ("剩 " .. mmss(a.left)) or "不到期")
+            end
+        end
+        out[#out + 1] = string.format("身上的增益 %d 個%s：%s", #r.buffs, r.buffs.err and "（讀到一半出錯）" or "",
+            #b > 0 and table.concat(b, "、") or "沒有")
+    end
+    -- Spells.
+    local sp = {}
+    for _, s in ipairs(r.spells or {}) do
+        if s.state == "nil" then sp = { nofn("查法術名稱的功能") }; break end
+        local t = s.label .. " #" .. s.id .. "："
+        if s.state == "yes" then
+            t = t .. "「" .. s.name .. "」" .. (s.cdLeft == "secret" and "，冷卻遊戲不給看"
+                or type(s.cdLeft) == "number" and (s.cdLeft > 0 and ("，冷卻剩 " .. mmss(s.cdLeft)) or "，沒在冷卻") or "")
+        elseif s.state == "no" then t = t .. "這個用戶端查不到"
+        else t = t .. "讀取出錯" end
+        sp[#sp + 1] = t
+    end
+    out[#out + 1] = "營地法術：" .. table.concat(sp, "｜")
+    -- Map marks.
+    local v, vt = r.vignettes, nil
+    if v == "nil" then vt = nofn("小地圖特殊標記的功能")
+    elseif v == "err" then vt = "讀取出錯"
+    elseif v == "none" then vt = "沒有"
+    elseif type(v) == "table" then
+        local items = {}
+        for _, e in ipairs(v) do
+            items[#items + 1] = string.format("%s（#%s，類型 %s，小地圖 %s，世界地圖 %s，%s）", tostring(e.name or "?"),
+                tostring(e.id or "?"), tostring(e.type or "?"), yesNo(e.minimap), yesNo(e.worldMap),
+                e.pos == true and "有座標" or e.pos == false and "沒座標" or "座標不明")
+        end
+        vt = string.format("%d 個%s", v.n or 0, #items > 0 and ("：" .. table.concat(items, "、")) or "")
+    else vt = "不明" end
+    local pt
+    if r.pois == nil then pt = "不明（不知道在哪張地圖）"
+    elseif r.pois == "nil" then pt = nofn("區域標記的功能")
+    elseif r.pois == "err" then pt = "讀取出錯"
+    elseif r.pois == "none" then pt = "沒有"
+    else pt = string.format("%d 個%s", r.pois.n or 0, #r.pois > 0 and ("：" .. table.concat(r.pois, "、")) or "") end
+    out[#out + 1] = "小地圖特殊標記：" .. vt .. "｜區域標記：" .. pt
+    -- Position and rest.
+    local pos
+    if r.mapID then
+        pos = string.format("地圖 %s，自己的座標%s", tostring(r.mapID),
+            r.position == "yes" and "讀得到" or r.position == "no" and "讀不到" or "讀取出錯")
+    else
+        pos = Probe.resolve("C_Map.GetBestMapForUnit") and "不知道在哪張地圖" or nofn("查目前地圖的功能")
+    end
+    out[#out + 1] = string.format("位置：%s｜在休息區：%s｜休息經驗：%s%s%s", pos, yesNo(r.resting),
+        type(r.restXP) == "number" and tostring(r.restXP) or "沒有",
+        r.restPct and ("（本級的 " .. r.restPct .. "%）") or "",
+        r.restState and ("｜休息狀態「" .. r.restState .. "」") or "")
+    -- Client.
+    local miss = {}
+    if #(r.missingApis or {}) > 0 then miss[#miss + 1] = "缺功能 " .. table.concat(r.missingApis, "、") end
+    if #(r.missingEvents or {}) > 0 then miss[#miss + 1] = "缺事件 " .. table.concat(r.missingEvents, "、") end
+    out[#out + 1] = "用戶端：" .. (#miss > 0 and table.concat(miss, "｜") or "營地相關的功能與事件都有")
+        .. "｜名稱像營地的全域：" .. ((r.globals and #r.globals > 0) and table.concat(r.globals, "、") or "沒有")
+    return out
+end
+
+Probe.CAMP_HOW = "在營火旁坐下一分鐘，等「歡迎營火」倒數結束後按「更新」，再截圖這一段。"
+
+-- 同步與診斷 「野外營地（GF-007）」: probe now (out of combat) and say it plainly.
+function Probe.campDiagText()
+    local r = Probe.camp()
+    local head
+    if not r then
+        local p = Probe.store(true)
+        r = p and p.camp
+        head = "戰鬥中不探測，脫離戰鬥後按「更新」。"
+        if not r then return head end
+        head = head .. "以下是 " .. (ns.localTime and ns.localTime(r.at) or tostring(r.at)) .. " 的結果。"
+    else
+        head = "以下是遊戲實際給工具箱的營地資料。" .. Probe.CAMP_HOW
+    end
+    local lines = Probe.campLines(r)
+    table.insert(lines, 1, head)
+    return table.concat(lines, "\n")
+end
+
+-- The copy text (/gftk probe copy) gets the last camp result too.
+do
+    local text = Probe.text
+    function Probe.text(...)
+        local s = text(...)
+        local p = ns.db and ns.db.probe
+        if type(p) == "table" and type(p.camp) == "table" then
+            s = s .. "\ncamp " .. (ns.localTime and ns.localTime(p.camp.at) or tostring(p.camp.at)) .. "\n"
+                .. table.concat(Probe.campLines(p.camp), "\n")
+        end
+        return s
+    end
+end
+
+-- /gftk probe (main) records the camp too.
+do
+    local run = Probe.run
+    function Probe.run(kind, ...)
+        local r, why = run(kind, ...)
+        if r and kind ~= "bank" then pcall(Probe.camp) end
+        return r, why
+    end
+end

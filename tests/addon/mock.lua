@@ -24,6 +24,11 @@ TOC_FILES[#TOC_FILES + 1] = "GuildBank.lua" -- GF-017 (appended, like the TOC)
 TOC_FILES[#TOC_FILES + 1] = "GuildBankUI.lua"
 TOC_FILES[#TOC_FILES + 1] = "Help.lua" -- GF-UI-R (appended, like the TOC)
 TOC_FILES[#TOC_FILES + 1] = "HelpText.lua"
+TOC_FILES[#TOC_FILES + 1] = "CampData.lua" -- GF-007-C
+TOC_FILES[#TOC_FILES + 1] = "Camp.lua" -- GF-007-B (appended, like the TOC)
+TOC_FILES[#TOC_FILES + 1] = "CampMap.lua"
+TOC_FILES[#TOC_FILES + 1] = "CampUI.lua"
+TOC_FILES[#TOC_FILES + 1] = "Alts.lua" -- GF-010-D (appended, like the TOC)
 wow.TOC_FILES = TOC_FILES
 
 ---------------------------------------------------------------------------
@@ -145,6 +150,8 @@ local function newObject(kind, name)
         self._scripts[what] = old and function(...) old(...); fn(...) end or fn
     end
     function methods.RegisterEvent(self, e) self._events[e] = true end
+    -- GF-007-B: a unit event is fired by the tests with its unit; no filter here.
+    function methods.RegisterUnitEvent(self, e) self._events[e] = true end
     function methods.UnregisterEvent(self, e) self._events[e] = nil end
     function methods.SetText(self, t) self._text = t or "" end
     function methods.GetText(self) return self._text end

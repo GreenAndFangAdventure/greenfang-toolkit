@@ -37,6 +37,7 @@ Talents.READ_DELAY = 2   -- seconds after a talent event before reading
 Talents.LINK_TYPE = "talentbuild"
 Talents.LINK_COLOR = "ffffd000"
 Talents.HEAD = "天賦"
+Talents.NONE_TEXT = "對方沒有分享天賦" -- GF-011-D: a member with no T record (no toolkit, or nothing received yet)
 Talents.LINK_LABEL = "天賦連結"
 
 local b36, unb36 = ns.Share.b36, ns.Share.unb36
@@ -526,15 +527,27 @@ function Talents.summaryLine()
         d.import and (#d.import .. " 字") or "無", Talents.canLink({ import = d.import, specID = d.specID }) and "可" or "不可")
 end
 
+-- GF-011-D: how many members' talents this computer holds, and the newest one's time (the author's).
 function Talents.diagText()
-    local got = 0
+    local got, newest = 0, nil
     local S = ns.Share
     local s = S and S.store()
     if s then
         local me = S.selfAuthor()
-        for a, groups in pairs(s.rec) do if a ~= me and groups[Talents.GROUP] then got = got + 1 end end
+        for a, groups in pairs(s.rec) do
+            local r = a ~= me and groups[Talents.GROUP]
+            if r then
+                got = got + 1
+                if type(r.t) == "number" and (not newest or r.t > newest) then newest = r.t end
+            end
+        end
     end
-    return string.format("%s｜收到天賦 %d 位", Talents.summaryLine(), got)
+    local when = "還沒收到"
+    if newest and date then
+        local ok, d = pcall(date, "%m/%d %H:%M", newest)
+        when = "最近一次 " .. (ok and type(d) == "string" and d or "?")
+    end
+    return string.format("%s｜收到會友天賦 %d 位（%s）", Talents.summaryLine(), got, when)
 end
 
 ---------------------------------------------------------------------------
@@ -571,6 +584,11 @@ function Talents.onEvent(event)
         if ns.Share.store() then ns.Share.ownChanged() end
         if Talents.onChanged then pcall(Talents.onChanged) end
     end)
+end
+-- GF-011-D: the own page's 天賦 line follows a talent change.
+Talents.onChanged = function()
+    local P = ns.ProfileUI
+    if P and P.controls and P.controls.talentText then P.refreshOwnTalents() end
 end
 local events = CreateFrame("Frame")
 for _, e in ipairs(Talents.EVENTS) do pcall(events.RegisterEvent, events, e) end

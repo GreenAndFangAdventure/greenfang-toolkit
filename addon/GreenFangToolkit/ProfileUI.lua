@@ -19,7 +19,8 @@ local P = function() return ns.Profile end
 ProfileUI.X, ProfileUI.W = 600, 470
 ProfileUI.ROLE_ICON = 32
 ProfileUI.ROLE_STEP = 108          -- icon + 4 + a 2-3 character name + gap
-ProfileUI.Y = { head = -40, main = -76, can = -120, share = -162, bizHead = -208, biz = -240, needs = -520 }
+-- GF-010-D: 主分身 under 天賦; 我的業務 and 個人需求 move down 38 px.
+ProfileUI.Y = { head = -40, main = -76, can = -120, share = -162, talent = -200, alt = -238, bizHead = -282, biz = -314, needs = -594 }
 ProfileUI.BIZ_ROWS, ProfileUI.BIZ_ROW = 7, 36
 ProfileUI.CARD_NAME = "GreenFangToolkit_ProfileCard"
 ProfileUI.CARD_W, ProfileUI.CARD_H = 460, 340 -- GF-011-B: +40 for 天賦
@@ -159,6 +160,25 @@ function ProfileUI.build(p)
     controls.unset = ns.OrdersUI.textButton(p, P().CLEAR_NAME, function() ProfileUI.askClear() end)
     controls.unset:SetPoint("TOPLEFT", p, "TOPLEFT", x0 + 3 * ProfileUI.ROLE_STEP, Y.main + 1)
     controls.share = ns.checkBox(p, "分享給公會", X, Y.share, function(on) P().setShare(on); ProfileUI.refresh() end)
+    -- GF-011-D: my own talents, the same summary the guild sees, and 「天賦樹」 (the game's window).
+    controls.talentLabel = fieldLabel(p, "天賦", X, Y.talent - 6)
+    controls.talentText = ns.freeText(p:CreateFontString(nil, "ARTWORK", ns.LABEL_FONT))
+    controls.talentText:SetPoint("TOPLEFT", p, "TOPLEFT", X + 70, Y.talent - 6)
+    controls.talentTree = ns.OrdersUI.textButton(p, "天賦樹", function()
+        local me = ns.Profile and ns.Profile.selfGuid()
+        if me and ns.Talents then ns.Talents.openTree(me) end
+    end, 96)
+    controls.talentTree:SetPoint("TOPLEFT", p, "TOPLEFT", X + 250, Y.talent)
+    -- GF-010-D: 主分身 (my main, or my alts, and who names me), 「設定」 opens the 主分身 window.
+    controls.altLabel = fieldLabel(p, "主分身", X, Y.alt - 6)
+    controls.altText = ns.freeText(p:CreateFontString(nil, "ARTWORK", ns.LABEL_FONT))
+    controls.altText:SetPoint("TOPLEFT", p, "TOPLEFT", X + 70, Y.alt - 6)
+    if controls.altText.SetWidth then controls.altText:SetWidth(270) end
+    if controls.altText.SetWordWrap then controls.altText:SetWordWrap(false) end
+    controls.altSet = ns.OrdersUI.textButton(p, "設定", function()
+        if ns.Alts and not ns.inCombat() then ns.Alts.openWindow() end
+    end, 96)
+    controls.altSet:SetPoint("TOPLEFT", p, "TOPLEFT", X + 350, Y.alt)
     controls.bizHead = header(p, "我的業務", X, Y.bizHead)
     controls.rows = {}
     for i = 1, ProfileUI.BIZ_ROWS do controls.rows[i] = bizRow(p, i) end
@@ -211,6 +231,8 @@ function ProfileUI.refresh()
     ns.Theme.setSelected(controls.unset, false)
     if ProfileUI.hasRoles(own) then controls.unset:Enable() else controls.unset:Disable() end
     controls.share.set(own ~= nil and own.share == true)
+    ProfileUI.refreshOwnTalents()
+    ProfileUI.refreshAlts()
     -- 我的業務
     local items = Pr.myBusiness()
     for i, row in ipairs(controls.rows) do
@@ -253,12 +275,41 @@ function ProfileUI.rolesText(p)
     return main, (#can > 0 and table.concat(can, "、") or (p.state == "unknown" and Pr.UNKNOWN_NAME or "無"))
 end
 
+-- GF-011-D: the own page's 天賦 line: 「14/32/5」 or 「讀不到」, 「天賦樹」 greyed in combat or without the window.
+ProfileUI.OWN_TALENT_NONE = "讀不到"
+function ProfileUI.refreshOwnTalents()
+    local T = ns.Talents
+    local me = ns.Profile and ns.Profile.selfGuid()
+    local t = T and me and T.of(me) or nil
+    controls.talentText:SetText(t and t.text or ProfileUI.OWN_TALENT_NONE)
+    local mode, why = nil, "noui"
+    if T and me then mode, why = T.treeMode(me) end
+    if mode and ns.inCombat() then mode, why = nil, "combat" end
+    controls.talentTree:SetEnabled(mode ~= nil)
+    controls.talentTree.tip = mode and nil or (T and T.TREE_TIP[why] or nil)
+end
+
+-- GF-010-D: the own page's 主分身 line and 「設定」 (greyed in combat).
+ProfileUI.ALT_COMBAT_TIP = "戰鬥中不能改"
+function ProfileUI.refreshAlts()
+    if not controls.altText then return end
+    local A = ns.Alts
+    if not A then controls.altText:SetText(""); controls.altSet:Hide(); return end
+    controls.altText:SetText(A.mineText())
+    local combat = ns.inCombat()
+    controls.altSet:SetEnabled(not combat and A.own() ~= nil)
+    controls.altSet.tip = combat and ProfileUI.ALT_COMBAT_TIP or nil
+    A.notify()
+end
+
 -- GF-011-B: the card's 天賦 line and 「天賦樹」 (greyed when it cannot open:
 -- no talents received, no import string, in combat, or no talent window).
 function ProfileUI.fillTalents(f, m)
     local T = ns.Talents
     local t = T and T.of(m.guid) or nil
-    f.talentText:SetText(t and t.text or P().UNKNOWN_NAME)
+    -- GF-011-D: nothing shared says so in words (my own unread talents: 未知).
+    local isMe = m.guid == (ns.Profile and ns.Profile.selfGuid())
+    f.talentText:SetText(t and t.text or ((T and not isMe) and T.NONE_TEXT or P().UNKNOWN_NAME))
     local mode, why = nil, "noui"
     if T and T.treeMode then mode, why = T.treeMode(m.guid) end
     if mode and ns.inCombat() then mode, why = nil, "combat" end
@@ -281,6 +332,9 @@ function ProfileUI.openCard(m)
         f.name:SetPoint("TOPLEFT", f, "TOPLEFT", 74, -50)
         f.info = ns.freeText(f:CreateFontString(nil, "ARTWORK", ns.LABEL_FONT))
         f.info:SetPoint("TOPLEFT", f, "TOPLEFT", 74, -74)
+        -- GF-010-D: 「X 的分身」 or 「分身 A、B」 (confirmed links only).
+        f.altText = ns.freeText(f:CreateFontString(nil, "ARTWORK", ns.LABEL_FONT))
+        f.altText:SetPoint("TOPLEFT", f, "TOPLEFT", 74, -96)
         fieldLabel(f, "主職責", 24, -118)
         f.mainIcon = f:CreateTexture(nil, "ARTWORK"); f.mainIcon:SetSize(28, 28)
         f.mainIcon:SetPoint("TOPLEFT", f, "TOPLEFT", 100, -112)
@@ -326,6 +380,9 @@ function ProfileUI.openCard(m)
     f.name:SetText(ns.shortName(m.name))
     f.name:SetTextColor(color[1], color[2], color[3])
     f.info:SetText(string.format("等級 %s　%s　%s", tostring(m.level or "?"), str(m.race), str(m.class)))
+    local alt = ns.Alts and ns.Alts.cardText(m.guid) or nil
+    f.altText:SetText(alt or "")
+    if alt then f.altText:Show() else f.altText:Hide() end
     local p = P().roles(m.guid)
     local mainName, canNames = ProfileUI.rolesText(p)
     if p.main then

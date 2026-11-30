@@ -156,7 +156,7 @@ test("fresh install creates schema v2 defaults", function()
     local db = GreenFangToolkitDB
     eq(db.schema, "gf.toolkit", "schema")
     eq(db.schemaVersion, 2, "schemaVersion")
-    eq(db.addonVersion, "0.16.31", "addonVersion")
+    eq(db.addonVersion, "0.16.32", "addonVersion")
     eq(db.sync.enabled, true, "sync.enabled default")
     eq(db.sync.noticeShown, false, "noticeShown before login")
     eq(#db.sync.outbox, 0, "outbox empty")
@@ -182,7 +182,7 @@ test("TOC declares the agreed names and loads every file", function()
     ok(toc:find("## Interface: 16001", 1, true), "Interface")
     ok(toc:find("## Title: 綠皮冒險工具箱", 1, true), "Title")
     ok(toc:find("## Author: 綠皮與獠牙冒險事務所", 1, true), "Author")
-    ok(toc:find("## Version: 0.16.31", 1, true), "Version")
+    ok(toc:find("## Version: 0.16.32", 1, true), "Version")
     ok(toc:find("## SavedVariables: GreenFangToolkitDB\r?\n"), "SavedVariables")
     local listed = {}
     for line in toc:gmatch("[^\r\n]+") do
@@ -454,7 +454,7 @@ test("unknown fields in an existing v2 table are preserved", function()
         sync = { enabled = false, noticeShown = true, outbox = {} },
     } })
     eq(GreenFangToolkitDB.futureModule.keep, true, "unknown field kept")
-    eq(GreenFangToolkitDB.addonVersion, "0.16.31", "addonVersion updated")
+    eq(GreenFangToolkitDB.addonVersion, "0.16.32", "addonVersion updated")
     eq(GreenFangToolkitDB.sync.enabled, true, "old off ignored (D-015)")
 end)
 
@@ -504,7 +504,7 @@ test("TSV/JSON export keep the v0.3.1 format", function()
     local s = ns.Roster.current()
     local json = ns.Export.jsonParts(s)
     eq(#json, 1, "one part")
-    ok(json[1]:find('^{"schema":"gfguildroster.report","schemaVersion":1,"addonVersion":"0.16.31"'), "json header")
+    ok(json[1]:find('^{"schema":"gfguildroster.report","schemaVersion":1,"addonVersion":"0.16.32"'), "json header")
     ok(json[1]:find('"part":1,"partCount":1', 1, true), "parts")
     ok(json[1]:find('"onlineAtCapture":true', 1, true), "member online in manual export")
     ok(not json[1]:find('"guid":', 1, true), "no guid in v1 export")
@@ -665,7 +665,7 @@ test("sleepingbag: Horde route data is complete and marked unverified", function
     eq(route.steps[3].zone, "石爪山脈", "third stop is Stonetalon")
 end)
 
-test("sleepingbag: module visible for Horde, hidden for Alliance", function()
+test("sleepingbag: module visible for Horde, hidden for Alliance (冒險指南 keeps 野外營地)", function()
     wow.reset()
     local ns = wow.login(ADDON_DIR)
     SlashCmdList.GREENFANGTOOLKIT("")
@@ -675,7 +675,11 @@ test("sleepingbag: module visible for Horde, hidden for Alliance", function()
     wow.reset({ player = alliance })
     ns = wow.login(ADDON_DIR)
     SlashCmdList.GREENFANGTOOLKIT("")
-    eq(shownNav(ns), "profile,directory,crafting,logistics,adventure", "Alliance has no route yet (冒險指南 hidden)")
+    -- GF-007-B: 野外營地 is for both factions, so 冒險指南 stays, without 睡袋指南.
+    eq(shownNav(ns), "profile,directory,crafting,logistics,adventure,handbook", "Alliance: 冒險指南 for 野外營地")
+    local pages = {}
+    for _, d in ipairs(ns.Framework.pagesOf("handbook")) do pages[#pages + 1] = d.id end
+    eq(table.concat(pages, ","), "camp", "Alliance has no route yet: only 野外營地")
 end)
 
 test("sleepingbag: RPG hides coordinates until revealed; normal shows all", function()
@@ -732,7 +736,7 @@ test("sleepingbag: back, finish and reset", function()
     for _ = 1, n do ok(SB.complete(), "complete") end
     ok(SB.isFinished(), "finished")
     eq(SB.complete(), false, "nothing left")
-    ok(SB.pageText():find("舒適睡袋", 1, true), "reward shown")
+    ok(SB.pageText():find("舒適的睡袋", 1, true), "reward shown") -- GF-008-G: the zhTW item name
     ok(SB.back(), "back from finished")
     eq(SB.state().step, n, "on last step again")
     SB.reset()
@@ -2700,7 +2704,7 @@ test("D10 diag window: sections, sharing stats, export moved here, /gftk sync st
     ok(has(all, "GF Sync 只是補充來源"), "site note")
     ok(has(all, "記錄 ") and has(all, "這次登入：送出"), "sharing statistics")
     ok(has(all, "掃描時間："), "roster scan")
-    ok(has(all, "工具箱 0.16.31"), "version")
+    ok(has(all, "工具箱 0.16.32"), "version")
     wow.click(ns.Diag.exportJSONButton)
     ok(_G.GreenFangToolkit_ExportWindow and _G.GreenFangToolkit_ExportWindow:IsShown(), "export from the window")
     GreenFangToolkitDB.settings.minimapAngle = 10
@@ -3852,8 +3856,10 @@ test("D19 roster tooltips: one profession over its icon, short member tooltip el
     ns.UI.showRowTooltip(peer, nil)
     local tip = ns.UI.rosterCardText() -- GF-UI-I: the member tooltip is a card
     ok(tip:find("鍛造 280 / 300　配方 2 個", 1, true), "member tooltip: " .. tip)
+    -- GF-011-D: 「天賦 對方沒有分享天賦」 (the member shares no talents) is the one line allowed to say 分享.
+    local rest = tip:gsub("天賦 對方沒有分享天賦", "")
     for _, gone in ipairs({ "更新時間", "本人", "分享", "點", "前", "技能點數未知" }) do
-        ok(not tip:find(gone, 1, true), "no " .. gone)
+        ok(not rest:find(gone, 1, true), "no " .. gone)
     end
     -- Names only: the icon tooltip is the name.
     local named = rowFor(ns, "測試丙-測試伺服器")
@@ -4944,9 +4950,30 @@ assert(loadfile(ROOT .. "/tests/addon/gfuiv3_tests.lua"))()({ test = test, eq = 
 -- when every option is on; clicked again then, everything off (tests/addon/gfuiw_tests.lua).
 assert(loadfile(ROOT .. "/tests/addon/gfuiw_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
     ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
+-- GF-008-G: every sleeping bag step has a 任務 line (交 / 接 by name); the
+-- client's quest titles first, the route's table when it has none; the must-have
+-- warnings are in the data (tests/addon/gf008g_tests.lua).
+assert(loadfile(ROOT .. "/tests/addon/gf008g_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
+    ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
 -- GF-001-D24: with the realm unknown (ns.realm() == ""), a guild member's
 -- messages are no longer dropped as not-in-roster (tests/addon/gf001d24_tests.lua).
 assert(loadfile(ROOT .. "/tests/addon/gf001d24_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
+    ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
+-- GF-011-D: a member's shared talents end to end between clients; the own page's
+-- 天賦 line, 天賦樹 under the list, 對方沒有分享天賦 (tests/addon/gf011d_tests.lua).
+assert(loadfile(ROOT .. "/tests/addon/gf011d_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
+    ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
+-- GF-007-A: 同步與診斷 「野外營地（GF-007）」 reads what the game gives about
+-- a camp; nothing in combat, no listener, no timer (tests/addon/gf007a_tests.lua).
+assert(loadfile(ROOT .. "/tests/addon/gf007a_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
+    ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
+-- GF-007-B: 野外營地 (my fire, the members' fires through GFTKS CF, the map
+-- pins, the two switches and the first-time confirm; tests/addon/gf007b_tests.lua).
+assert(loadfile(ROOT .. "/tests/addon/gf007b_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
+    ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
+-- GF-010-D: 主分身 (a voluntary link, the main confirms; GFTKS group AL,
+-- several clients, forgeries, old clients; tests/addon/gf010d_tests.lua).
+assert(loadfile(ROOT .. "/tests/addon/gf010d_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
     ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
 ---------------------------------------------------------------------------
 
