@@ -72,6 +72,17 @@ Share.GONE_KEEP = 14 * 86400      -- author missing from the roster this long
 Share.LOGIN_DELAY = 20
 Share.ZONE_EVERY = 300
 Share.CHANGE_DELAY = 30
+-- GF-001-D25 (owner 2026-11-30: 「下單跟做變動，感覺要一段時間才會更新」): an
+-- own change made by hand (刊登, 交易條件, 申領, 核准, 備註, 保管人名單, 職責,
+-- 天賦) goes out QUICK_DELAY after it instead of CHANGE_DELAY; clicks within
+-- that second are one message. The same group goes again no sooner than
+-- QUICK_GAP after its last quick send, so a run of changes is at most one
+-- send of that record every QUICK_GAP seconds (the client allows 10 messages
+-- a prefix, then 1 a second; our queue keeps to 8, then 0.9 a second).
+-- What the game changes by itself (bags, recipe lists, skill points, the
+-- supply snapshot) keeps CHANGE_DELAY: it can change often and is long.
+Share.QUICK_DELAY = 1
+Share.QUICK_GAP = 5
 -- Per-login catch-up and storage scale with the roster (GF-001-D14,
 -- EVAL-1000 §3.1 and §3.4); these are the minimums.
 Share.MAX_INDEX_ASKS = 60         -- or 0.6 per roster member
@@ -112,7 +123,9 @@ local stats = { sent = 0, received = 0, throttled = 0, dropped = 0, relayed = 0,
     inRecipe = 0, inStock = 0, inOther = 0, whisperIn = 0, notFound = 0, reasked = 0, outStock = 0,
     -- GF-001-D17 (同步與診斷): 調貨看板 listing records (L) of mine sent, of
     -- others taken, and when one came last (server time; 0 = not this session).
-    outList = 0, inList = 0, lastListAt = 0 } -- GF-FIX-A: replies dropped after someone else answered; own data re-published
+    outList = 0, inList = 0, lastListAt = 0,
+    -- GF-001-D25 (同步與診斷): when a message of ours last went (ns.now; 0 = not yet).
+    lastSentAt = 0 } -- GF-FIX-A: replies dropped after someone else answered; own data re-published
 Share.stats = stats
 
 -- GF-001-D16: one received record, by kind (配方 R<n>, 黑箱庫存 KS*, other).
@@ -815,11 +828,52 @@ function Share.observeOwn()
     return out
 end
 
+-- GF-001-D25: when my own records go out. ownDue[key] = the time (ns.now)
+-- the one pending send of key fires; a sooner request replaces a later one, a
+-- later request waits for the sooner one. quickAt[key] = the last quick send.
+-- sentT[g] = the t of my record g that last went out this way, so a slower
+-- timer firing after a quick send does not send the same record again.
+local ownDue, quickAt, sentT = {}, {}, {}
+local function ownSchedule(key, quick, fn)
+    local now = ns.now()
+    local due
+    if quick then
+        due = math.max(now + Share.QUICK_DELAY, (quickAt[key] or -math.huge) + Share.QUICK_GAP)
+    else
+        due = now + Share.CHANGE_DELAY
+    end
+    local cur = ownDue[key]
+    if cur and cur <= due then return end -- one comes sooner already
+    ownDue[key] = due
+    ns.after(due - now, function()
+        if ownDue[key] ~= due then return end -- replaced by a sooner one
+        ownDue[key] = nil
+        if quick then quickAt[key] = ns.now() end
+        fn()
+    end)
+end
+-- 同步與診斷: own sends waiting, and how soon the first one goes.
+function Share.ownPending()
+    local n, soonest = 0, nil
+    local now = ns.now()
+    for _, due in pairs(ownDue) do
+        n = n + 1
+        if not soonest or due - now < soonest then soonest = due - now end
+    end
+    return n, soonest and math.max(0, soonest) or nil
+end
+
+-- A group whose own changes are made by hand (its codec says quick = true).
+function Share.isQuick(g)
+    local codec = type(g) == "string" and Share.codecFor(g) or nil
+    return codec ~= nil and codec.quick == true
+end
+
 -- Store one of our own records (recipes, phase 2). Returns "stored" when the
--- value changed (it goes out after Share.CHANGE_DELAY), "same" when only the
+-- value changed (it goes out after Share.CHANGE_DELAY, or Share.QUICK_DELAY
+-- when quick or the group is a quick one: GF-001-D25), "same" when only the
 -- time moved forward, or another Share.offer result.
-local recipeTimers = {}
-function Share.ownRecord(g, v)
+function Share.ownRecord(g, v, quick)
     local a = Share.selfAuthor()
     if not a or not v or not store() then return "unknown" end
     local s = store()
@@ -833,10 +887,11 @@ function Share.ownRecord(g, v)
     if r == "confirm" then return "same" end
     if r ~= "new" then return r end
     if before and before.h == h then return "same" end
-    if mayShare() and not recipeTimers[g] then
-        recipeTimers[g] = true
-        ns.after(Share.CHANGE_DELAY, function()
-            recipeTimers[g] = nil
+    if mayShare() then
+        ownSchedule("rec|" .. g, quick or Share.isQuick(g), function()
+            local cur = store() and Share.get(a, g)
+            if cur and sentT[g] == cur.t then return end -- this copy went out already
+            sentT[g] = cur and cur.t or nil
             Share.sendRecord(a, g, true)
         end)
     end
@@ -1022,6 +1077,7 @@ drain = function()
             if item.tag then tagged[item.tag] = (tagged[item.tag] or 1) - 1 end
             allowance = allowance - 1
             stats.sent = stats.sent + 1
+            stats.lastSentAt = now -- GF-001-D25
             if item.to then
                 stats.whispered = stats.whispered + 1
                 noteSentWhisper(ns.keyName(item.to.name), item.to.a)
@@ -1535,18 +1591,18 @@ function Share.login()
     return true
 end
 
-local changeTimer = false
+-- GF-001-D25: quick = a change made by hand (職責, 天賦): it goes out
+-- Share.QUICK_DELAY after it (Share.QUICK_GAP after the last quick one), not
+-- Share.CHANGE_DELAY. A new zone (at most every ZONE_EVERY) goes after 1 s,
+-- as before. Whichever is due first observes everything and sends what changed.
 local lastZoneAt
-function Share.ownChanged(zoneOnly)
+function Share.ownChanged(zoneOnly, quick)
     if not mayShare() then return end
     if zoneOnly then
         if lastZoneAt and ns.now() - lastZoneAt < Share.ZONE_EVERY then return end
         lastZoneAt = ns.now()
     end
-    if changeTimer then return end
-    changeTimer = true
-    ns.after(zoneOnly and 1 or Share.CHANGE_DELAY, function()
-        changeTimer = false
+    ownSchedule("own", zoneOnly or quick, function()
         if not mayShare() then return end
         local a = Share.selfAuthor()
         for _, g in ipairs(Share.observeOwn()) do Share.sendRecord(a, g, true) end
@@ -2062,7 +2118,8 @@ function Share.resetSession()
     for k in pairs(pending) do pending[k] = nil end
     allowance, lastTick, draining = Share.ALLOWANCE, nil, false
     qid, catalogParts, wantIndex, wantRecords = nil, {}, {}, {}
-    changeTimer, lastZoneAt, flushPending = false, nil, false
+    lastZoneAt, flushPending = nil, false
+    for _, t in ipairs({ ownDue, quickAt, sentT }) do for k in pairs(t) do t[k] = nil end end -- GF-001-D25
     controlQueued, tagged, lastPrune = 0, {}, 0 -- GF-FIX-A
     for k in pairs(healFloor) do healFloor[k] = nil end
     for k in pairs(stats) do stats[k] = 0 end

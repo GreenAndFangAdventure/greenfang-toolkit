@@ -156,7 +156,7 @@ test("fresh install creates schema v2 defaults", function()
     local db = GreenFangToolkitDB
     eq(db.schema, "gf.toolkit", "schema")
     eq(db.schemaVersion, 2, "schemaVersion")
-    eq(db.addonVersion, "0.16.33", "addonVersion")
+    eq(db.addonVersion, "0.16.34", "addonVersion")
     eq(db.sync.enabled, true, "sync.enabled default")
     eq(db.sync.noticeShown, false, "noticeShown before login")
     eq(#db.sync.outbox, 0, "outbox empty")
@@ -182,7 +182,7 @@ test("TOC declares the agreed names and loads every file", function()
     ok(toc:find("## Interface: 16001", 1, true), "Interface")
     ok(toc:find("## Title: 綠皮冒險工具箱", 1, true), "Title")
     ok(toc:find("## Author: 綠皮與獠牙冒險事務所", 1, true), "Author")
-    ok(toc:find("## Version: 0.16.33", 1, true), "Version")
+    ok(toc:find("## Version: 0.16.34", 1, true), "Version")
     ok(toc:find("## SavedVariables: GreenFangToolkitDB\r?\n"), "SavedVariables")
     local listed = {}
     for line in toc:gmatch("[^\r\n]+") do
@@ -454,7 +454,7 @@ test("unknown fields in an existing v2 table are preserved", function()
         sync = { enabled = false, noticeShown = true, outbox = {} },
     } })
     eq(GreenFangToolkitDB.futureModule.keep, true, "unknown field kept")
-    eq(GreenFangToolkitDB.addonVersion, "0.16.33", "addonVersion updated")
+    eq(GreenFangToolkitDB.addonVersion, "0.16.34", "addonVersion updated")
     eq(GreenFangToolkitDB.sync.enabled, true, "old off ignored (D-015)")
 end)
 
@@ -504,7 +504,7 @@ test("TSV/JSON export keep the v0.3.1 format", function()
     local s = ns.Roster.current()
     local json = ns.Export.jsonParts(s)
     eq(#json, 1, "one part")
-    ok(json[1]:find('^{"schema":"gfguildroster.report","schemaVersion":1,"addonVersion":"0.16.33"'), "json header")
+    ok(json[1]:find('^{"schema":"gfguildroster.report","schemaVersion":1,"addonVersion":"0.16.34"'), "json header")
     ok(json[1]:find('"part":1,"partCount":1', 1, true), "parts")
     ok(json[1]:find('"onlineAtCapture":true', 1, true), "member online in manual export")
     ok(not json[1]:find('"guid":', 1, true), "no guid in v1 export")
@@ -2643,9 +2643,9 @@ test("D10 recipe page: tabs per profession, rows, filter by member, empty text",
     eq(table.concat(ns.Recipes.state.skills, ","), "164,197", "every profession ticked (D22)")
     ns.Recipes.show("Player-0000-0000000C")
     eq(table.concat(ns.Recipes.state.skills, ","), "197", "member's own profession")
-    ok(has(texts(), "只看：測試丙"), "filter shown")
-    ok(ns.Recipes.clearFilterButton:IsShown(), "clear button")
-    wow.click(ns.Recipes.clearFilterButton)
+    -- GF-006-E: the 工匠 drop-down names the member and has 全部 (was 「只看：名字」 + 「全部」).
+    eq(ns.Recipes.crafterChoice:GetText(), "測試丙", "filter shown")
+    ns.Recipes.crafterChoice.choose(nil)
     eq(ns.Recipes.state.guid, nil, "filter cleared")
     ns.Recipes.searchBox:SetText("鎖甲")
     ns.Recipes.searchBox._scripts.OnTextChanged(ns.Recipes.searchBox)
@@ -2704,7 +2704,7 @@ test("D10 diag window: sections, sharing stats, export moved here, /gftk sync st
     ok(has(all, "GF Sync 只是補充來源"), "site note")
     ok(has(all, "記錄 ") and has(all, "這次登入：送出"), "sharing statistics")
     ok(has(all, "掃描時間："), "roster scan")
-    ok(has(all, "工具箱 0.16.33"), "version")
+    ok(has(all, "工具箱 0.16.34"), "version")
     wow.click(ns.Diag.exportJSONButton)
     ok(_G.GreenFangToolkit_ExportWindow and _G.GreenFangToolkit_ExportWindow:IsShown(), "export from the window")
     GreenFangToolkitDB.settings.minimapAngle = 10
@@ -4978,9 +4978,24 @@ assert(loadfile(ROOT .. "/tests/addon/gf007d_tests.lua"))()({ test = test, eq = 
 -- GF-UI-X: the 物資調度 switch cells read 「ON｜OFF」 (tests/addon/gfuix_tests.lua).
 assert(loadfile(ROOT .. "/tests/addon/gfuix_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
     ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
+-- GF-006-E: 工匠配方 search by crafter name, the 工匠 drop-down, the order starts with
+-- that crafter (tests/addon/gf006e2_tests.lua).
+assert(loadfile(ROOT .. "/tests/addon/gf006e2_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
+    ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint, shareLogin = shareLogin, shareFrom = shareFrom,
+    rMsg = rMsg, PEER = PEER, A_PEER = A_PEER, A_THIRD = A_THIRD })
 -- GF-010-D: 主分身 (a voluntary link, the main confirms; GFTKS group AL,
 -- several clients, forgeries, old clients; tests/addon/gf010d_tests.lua).
 assert(loadfile(ROOT .. "/tests/addon/gf010d_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
+    ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
+-- GF-001-D25: how soon one member's action reaches another member's data and
+-- open page; merged repeats, combat, rate gates, old and new clients
+-- (tests/addon/gf001d25_tests.lua).
+assert(loadfile(ROOT .. "/tests/addon/gf001d25_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
+    ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
+-- GF-UI-Y: 職工名冊's three drop-downs by the mouse (the frame on top at a
+-- point takes the click), also after the toolkit went behind the map and back
+-- (tests/addon/gfuiy_tests.lua).
+assert(loadfile(ROOT .. "/tests/addon/gfuiy_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
     ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
 ---------------------------------------------------------------------------
 

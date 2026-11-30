@@ -436,7 +436,8 @@ local here -- the dungeon codes I am in (Adv.onEnterWorld), R-16.16 / R-16.22
 Adv.ledger = ns.Ledger.new({
     id = "adventure", prefix = Adv.PREFIX, burst = 6, refill = 0.5, loginDelay = 35,
     validAuthor = validAuthor, validGroup = function(g) return g == "T" or g == "W" or g == "A" end,
-    validValue = validValue, selfAuthor = function() return S().selfAuthor() end, changeDelay = 2,
+    validValue = validValue, selfAuthor = function() return S().selfAuthor() end,
+    changeDelay = 1, -- GF-001-D25 (was 2): out within about a second; clicks within it are one message
     onChange = function() cache.version = -1; if Adv.onChanged then Adv.onChanged() end; Adv.changed() end,
     mergeSelf = function(g, v) return Adv.mergeSelf(g, v) end,
 })

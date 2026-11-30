@@ -370,11 +370,12 @@ local function work(b, budget)
             local ids = skill and Share.decoded(a, g)
             if ids and b.check then ids = Recipes.onlySkill(ids, skill) end -- D21
             if ids and #ids > 0 then
-                local p = b.out[skill] or { crafters = {}, recipes = {} }
+                local p = b.out[skill] or { crafters = {}, recipes = {}, idsOf = {} }
                 b.out[skill] = p
                 local who = { name = m.name, guid = m.guid, online = m.online == true, t = rec.t,
                     relayed = not rec.fromAuthor and m.guid ~= b.selfGuid, self = m.guid == b.selfGuid }
                 p.crafters[#p.crafters + 1] = who
+                if m.guid then p.idsOf[m.guid] = ids end -- GF-006-E: the same list, no copy
                 for _, id in ipairs(ids) do
                     local list = p.recipes[id]
                     if not list then list = {}; p.recipes[id] = list end
@@ -463,6 +464,59 @@ local function searchKey(name)
     if not k then k = ns.keyName(name); searchKeys[name] = k end
     return k
 end
+-- GF-006-E (owner: 「下單配方應該也要有人名可以搜尋與篩選」): 搜尋 also
+-- matches the crafters' short names (ns.shortName, any part, any case). The
+-- names that match are found once per profession and query over the
+-- profession's crafters (at most one entry per member), cached on that
+-- profession's index table: a new index (shared data or roster changed)
+-- starts a new cache. A recipe whose name does not match is kept when one of
+-- those crafters knows it, and then lists only them.
+local nameHits = setmetatable({}, { __mode = "k" })
+function Recipes.crafterKey(name)
+    local k = searchKeys["" .. tostring(name)]
+    if not k then k = ns.keyName(ns.shortName(name)); searchKeys["" .. tostring(name)] = k end
+    return k
+end
+-- The reverse lookup: crafter GUID -> { [recipe id] = true }. The index
+-- build keeps each crafter's id list (p.idsOf, the list it already had); a
+-- set is made from it for a crafter the first time one is asked for, and
+-- kept until that profession's index is replaced.
+local idSets = setmetatable({}, { __mode = "k" })
+Recipes.reverseBuilds = 0 -- id sets made (tests)
+function Recipes.idsOf(p, guid)
+    local c = idSets[p]
+    if not c then c = {}; idSets[p] = c end
+    local set = c[guid]
+    if set then return set end
+    set = {}
+    local list = p.idsOf and p.idsOf[guid]
+    if list then
+        for _, id in ipairs(list) do set[id] = true end
+    else -- an index without idsOf: look through it once for this crafter
+        for id, who in pairs(p.recipes) do
+            for _, m in ipairs(who) do if m.guid == guid then set[id] = true; break end end
+        end
+    end
+    c[guid] = set
+    Recipes.reverseBuilds = Recipes.reverseBuilds + 1
+    return set
+end
+function Recipes.nameHits(p, q)
+    local c = nameHits[p]
+    if not c then c = {}; nameHits[p] = c end
+    local hits = c[q]
+    if hits then return hits end
+    hits = { n = 0, guid = {}, ids = {} }
+    for _, m in ipairs(p.crafters) do
+        if m.guid and Recipes.crafterKey(m.name):find(q, 1, true) then
+            hits.guid[m.guid] = true; hits.n = hits.n + 1
+            for id in pairs(Recipes.idsOf(p, m.guid)) do hits.ids[id] = true end
+        end
+    end
+    c[q] = hits
+    return hits
+end
+
 function Recipes.rows(index, skill, query, onlyGuid, opts)
     local p = index[skill]
     local rows = {}
@@ -470,13 +524,19 @@ function Recipes.rows(index, skill, query, onlyGuid, opts)
     opts = opts or {}
     if opts.who == "none" then return rows end
     local q = ns.keyName(query)
+    local hits = q ~= "" and Recipes.nameHits(p, q) or nil
+    local byName = hits and hits.n > 0 and hits.guid or nil
+    local onlyIds = onlyGuid and Recipes.idsOf(p, onlyGuid) or nil
     for id, who in pairs(p.recipes) do
+        if not onlyIds or onlyIds[id] then
         local name = Recipes.name(id)
-        if q == "" or searchKey(name):find(q, 1, true) then
+        local nameMatch = q == "" or searchKey(name):find(q, 1, true)
+        if nameMatch or (byName and hits.ids[id]) then
             local list, mine = {}, false
             for _, m in ipairs(who) do
                 if m.self then mine = true end
-                local keep = (not onlyGuid or m.guid == onlyGuid)
+                local keep = (nameMatch or byName[m.guid])
+                    and (not onlyGuid or m.guid == onlyGuid)
                     and (not opts.online or m.online)
                     and (opts.who ~= "others" or not m.self)
                     and (not opts.active or (ns.Orders and ns.Orders.isActive(m.guid, skill)))
@@ -485,9 +545,11 @@ function Recipes.rows(index, skill, query, onlyGuid, opts)
             if #list > 0 and (opts.who ~= "mine" or mine) then
                 -- GF-006-B (R-4.2): active crafters first (active+online, active, online, others).
                 if ns.Orders and #list > 1 then ns.Orders.sortCrafters(list, skill) end
-                local row = { id = id, name = name, crafters = list, mine = mine, skill = skill } -- online first
+                local row = { id = id, name = name, crafters = list, mine = mine, skill = skill, -- online first
+                    byName = not nameMatch or nil } -- GF-006-E: found by a crafter's name
                 if not opts.fee or Recipes.feeMatches(Recipes.rowFee(row), opts.fee) then rows[#rows + 1] = row end
             end
+        end
         end
     end
     table.sort(rows, function(a, b)
@@ -963,11 +1025,33 @@ function Recipes.orderTipLines(data)
         { Recipes.ORDER_HINT, 1, 0.82, 0 } }
 end
 Recipes.ORDER_HINT = "按右邊的「下單」：開始下單"
+-- GF-006-E: the crafter an order starts with when the list was narrowed to
+-- people: the one picked in 工匠, else the only crafter (not me) a name search
+-- found. nil = the order popup chooses as before.
+function Recipes.pickedCrafter(data)
+    if current.guid and current.guid ~= ns.Data.player().guid then
+        for _, m in ipairs((data and data.crafters) or {}) do
+            if m.guid == current.guid then return Share.authorOf(m.guid) end
+        end
+    end
+    if data and data.byName then
+        local only
+        for _, m in ipairs(data.crafters or {}) do
+            if not m.self then
+                if only then return nil end
+                only = m
+            end
+        end
+        return only and Share.authorOf(only.guid) or nil
+    end
+    return nil
+end
+
 function Recipes.pressOrder(row)
     local data = row and row.data
     local action = Recipes.rowAction(data)
     if action == "order" then
-        local pick = ns.OrdersUI.pendingCrafter
+        local pick = ns.OrdersUI.pendingCrafter or Recipes.pickedCrafter(data)
         ns.OrdersUI.pendingCrafter, ns.OrdersUI.pendingMark = nil, nil
         return ns.OrdersUI.openOrder({ recipe = data.id, skill = data.skill, crafters = data.crafters, crafter = pick })
     elseif action == "fee" then
@@ -1043,6 +1127,35 @@ function Recipes.whoFilter()
     return "none"
 end
 
+-- GF-006-E: 工匠 drop-down: 全部, then every member with shared recipes in
+-- the index (the index is built from the roster, so someone who left is not
+-- there), online first, then by name. Cached on the index table.
+Recipes.CRAFTER_ALL = "全部"
+local crafterOpts = setmetatable({}, { __mode = "k" })
+function Recipes.crafterOptions(index)
+    if not index then return { { value = nil, text = Recipes.CRAFTER_ALL } } end
+    local cached = crafterOpts[index]
+    if cached then return cached end
+    local seen, list = {}, {}
+    for _, p in pairs(index) do
+        for _, m in ipairs(p.crafters or {}) do
+            if m.guid and not seen[m.guid] then
+                seen[m.guid] = true
+                list[#list + 1] = { value = m.guid, text = ns.shortName(m.name), online = m.online == true,
+                    key = Recipes.crafterKey(m.name) }
+            end
+        end
+    end
+    table.sort(list, function(a, b)
+        if a.online ~= b.online then return a.online end
+        if a.key ~= b.key then return a.key < b.key end
+        return a.value < b.value
+    end)
+    table.insert(list, 1, { value = nil, text = Recipes.CRAFTER_ALL })
+    crafterOpts[index] = list
+    return list
+end
+
 -- GF-UI-B: 2-4 characters on the button.
 function Recipes.whoSummary()
     local w = Recipes.whoFilter()
@@ -1106,7 +1219,7 @@ function Recipes.shownRows() return shownRows end
 -- GF-UI-B (GF-UI-A §2.3 item 2): short names in the middle of the list,
 -- never sentences; with no profession ticked, a grey profession icon.
 Recipes.BUILDING_TEXT = "整理中"
-Recipes.EMPTY_TEXT = { none = "沒有配方", noSkill = "未選專業", noMatch = "找不到" }
+Recipes.EMPTY_TEXT = { none = "沒有配方", noSkill = "未選專業", noMatch = "找不到符合的配方或工匠" }
 local function setEmpty(text, icon)
     emptyLine:SetText(text or "")
     if Recipes.emptyIcon then
@@ -1140,6 +1253,31 @@ function Recipes.refresh()
     current.skills = chosen
     if Recipes.skillChoice then Recipes.skillChoice.refreshText() end
     if Recipes.whoChoice then Recipes.whoChoice.refreshText() end
+    if Recipes.crafterChoice then
+        local items = Recipes.crafterOptions(index)
+        if current.guid then
+            local found = false
+            for _, it in ipairs(items) do if it.value == current.guid then found = true end end
+            if not found then
+                -- Opened on a member who shares no recipes (roster 看配方): name
+                -- them on the button; someone not in the roster is dropped.
+                local name
+                for _, m in ipairs((ns.Roster.current() or { members = {} }).members) do
+                    if m.guid == current.guid then name = m.name end
+                end
+                if name then
+                    local copy = {}
+                    for i, it in ipairs(items) do copy[i] = it end
+                    copy[#copy + 1] = { value = current.guid, text = ns.shortName(name) }
+                    items = copy
+                else
+                    current.guid = nil
+                end
+            end
+        end
+        if Recipes.crafterChoice.items ~= items then Recipes.crafterChoice.setItems(items) end
+        Recipes.crafterChoice.setValue(current.guid)
+    end
     local opts = { online = current.online, who = Recipes.whoFilter(), active = current.active, fee = current.fee }
     local rows = Recipes.rowsFor(index, chosen, current.query, current.guid, opts)
     shownRows = rows
@@ -1172,16 +1310,15 @@ function Recipes.refresh()
         for _, m in ipairs((ns.Roster.current() or { members = {} }).members) do
             if m.guid == current.guid then name = m.name end
         end
-        -- GF-UI-B: 「只看：名字」 and a short 「全部」 button (was 「看全部的人」).
-        filterLine:SetText("只看：" .. ns.shortName(name or "?"))
-        clearFilter:Show()
-    else
-        filterLine:SetText(#chosen > 0 and string.format("%d 個配方", #rows) or "")
-        clearFilter:Hide()
+        -- GF-006-E: the 工匠 drop-down shows the name (and has 全部); the
+        -- line keeps the count (was 「只看：名字」 and a 「全部」 button).
     end
+    filterLine:SetText(#chosen > 0 and string.format("%d 個配方", #rows) or "")
+    clearFilter:Hide()
 end
 
 Recipes.SEARCH_DELAY = 0.15
+Recipes.SEARCH_HINT = "配方或人名"
 
 -- Open the page, optionally on one member (GUID) and one profession (then
 -- only that one is ticked).
@@ -1224,6 +1361,7 @@ local FILTER_Y2 = FILTER_Y - 38
 -- columns 250 px apart; a field name at the column's x, its control 80 px
 -- further (room for 4 characters); check boxes at the column's x.
 Recipes.COLS, Recipes.CONTROL_DX = { 22, 272, 522, 772 }, 80
+Recipes.CRAFTER_W = 130
 
 local function build(p)
     local C, DX = Recipes.COLS, Recipes.CONTROL_DX
@@ -1245,6 +1383,14 @@ local function build(p)
         self:ClearFocus(); Recipes.orderFirst()
     end)
     Recipes.searchBox = search
+    -- GF-006-E: a grey hint in the empty box: names of crafters work too.
+    Recipes.searchHint = ns.freeText(search:CreateFontString(nil, "ARTWORK", ns.FIELD_FONT))
+    Recipes.searchHint:SetPoint("LEFT", search, "LEFT", 8, 0)
+    Recipes.searchHint:SetText(Recipes.SEARCH_HINT)
+    ns.setTextColor(Recipes.searchHint, "disabled")
+    search:HookScript("OnTextChanged", function(self)
+        if str(self:GetText()) == "" then Recipes.searchHint:Show() else Recipes.searchHint:Hide() end
+    end)
     label(p, "專業", C[2])
     -- GF-001-D22: check boxes (several professions at once), with icons.
     Recipes.skillChoice = ns.multiChoiceButton(p, 130, C[2] + DX, FILTER_Y, Recipes.skillOptions,
@@ -1261,8 +1407,16 @@ local function build(p)
     label(p, "工錢", C[3], FILTER_Y2)
     Recipes.feeChoice = ns.choiceButton(p, 130, C[3] + DX, FILTER_Y2, function() return Recipes.FEE_OPTIONS end,
         function(v) current.fee = v; Recipes.refresh() end, "工錢不限")
+    -- GF-006-E: 工匠 (one member's recipes) in the fourth column; the count after it.
+    label(p, "工匠", C[4])
+    Recipes.crafterChoice = ns.Widgets.dropdown(p, Recipes.CRAFTER_W, function(v)
+        current.guid = v; Recipes.refresh()
+    end)
+    Recipes.crafterChoice:SetPoint("TOPLEFT", p, "TOPLEFT", C[4] + DX, FILTER_Y)
+    Recipes.crafterChoice.emptyText = Recipes.CRAFTER_ALL
+    Recipes.crafterChoice.setItems(Recipes.crafterOptions(nil))
     filterLine = ns.freeText(p:CreateFontString(nil, "ARTWORK", ns.FIELD_FONT))
-    filterLine:SetPoint("TOPLEFT", p, "TOPLEFT", C[4], FILTER_Y - 5)
+    filterLine:SetPoint("TOPLEFT", p, "TOPLEFT", C[4] + DX + Recipes.CRAFTER_W + 10, FILTER_Y - 5)
     filterLine:SetJustifyH("LEFT")
     clearFilter = ns.OrdersUI.textButton(p, "全部", function() current.guid = nil; Recipes.refresh() end)
     clearFilter:SetPoint("TOPLEFT", p, "TOPLEFT", 960, FILTER_Y - 1)

@@ -173,7 +173,7 @@ local function publish(now)
             if g == Profile.GROUP then ns.Share.sendRecord(a, g, true) end
         end
     else
-        ns.Share.ownChanged()
+        ns.Share.ownChanged(nil, true) -- GF-001-D25: set by hand, out within about a second
     end
 end
 
@@ -510,6 +510,7 @@ end
 -- GF Sync leaves it out of member.share (not uploaded).
 ns.Share.registerGroup({
     name = "ROLES",
+    quick = true, -- GF-001-D25: changed by hand; goes out within about a second
     ["local"] = true,
     tomb = true,
     match = function(g) return g == Profile.GROUP end,

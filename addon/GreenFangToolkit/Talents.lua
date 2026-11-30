@@ -581,7 +581,8 @@ function Talents.onEvent(event)
     ns.after(Talents.READ_DELAY, function()
         waiting = false
         dirty = true
-        if ns.Share.store() then ns.Share.ownChanged() end
+        -- GF-001-D25: points are spent by hand: out within about a second (merged).
+        if ns.Share.store() then ns.Share.ownChanged(nil, true) end
         if Talents.onChanged then pcall(Talents.onChanged) end
     end)
 end

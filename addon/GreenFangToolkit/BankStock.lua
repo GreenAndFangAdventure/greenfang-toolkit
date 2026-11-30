@@ -1280,6 +1280,7 @@ end
 
 ns.Share.registerGroup({
     name = "CUSTODY_NOTES",
+    quick = true, -- GF-001-D25: changed by hand; goes out within about a second
     ["local"] = true, -- GF Sync does not upload it (the site does not show notes yet)
     guard = true,     -- only I write my notes: a different one under my id from someone else is not taken
     match = function(g) return g == Stock.NOTE_GROUP end,

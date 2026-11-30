@@ -18,6 +18,28 @@ local window
 local lines = {}
 
 -- Pure text builders (offline tests).
+
+-- GF-001-D25: when a message of mine last went (會友資料、委託、冒險), my own
+-- changes still waiting to go and messages queued. No names.
+function Diag.speedText()
+    local Share, now = ns.Share, ns.now()
+    local last = Share.stats.lastSentAt or 0
+    local queued = {}
+    for _, led in ipairs({ { "委託", ns.Orders and ns.Orders.ledger }, { "冒險", ns.Adventure and ns.Adventure.ledger } }) do
+        local l = led[2]
+        if l then
+            if (l.stats.lastSentAt or 0) > last then last = l.stats.lastSentAt end
+            queued[#queued + 1] = string.format("%s %d 則", led[1], l:queued())
+        end
+    end
+    local sent = last > 0 and string.format("最近一次送出：%d 秒前", math.floor(now - last)) or "這次登入還沒送出"
+    local n, soon = Share.ownPending()
+    local waiting
+    if n > 0 then waiting = string.format("我的變動等著送 %d 筆（最快 %d 秒後）", n, math.ceil(soon or 0))
+    elseif Share.queued() > 0 then waiting = "我的變動在排隊（戰鬥中、副本裡或流量滿時會等）"
+    else waiting = "我的變動都送出了" end
+    return string.format("%s｜%s｜排隊中：會友資料 %d 則、%s", sent, waiting, Share.queued(), table.concat(queued, "、"))
+end
 function Diag.shareText()
     local Share = ns.Share
     local s = Share.store()
@@ -30,6 +52,8 @@ function Diag.shareText()
     local text = string.format("記錄 %d / %d 筆（%d 位成員）｜佇列 %d 則｜等待補資料 %d 筆｜這次登入：送出 %d、收到 %d、轉傳 %d、被節流 %d、逾時丟棄 %d、空間不足刪除 %d 位",
         records, Share.maxRecords(), authors, Share.queued(), Share.waiting(), st.sent, st.received, st.relayed,
         st.throttled, st.dropped, st.evicted)
+    -- GF-001-D25 (owner: 「感覺要一段時間才會更新」): one screenshot shows how soon my changes go.
+    text = text .. "\n" .. Diag.speedText()
     -- GF-001-D19: a profession window with a filter keeps the saved recipes;
     -- this used to be a chat message at every login.
     local skipped = ns.Recipes and ns.Recipes.skippedFiltered() or {}
@@ -269,7 +293,9 @@ local SECTIONS = {
     { title = "冒險（冒險單與職工單）", text = function() return Diag.adventureText() .. (ns.NativeLFG and ("｜尋求組隊：" .. ns.NativeLFG.diagText()) or "")
         -- GF-002-H: the completion log this computer keeps (R-16.19).
         .. ((ns.Adventure and ns.db and type(ns.db.adventure) == "table") and ("｜成行紀錄：" .. ns.Adventure.logCount()) or "") end },
-    { title = "職工名冊", text = Diag.rosterText },
+    -- GF-UI-Y: and what the roster's three drop-downs have picked.
+    { title = "職工名冊", text = function()
+        return Diag.rosterText() .. (ns.UI.filterStatusText and ("\n" .. ns.UI.filterStatusText()) or "") end },
     { title = "公會管理（GF-001-Q）", text = function() return ns.GuildAdmin and ns.GuildAdmin.diagText() or "" end },
     { title = "職責定位（GF-010）", text = function() return ns.Profile and ns.Profile.diagText() or "" end },
     { title = "主分身（GF-010-D）", text = function() return ns.Alts and ns.Alts.diagText() or "" end },

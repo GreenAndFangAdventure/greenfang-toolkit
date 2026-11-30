@@ -640,6 +640,7 @@ end
 
 ns.Share.registerGroup({
     name = "CUSTODY",
+    quick = true, -- GF-001-D25: changed by hand; goes out within about a second
     ["local"] = true,
     match = function(g) return g == Bank.GROUP end,
     encode = function(_, d) return Bank.encode(d) end,
@@ -924,6 +925,7 @@ end
 
 ns.Share.registerGroup({
     name = "CUSTODY_OFFICER",
+    quick = true, -- GF-001-D25: changed by hand; goes out within about a second
     ["local"] = true,
     match = function(g) return g == Bank.OFFICER_GROUP end,
     encode = function(_, d) return Bank.encodeOfficers(d) end,
