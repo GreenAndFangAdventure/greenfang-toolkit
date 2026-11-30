@@ -732,7 +732,7 @@ test("sleepingbag: back, finish and reset", function()
     for _ = 1, n do ok(SB.complete(), "complete") end
     ok(SB.isFinished(), "finished")
     eq(SB.complete(), false, "nothing left")
-    ok(SB.pageText():find("舒適睡袋", 1, true), "reward shown")
+    ok(SB.pageText():find("舒適的睡袋", 1, true), "reward shown") -- GF-008-G: the zhTW item name
     ok(SB.back(), "back from finished")
     eq(SB.state().step, n, "on last step again")
     SB.reset()
@@ -4943,6 +4943,11 @@ assert(loadfile(ROOT .. "/tests/addon/gfuiv3_tests.lua"))()({ test = test, eq = 
 -- GF-UI-W: the 全選 line of every check-box drop-down has its own box, ticked
 -- when every option is on; clicked again then, everything off (tests/addon/gfuiw_tests.lua).
 assert(loadfile(ROOT .. "/tests/addon/gfuiw_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
+    ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
+-- GF-008-G: every sleeping bag step has a 任務 line (交 / 接 by name); the
+-- client's quest titles first, the route's table when it has none; the must-have
+-- warnings are in the data (tests/addon/gf008g_tests.lua).
+assert(loadfile(ROOT .. "/tests/addon/gf008g_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
     ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
 -- GF-001-D24: with the realm unknown (ns.realm() == ""), a guild member's
 -- messages are no longer dropped as not-in-roster (tests/addon/gf001d24_tests.lua).

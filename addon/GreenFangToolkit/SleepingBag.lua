@@ -25,6 +25,12 @@
 -- map on that point; the quest log tells which step the character is really
 -- on (route.questChain, step.doneWhen) as one line with 跳到第 N 步 for the
 -- player to press; the page never moves the step by itself.
+-- GF-008-G (owner 2026-11-30: 每個階段的任務名稱、特別要注意的地方，文字要精簡):
+-- one 任務 line under 位置 (交「…」接「…」, per place on a step with two);
+-- the names come from the client (C_QuestLog.GetTitleForQuestID) when it has
+-- them, else from route.questNames. No new event, no timer, nothing per frame: an
+-- uncached name is asked for once (RequestLoadQuestByID) and shows the next
+-- time the page is drawn.
 
 local _, ns = ...
 local str = ns.str
@@ -172,6 +178,42 @@ SB.coords = coords
 
 local VERIFY = "｜待實地驗證"
 
+-- GF-008-G: a quest's name: the client's title for the ID when it has one,
+-- else the route's table, else 任務 <ID>. Never an error, never empty.
+local asked = {} -- IDs asked for this session (RequestLoadQuestByID)
+function SB.questName(id, route)
+    route = route or SB.route()
+    local q = rawget(_G, "C_QuestLog")
+    if type(q) == "table" and type(q.GetTitleForQuestID) == "function" then
+        local ok, t = pcall(q.GetTitleForQuestID, id)
+        if ok and type(t) == "string" and t ~= "" then return t end
+        if not asked[id] and type(q.RequestLoadQuestByID) == "function" then
+            asked[id] = true
+            pcall(q.RequestLoadQuestByID, id)
+        end
+    end
+    local names = route and type(route.questNames) == "table" and route.questNames or {}
+    local t = names[id]
+    if type(t) == "string" and t ~= "" then return t end
+    return "任務 " .. tostring(id)
+end
+
+-- GF-008-G: the step's 任務 line without its label (nil: the step lists none).
+-- 交「A」接「B」; a step with two places names each one: 雜物交「…」接「…」；土堆…
+function SB.questLine(step, route)
+    local qs = type(step) == "table" and type(step.quests) == "table" and step.quests or {}
+    local parts = {}
+    for _, e in ipairs(qs) do
+        local t = (#qs > 1 and e.at) or ""
+        if e.give then t = t .. "交「" .. SB.questName(e.give, route) .. "」" end
+        if e.take then t = t .. "接「" .. SB.questName(e.take, route) .. "」" end
+        if e.reward then t = t .. e.reward end
+        if t ~= "" then parts[#parts + 1] = t end
+    end
+    if #parts == 0 then return nil end
+    return table.concat(parts, "；")
+end
+
 -- Lines describing one step for a mode. RPG hides coordinates and travel
 -- details until revealed. GF-008-D: normal mode is short and fixed: 位置 first,
 -- one line to do, one tip, then how to get there.
@@ -188,6 +230,7 @@ function SB.stepLines(step, mode, revealed)
     end
     -- GF-008-E: where, what, one reminder; nothing else.
     add("位置：", coords(step, true))
+    add("任務：", SB.questLine(step))
     add("要做的事：", step.action)
     add("提醒：", step.tip)
     lines[#lines + 1] = "狀態：待實地驗證"
@@ -219,7 +262,7 @@ end
 ---------------------------------------------------------------------------
 
 local turnedIn = {} -- QUEST_TURNED_IN this session (the flag can lag the event)
-function SB.resetSession() turnedIn = {} end
+function SB.resetSession() turnedIn = {}; asked = {} end
 
 local function questLog()
     local q = rawget(_G, "C_QuestLog")
@@ -362,6 +405,8 @@ function SB.richText(size)
     local own = ownPoint(step)
     out[#out + 1] = string.format("【第 %d／%d 步】%s", i, #route.steps, own and link(i, own, step.zone) or step.zone)
     out[#out + 1] = "位置：" .. richCoords(step, i)
+    local quests = SB.questLine(step, route)
+    if quests then out[#out + 1] = "任務：" .. quests end
     if step.action and step.action ~= "" then out[#out + 1] = "要做的事：" .. linkWords(step.action, step, i) end
     if step.tip and step.tip ~= "" then out[#out + 1] = "提醒：" .. step.tip end
     out[#out + 1] = "狀態：待實地驗證"
