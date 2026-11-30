@@ -1279,7 +1279,13 @@ function Share.healOwn(g, t)
                 if rec.t <= floor then Share.offer(a, hg, floor + 1, rec.h, rec.v, true, a) end
             elseif codec then
                 local v = type(codec.ownValue) == "function" and codec.ownValue(hg) or nil
-                if v then Share.offer(a, hg, math.max(floor + 1, math.floor(Share.serverNow())), Share.hash(v), v, true, a) end
+                if v then Share.offer(a, hg, math.max(floor + 1, math.floor(Share.serverNow())), Share.hash(v), v, true, a)
+                elseif codec.guardNone and codec.tomb then
+                    -- GF-010-D: I share nothing in this group: my withdrawal goes after theirs.
+                    s.tomb[a] = s.tomb[a] or {}
+                    if (s.tomb[a][hg] or 0) <= floor then s.tomb[a][hg] = math.max(floor + 1, Share.serverNow()) end
+                    changed(a, true)
+                end
             elseif hg == "Z" then
                 -- Location not shared (D-019): my withdrawal goes after theirs.
                 s.tomb[a] = s.tomb[a] or {}
@@ -1297,6 +1303,10 @@ local LIVE = { B = true, P = true, Z = true }
 -- GF-001-D18: a registered group with guard = true is guarded the same way
 -- (only I write it: the 黑箱 notes). codec.ownValue(g) gives my value now
 -- (nil = not known yet) for when I hold no record of it.
+-- GF-010-D: guardNone = true (with tomb = true): ownValue nil means "I share
+-- nothing here", so a value under my id from someone else while I share
+-- nothing is a forgery too (my withdrawal goes out), and so is a withdrawal
+-- from someone else while I share a value (主分身 AL).
 guardedCodec = function(g)
     if LIVE[g] then return nil end
     local codec = Share.codecFor(g)
@@ -1315,7 +1325,9 @@ local function guardOwn(senderA, a, g, t, h)
     if rec and (h == rec.h or (type(t) == "number" and t <= rec.t)) then return false end
     if codec and not rec then
         local mine = type(codec.ownValue) == "function" and codec.ownValue(g) or nil
-        if mine == nil or Share.hash(mine) == h then return false end
+        if (mine == nil and not (codec.guardNone and codec.tomb)) or (mine ~= nil and Share.hash(mine) == h) then return false end
+        -- GF-010-D: an old copy my own withdrawal already covers takes the usual path (refused there).
+        if mine == nil and type(t) == "number" and s.tomb[a] and (s.tomb[a][g] or 0) >= t then return false end
     end
     if g == "Z" and not rec and ns.Sync.shareLocation() and not ns.Data.location() then return false end
     Share.healOwn(g, t)
@@ -1329,6 +1341,12 @@ local function guardOwnTomb(senderA, a, g, t)
     if senderA == a or type(g) ~= "string" or a ~= Share.selfAuthor() then return false end
     if g == "Z" then
         if not ns.Sync.shareLocation() then return false end
+        Share.healOwn(g, t)
+        return true
+    end
+    local codec = guardedCodec(g) -- GF-010-D
+    if codec and codec.guardNone and codec.tomb and type(codec.ownValue) == "function" then
+        if codec.ownValue(g) == nil then return false end
         Share.healOwn(g, t)
         return true
     end

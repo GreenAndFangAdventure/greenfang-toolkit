@@ -28,6 +28,7 @@ H.TEXT = {
     prof_clear = { "清除定位", "把主職責和可支援一起清空（會先問你）。" },
     prof_can = { "可支援", "除了主職責，你也能擔任的職責，可以多選。" },
     prof_share = { "分享給公會", "勾起來，公會其他人才看得到你的職責。" },
+    prof_alts = { "主分身", "按「設定」從公會名冊選你的主要角色；對方按「確認」後公會才看得到。有人說是你的分身時也在這裡確認。" },
     prof_biz = { "我的業務", "你下的委託和參加的冒險單；點一列直接打開那張單。" },
     prof_needs = { "個人需求", "看你現在缺哪些物品（由物資調度算出）。" },
 
@@ -221,6 +222,7 @@ H.register("character", {
     { key = "prof_clear", get = function() return ns.ProfileUI.controls.unset end },
     { key = "prof_can", get = function() local c = ns.ProfileUI.controls; return { c.canLabel, roles(c.can) } end },
     { key = "prof_share", get = function() return withLabel(ns.ProfileUI.controls.share) end },
+    { key = "prof_alts", get = function() local c = ns.ProfileUI.controls; return { c.altLabel, c.altText, c.altSet } end },
     { key = "prof_biz", get = function()
         local c = ns.ProfileUI.controls
         return { c.bizHead, c.rows, c.bizEmpty }
