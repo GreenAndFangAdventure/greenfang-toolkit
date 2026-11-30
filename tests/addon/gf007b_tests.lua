@@ -8,10 +8,10 @@ return function(T)
     local test, eq, ok, wow, ADDON_DIR = T.test, T.eq, T.ok, T.wow, T.ADDON_DIR
 
     local NOW = 1763370000
-    local GUID = { A = "Player-0000-0000000A", B = "Player-0000-0000000B" }
+    local GUID = { A = "Player-0000-0000000A", B = "Player-0000-0000000B", C = "Player-0000-0000000C" }
     local AID, BID = "0000-0000000A", "0000-0000000B"
     local SUFFIX = wow.BARE and "" or "-測試伺服器"
-    local SHORT = { A = "測試甲", B = "測試乙" }
+    local SHORT = { A = "測試甲", B = "測試乙", C = "測試丙" }
     local MAP, MAP_NAME = 1413, "貧瘠之地"
 
     local function roster()
@@ -20,6 +20,8 @@ return function(T)
               zone = MAP_NAME, online = true, guid = GUID.A },
             { name = SHORT.B .. SUFFIX, rank = "會長", level = 60, class = "戰士", classToken = "WARRIOR",
               zone = "奧格瑪", online = true, guid = GUID.B },
+            { name = SHORT.C .. SUFFIX, rank = "會員", level = 25, class = "法師", classToken = "MAGE",
+              zone = MAP_NAME, online = true, guid = GUID.C },
         }
     end
     local function player(k, noRealm)
@@ -35,6 +37,7 @@ return function(T)
     local function installGame(c, opts)
         opts = opts or {}
         c.calls = { aura = 0 }
+        c.pos = { x = 0.4123, y = 0.5234 }
         local wm = CreateFrame("Frame", "WorldMapFrame", UIParent)
         wm:Hide()
         local canvas = CreateFrame("Frame", nil, wm)
@@ -52,14 +55,16 @@ return function(T)
         _G.C_Map = {
             GetMapInfo = function(id) if id == MAP then return { mapID = id, name = MAP_NAME } end end,
             GetBestMapForUnit = function(unit) if unit == "player" then return MAP end end,
-            GetPlayerMapPosition = function() return { x = 0.4123, y = 0.5234 } end,
+            GetPlayerMapPosition = function() return c.pos end,
         }
         _G.GetTime = function() return wow.state.now end
-        c.aura = opts.aura
+        -- c.auras[spellID] = the aura table on me (GF-007-C: every camp aura by ID).
+        c.auras = opts.auras or {}
         _G.C_UnitAuras = { GetPlayerAuraBySpellID = function(id)
             c.calls.aura = c.calls.aura + 1
-            if id == 1283391 then return c.aura end
+            return c.auras[id]
         end }
+        _G.C_Map.GetMapWorldSize = function(id) if id == MAP then return 4000, 2700 end end
         c.wm, c.canvas = wm, canvas
     end
 
@@ -141,6 +146,7 @@ return function(T)
         local w = newWorld(opts)
         addClient(w, "A")
         addClient(w, "B")
+        if opts and opts.three then addClient(w, "C") end
         run(w, 40)
         return w, w.clients.A, w.clients.B
     end
@@ -316,15 +322,20 @@ return function(T)
         local _, a = world()
         local ns = use(a)
         local C = ns.Camp
-        for _, how in ipairs({ "c", "a", "b" }) do
+        for _, how in ipairs({ "c", "b" }) do
             local e = C.estimateEnd(NOW, how)
             ok(e - NOW < C.BASE, how .. " shorter than the base")
             ok(e - NOW >= 5 * 60, how .. " still a few minutes")
         end
         local now = C.now()
-        local d = C.decode(C.encode({ mapID = MAP, x = 1, y = 2, placedAt = now, endAt = now + 3600, tier = 1, how = "c" }))
+        local d = C.decode(C.encode({ mapID = MAP, x = 1, y = 2, placedAt = now, seenAt = now, endAt = now + 3600, tier = 1, how = "c" }))
         eq(d.endAt, now + C.BASE - C.MARGIN - C.CLOCK, "cut to the cap")
-        eq(C.decode("1a.1.2.zz.zz.1.c"), nil, "bad times refused")
+        -- GF-007-C: a fire only sat at may claim C.CONFIRM_TTL after its last word, no more.
+        d = C.decode(C.encode({ mapID = MAP, x = 1, y = 2, seenAt = now, endAt = now + 3600, how = "s" }))
+        eq(d.endAt, now + C.CONFIRM_TTL, "sat at: cut to the confirm time")
+        eq(d.placedAt, nil, "no placing time")
+        eq(C.decode("1a.1.2..zz.zz.1.c."), nil, "placed without a placing time refused")
+        eq(C.decode("1a.1.2.zz.zz.zz.1.s."), nil, "sat at with a placing time refused")
         eq(C.decode("garbage"), nil, "garbage refused")
         eq(C.leftText(now + 59, now), "約剩不到 1 分（估計）", "under a minute")
         eq(C.leftText(now + 119, now), "約剩 1 分（估計）", "minutes rounded down")
@@ -341,10 +352,12 @@ return function(T)
     end))
 
     test("GF-007-B 9 in combat nothing is handled: spell, aura and button", done(function()
-        local nearby = { name = "營火在附近", spellId = 1283391, duration = 0, expirationTime = 0, sourceUnit = "player" }
-        local w, a = world({ game = { A = { aura = nearby } } })
+        local welcoming = { name = "歡迎營火", spellId = 1229739, duration = 60, expirationTime = 0, auraInstanceID = 3 }
+        local nearby = { name = "營火在附近", spellId = 1283391, duration = 0, expirationTime = 0, auraInstanceID = 4 }
+        local w, a = world()
         local ns = use(a)
         wow.enterCombat()
+        a.auras[1229739], a.auras[1283391] = welcoming, nearby
         local calls = a.calls.aura
         wow.fireRaw("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-1", 1229737)
         wow.fireRaw("UNIT_AURA", "player", {})
@@ -352,34 +365,12 @@ return function(T)
         eq(ns.Camp.mine(), nil, "no fire recorded in combat")
         eq(a.calls.aura, calls, "no aura read in combat")
         eq(select(2, ns.Camp.placed("b")), "combat", "the button refuses in combat")
-        -- After combat the aura is read once and finds my fire.
+        -- After combat the auras are read once: I sit at a fire.
         wow.leaveCombat()
         wow.advance(2)
         ok(ns.Camp.mine(), "found after combat")
-        eq(ns.Camp.mine().how, "a", "by the aura")
-        eq(ns.Camp.lastHow, "a", "lastHow")
-    end))
-
-    test("GF-007-B 10 the aura path: a nearby aura of mine appears; someone else's does not count", done(function()
-        local w, a = world()
-        local ns = use(a)
-        a.aura = { name = "營火在附近", spellId = 1283391, duration = 0, expirationTime = 0, sourceUnit = "party1" }
-        wow.fireRaw("UNIT_AURA", "player", {})
-        wow.advance(2)
-        eq(ns.Camp.mine(), nil, "someone else's fire: not mine")
-        eq(ns.CampUI.mineLines()[1], "附近有營火", "but the page says one is near")
-        a.aura = nil
-        wow.fireRaw("UNIT_AURA", "player", {})
-        wow.advance(2)
-        a.aura = { name = "營火在附近", spellId = 1283391, duration = 0, expirationTime = 0, sourceUnit = "player" }
-        wow.fireRaw("UNIT_AURA", "target", {})
-        wow.advance(2)
-        eq(ns.Camp.mine(), nil, "another unit's aura event is ignored")
-        wow.fireRaw("UNIT_AURA", "player", {})
-        wow.fireRaw("UNIT_AURA", "player", {})
-        wow.advance(2)
-        ok(ns.Camp.mine(), "mine")
-        eq(ns.Camp.mine().how, "a", "by the aura")
+        eq(ns.Camp.mine().how, "s", "sitting at it")
+        eq(ns.Camp.lastHow, "s", "lastHow")
     end))
 
     test("GF-007-B 11 同步與診斷 says the switches, the counts and how the fire was found", done(function()
@@ -391,7 +382,7 @@ return function(T)
         ok(text:find("分享我的營火位置：開（已同意送出位置）", 1, true), text)
         ok(text:find("在地圖上顯示會友營火：開", 1, true), text)
         ok(text:find("這次登入送出 1 筆", 1, true), text)
-        ok(text:find("上次放營火是怎麼知道的：放營火的施法", 1, true), text)
+        ok(text:find("上次記到營火是靠：放營火的施法", 1, true), text)
         ns = use(b)
         text = ns.Camp.diagText()
         ok(text:find("收到 1 筆", 1, true), text)
@@ -409,8 +400,8 @@ return function(T)
         local ns = use(a)
         local wd = openPage(ns)
         ok(wd.share.checked and wd.map.checked, "both switches on by default")
-        eq(wd.cells[10].item:GetText(), "營帳", "the object list")
-        eq(#ns.CampUI.OBJECTS, 13, "13 objects")
+        eq(wd.cells[8][2]:GetText(), "營帳", "the object list (製皮, first tier)")
+        eq(#ns.CampData.PROFESSIONS, 12, "12 professions")
         ok(ns.Camp.isTicking(), "the minute redraw runs while the page is open")
         ns.Framework.open("roster")
         wow.advance(61)
@@ -426,7 +417,8 @@ return function(T)
         local now = ns.Camp.now()
         for i = 1, 1000 do
             local id = string.format("0001-%08X", i)
-            local v = ns.Camp.encode({ mapID = MAP, x = i % 1000, y = 500, placedAt = now - 60, endAt = now + 300, tier = 1, how = "c" })
+            -- (one map each: on one map, reports 50 yards apart are one fire)
+            local v = ns.Camp.encode({ mapID = 2000 + i, x = 500, y = 500, placedAt = now - 60, seenAt = now - 60, endAt = now + 300, tier = 1, how = "c" })
             s.rec[id] = s.rec[id] or {}
             s.rec[id].CF = { t = now, h = ns.Share.hash(v), v = v, heardAt = now }
         end
@@ -437,9 +429,185 @@ return function(T)
         eq(#rowTexts(wd), ns.Camp.MAX_ROWS, "only the visible rows are drawn")
         ok(wd.empty:GetText():find("另有 992 個", 1, true), wd.empty:GetText())
         a.wm:Show()
-        a.wm:SetMapID(MAP)
+        a.wm:SetMapID(2001)
         wow.advance(400)
         eq(#ns.Camp.fires(), 0, "all gone after the estimate")
         ok(os.clock() - t0 < 5, "quick: " .. (os.clock() - t0))
+    end))
+
+    ---------------------------------------------------------------------------
+    -- GF-007-C: the fire I sit at (anyone's), as the CampWise / campfires
+    -- AddOns do: Welcoming Campfire = sitting there; Campfire Nearby gone at
+    -- the spot = it went out; gone far away = I left.
+    ---------------------------------------------------------------------------
+
+    local WELCOMING = { name = "歡迎營火", spellId = 1229739, duration = 60, expirationTime = 0, auraInstanceID = 3 }
+    local NEARBY = { name = "營火在附近", spellId = 1283391, duration = 0, expirationTime = 0, auraInstanceID = 4 }
+    local function sit(c)
+        use(c)
+        c.auras[1229739], c.auras[1283391] = WELCOMING, NEARBY
+        wow.fireRaw("UNIT_AURA", "player", {})
+        wow.advance(2)
+        local f = c.ns.Widgets.confirmFrame()
+        if f and f:IsShown() then wow.click(f.yes) end
+        c.auras[1229739] = nil -- the minute countdown turns into Camp Benefits
+        wow.fireRaw("UNIT_AURA", "player", {})
+        wow.advance(2)
+    end
+    local function rowsOf(c) use(c); return c.ns.CampUI.friendRows() end
+
+    test("GF-007-C 1 甲 sits at a stranger's fire: 乙 sees 有人在火邊 while 甲 stays; at the spot it goes out: gone", done(function()
+        local w, a, b = world()
+        sit(a)
+        local ns = use(a)
+        ok(ns.Camp.atFire, "甲 is at a fire")
+        eq(ns.Camp.mine().how, "s", "sat at, not placed")
+        eq(ns.CampUI.mineLines()[1], "你在營火旁：貧瘠之地｜每分鐘告訴會友一次", "甲's page")
+        run(w, 10, function() return #rowsOf(b) > 0 end)
+        eq(rowsOf(b)[1].text, "測試甲｜貧瘠之地｜有人在火邊", "乙's row")
+        -- 甲 stays 5 minutes: confirmed every minute, so it stays at 乙.
+        run(w, 300)
+        eq(#rowsOf(b), 1, "still listed while 甲 confirms")
+        ok(use(a).Camp.stats.sent >= 5, "sent about once a minute: " .. use(a).Camp.stats.sent)
+        -- Campfire Nearby goes, 甲 has not moved: it went out.
+        use(a)
+        a.auras[1283391] = nil
+        wow.fireRaw("UNIT_AURA", "player", {})
+        wow.advance(2)
+        eq(use(a).Camp.mine(), nil, "甲's record gone")
+        run(w, 10, function() return #rowsOf(b) == 0 end)
+        eq(#rowsOf(b), 0, "gone at 乙 at once")
+    end))
+
+    test("GF-007-C 2 甲 walks away: withdrawn; 甲 stops confirming: gone after the confirm time", done(function()
+        local w, a, b = world()
+        sit(a)
+        run(w, 10, function() return #rowsOf(b) > 0 end)
+        use(a)
+        a.pos = { x = 0.6, y = 0.5234 } -- 0.19 of a 4000-yard map: far away
+        a.auras[1283391] = nil
+        wow.fireRaw("UNIT_AURA", "player", {})
+        wow.advance(2)
+        eq(a.ns.Camp.mine(), nil, "left: record gone")
+        run(w, 10, function() return #rowsOf(b) == 0 end)
+        eq(#rowsOf(b), 0, "乙 dropped it")
+        -- Again, and this time 甲 goes quiet (the game closed): it ages out.
+        a.pos = { x = 0.4123, y = 0.5234 }
+        sit(a)
+        run(w, 10, function() return #rowsOf(b) > 0 end)
+        use(a)
+        a.ns.Camp.atFire = false -- no more confirms, no withdrawal
+        run(w, 100)
+        eq(#rowsOf(b), 1, "still there within the confirm time")
+        run(w, 80)
+        eq(#rowsOf(b), 0, "gone after it")
+    end))
+
+    test("GF-007-C 3 甲 and 丙 at one fire: one row at 乙 (50 yards); 甲 placed it: the estimate shows", done(function()
+        local w, a, b = world({ three = true })
+        local c = w.clients.C
+        castFire(a, "yes")
+        c.pos = { x = 0.4140, y = 0.5240 } -- about 7 yards from 甲
+        sit(c)
+        run(w, 10, function() local r = rowsOf(b); return #r > 0 and r[1].text:find("等 2 人", 1, true) ~= nil end)
+        local rows = rowsOf(b)
+        eq(#rows, 1, "one fire")
+        eq(rows[1].text, "測試甲 等 2 人｜貧瘠之地｜約剩 7 分（估計）", "both, and 甲's estimate")
+        -- 丙 moves to another fire far off: two rows.
+        use(c)
+        c.pos = { x = 0.8, y = 0.2 }
+        c.auras[1283391] = nil
+        wow.fireRaw("UNIT_AURA", "player", {})
+        wow.advance(2)
+        sit(c)
+        run(w, 10, function() return #rowsOf(b) == 2 end)
+        eq(#rowsOf(b), 2, "two fires")
+    end))
+
+    test("GF-007-C 4 my own fire: walking off keeps it (estimate); going out at the spot withdraws it", done(function()
+        local w, a, b = world()
+        castFire(a, "yes")
+        use(a)
+        a.auras[1283391] = NEARBY
+        wow.fireRaw("UNIT_AURA", "player", {})
+        wow.advance(2)
+        a.pos = { x = 0.7, y = 0.5 }
+        a.auras[1283391] = nil
+        wow.fireRaw("UNIT_AURA", "player", {})
+        wow.advance(2)
+        ok(a.ns.Camp.mine(), "my fire still burns after I left")
+        run(w, 10, function() return #rowsOf(b) > 0 end)
+        ok(rowsOf(b)[1].text:find("約剩", 1, true), rowsOf(b)[1].text)
+        -- Back, and it goes out while I stand there.
+        use(a)
+        a.pos = { x = 0.4123, y = 0.5234 }
+        a.auras[1229739], a.auras[1283391] = WELCOMING, NEARBY
+        wow.fireRaw("UNIT_AURA", "player", {})
+        wow.advance(2)
+        eq(a.ns.Camp.mine().how, "c", "still my placed fire")
+        a.auras[1229739], a.auras[1283391] = nil, nil
+        wow.fireRaw("UNIT_AURA", "player", {})
+        wow.advance(2)
+        eq(a.ns.Camp.mine(), nil, "went out")
+        run(w, 10, function() return #rowsOf(b) == 0 end)
+        eq(#rowsOf(b), 0, "乙 dropped it")
+    end))
+
+    test("GF-007-C 5 what is at the camp: the Camp Benefits tooltip, only when given at this fire", done(function()
+        local w, a, b = world()
+        local lines = { { leftText = "獲得以下營地效果：" }, { leftText = "營帳：休息經驗提高。\n磨刀輪：力量提高 6。" },
+            { leftText = "51:00" } }
+        sit(a)
+        use(a)
+        _G.C_TooltipInfo = { GetUnitBuffByAuraInstanceID = function(unit, id)
+            if unit == "player" and id == 9 then return { lines = lines } end
+        end }
+        -- From an earlier fire (given before I sat down): not this camp's.
+        a.auras[1229741] = { name = "營地效果", spellId = 1229741, duration = 3600,
+            expirationTime = wow.state.now + 1000, auraInstanceID = 9 }
+        local text = table.concat(a.ns.CampUI.mineLines(), "\n")
+        ok(text:find("這個營地有：坐下拿到這裡的營地效果後列出", 1, true), text)
+        -- Given now, at this fire.
+        a.auras[1229741].expirationTime = wow.state.now + 3600
+        text = table.concat(a.ns.CampUI.mineLines(), "\n")
+        ok(text:find("這個營地有：營帳、磨刀輪", 1, true), text)
+        run(w, 65, function() use(b); local f = b.ns.Camp.fires()[1]; return f and #f.objects == 2 end)
+        local f = use(b).Camp.fires()[1]
+        eq(b.ns.Camp.objectNames(f.objects), "營帳、磨刀輪", "乙 knows what is there")
+        _G.C_TooltipInfo = nil
+        use(a)
+        _G.C_TooltipInfo = nil
+    end))
+
+    test("GF-007-C 6 auras secret (C_Secrets): nothing read, the page says so", done(function()
+        local w, a = world()
+        local ns = use(a)
+        _G.C_Secrets = { ShouldAurasBeSecret = function() return true end }
+        a.auras[1229739], a.auras[1283391] = WELCOMING, NEARBY
+        local calls = a.calls.aura
+        wow.fireRaw("UNIT_AURA", "player", {})
+        wow.advance(2)
+        eq(ns.Camp.mine(), nil, "nothing recorded")
+        eq(a.calls.aura, calls, "no aura read")
+        ok(ns.CampUI.mineLines()[2]:find("遊戲暫時不給看", 1, true), ns.CampUI.mineLines()[2])
+        _G.C_Secrets = nil
+        wow.fireRaw("UNIT_AURA", "player", {})
+        wow.advance(2)
+        ok(ns.Camp.mine(), "read once it is allowed")
+    end))
+
+    test("GF-007-C 7 the object table: first tier by default, all three on the button", done(function()
+        local _, a = world()
+        local ns = use(a)
+        local wd = openPage(ns)
+        eq(wd.heads[2]:GetText(), "物品", "first tier heads")
+        eq(wd.cells[8][1]:GetText() .. "|" .. wd.cells[8][2]:GetText() .. "|" .. wd.cells[8][3]:GetText(), "製皮|營帳|休息經驗", "製皮")
+        wow.click(wd.more)
+        eq(wd.heads[3]:GetText(), "第二階（140）", "three tiers")
+        eq(wd.cells[8][2]:GetText() .. "|" .. wd.cells[8][3]:GetText() .. "|" .. wd.cells[8][4]:GetText(), "營帳|製皮架|縫紉機", "製皮 tiers")
+        eq(wd.more:GetText(), "只看第一階", "the button")
+        eq(#ns.CampData.OBJECTS, 35, "35 objects (the campfires are Cooking's first tier)")
+        wow.click(wd.more)
+        eq(wd.heads[2]:GetText(), "物品", "back")
     end))
 end

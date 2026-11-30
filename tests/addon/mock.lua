@@ -24,6 +24,7 @@ TOC_FILES[#TOC_FILES + 1] = "GuildBank.lua" -- GF-017 (appended, like the TOC)
 TOC_FILES[#TOC_FILES + 1] = "GuildBankUI.lua"
 TOC_FILES[#TOC_FILES + 1] = "Help.lua" -- GF-UI-R (appended, like the TOC)
 TOC_FILES[#TOC_FILES + 1] = "HelpText.lua"
+TOC_FILES[#TOC_FILES + 1] = "CampData.lua" -- GF-007-C
 TOC_FILES[#TOC_FILES + 1] = "Camp.lua" -- GF-007-B (appended, like the TOC)
 TOC_FILES[#TOC_FILES + 1] = "CampMap.lua"
 TOC_FILES[#TOC_FILES + 1] = "CampUI.lua"

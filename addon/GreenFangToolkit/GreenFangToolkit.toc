@@ -66,6 +66,7 @@ GuildBank.lua
 GuildBankUI.lua
 Help.lua
 HelpText.lua
+CampData.lua
 Camp.lua
 CampMap.lua
 CampUI.lua

@@ -1,4 +1,4 @@
--- CampMap (GF-007-B): the guild members' campfires on the game's world map.
+-- CampMap (GF-007-B/C): the guild members' campfires (one pin per fire, however many report it) on the game's world map.
 -- The same way as the sleeping-bag pins (SleepingBagMap.lua, not changed):
 -- small frames on WorldMapFrame:GetCanvas(), placed when the map shows or
 -- changes zone, only for the fires on the map shown. Game art only (a fire
@@ -30,6 +30,7 @@ end
 
 local pins = {}
 M.focus = nil -- { a } the fire picked with 看地圖 (shown even when the switch is off)
+local function focused(d) return M.focus ~= nil and d.authors ~= nil and d.authors[M.focus.a] == true end
 
 function M.canShow()
     local wm = rawget(_G, "WorldMapFrame")
@@ -45,8 +46,9 @@ local function tooltip(self)
     if not (d and GameTooltip) then return end
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
     GameTooltip:AddLine(str(d.name) .. " 的營火", 1, 0.82, 0)
-    GameTooltip:AddLine(ns.Camp.leftText(d.endAt) or "已熄滅", 1, 1, 1)
+    GameTooltip:AddLine(ns.Camp.fireTimeText(d), 1, 1, 1)
     if d.tier and ns.Camp.TIER_TEXT[d.tier] then GameTooltip:AddLine(ns.Camp.TIER_TEXT[d.tier], 1, 1, 1) end
+    if d.objects and #d.objects > 0 then GameTooltip:AddLine("這個營地有：" .. ns.Camp.objectNames(d.objects), 1, 1, 1, true) end
     GameTooltip:Show()
 end
 
@@ -80,7 +82,7 @@ end
 function M.firesOn(mapID)
     local out = {}
     for _, d in ipairs(ns.Camp.fires()) do
-        if d.mapID == mapID and d.x and d.y and (ns.Camp.mapOn() or (M.focus and M.focus.a == d.a)) then
+        if d.mapID == mapID and d.x and d.y and (ns.Camp.mapOn() or focused(d)) then
             out[#out + 1] = d
             if #out >= M.MAX_PINS then break end
         end
@@ -121,7 +123,7 @@ function M.refresh()
     for i, p in ipairs(pins) do
         local d = list[i]
         if d then
-            local c = (M.focus and M.focus.a == d.a) and M.FOCUS_COLOR or M.COLOR
+            local c = focused(d) and M.FOCUS_COLOR or M.COLOR
             p.fire = d
             p.border:SetVertexColor(c[1], c[2], c[3])
             p:ClearAllPoints()
