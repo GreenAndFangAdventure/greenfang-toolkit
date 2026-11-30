@@ -325,7 +325,7 @@ return function(T)
         ns.Framework.open("supply")
         for _, c in ipairs({ UI.autoBox, UI.manualBox }) do
             local on, off = c.cells.on, c.cells.off
-            eq(on.text._text, "開", "left cell"); eq(off.text._text, "關", "right cell")
+            eq(on.text._text, "ON", "left cell"); eq(off.text._text, "OFF", "right cell") -- GF-UI-X
             eq(on._points[1][4], 0, "開 first"); eq(off._points[1][4], UI.SWITCH_CELL_W, "關 right next to it")
             ok(c._points[1][4] > UI.SWITCH_X.name + ns.labelWidth(c.label._text), "the name on the left")
             ok(UI.SWITCH_X.button + UI.SWITCH_W + 8 <= UI.SWITCH_X.line, "the line after the pair")

@@ -397,13 +397,13 @@ return function(T)
         local a, m = UI.autoBox, UI.manualBox
         eq(a.label._text, "自動集料", "name"); eq(m.label._text, "手動刊登", "name")
         eq(S.autoOn(), false, "自動集料 off by default (experimental rule)")
-        eq(a.stateText._text, "關", "reads 關"); eq(a.line._text, UI.SWITCH_LINE.auto.off, "off line")
-        eq(m.stateText._text, "開", "reads 開"); eq(m.line._text, UI.SWITCH_LINE.manual.on, "on line")
+        eq(a.stateText._text, "OFF", "reads OFF"); eq(a.line._text, UI.SWITCH_LINE.auto.off, "off line")
+        eq(m.stateText._text, "ON", "reads ON"); eq(m.line._text, UI.SWITCH_LINE.manual.on, "on line")
         -- GF-009-15: 「開｜關」 cells; a click on a cell sets that state.
         a.cells.on._scripts.OnClick(a.cells.on)
-        eq(S.autoOn(), true, "on"); eq(a.stateText._text, "開", "now 開"); eq(a.line._text, UI.SWITCH_LINE.auto.on, "on line")
+        eq(S.autoOn(), true, "on"); eq(a.stateText._text, "ON", "now ON"); eq(a.line._text, UI.SWITCH_LINE.auto.on, "on line")
         m.cells.off._scripts.OnClick(m.cells.off)
-        eq(S.manualOn(), false, "off"); eq(m.stateText._text, "關", "now 關"); eq(m.line._text, UI.SWITCH_LINE.manual.off, "off line")
+        eq(S.manualOn(), false, "off"); eq(m.stateText._text, "OFF", "now OFF"); eq(m.line._text, UI.SWITCH_LINE.manual.off, "off line")
         eq(UI.postButton.disabled, true, "刊登 cannot be pressed")
         -- Fixed place, apart from the tabs and 收集組 on the left; inside the page.
         local F = ns.Framework
