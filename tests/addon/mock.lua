@@ -28,6 +28,7 @@ TOC_FILES[#TOC_FILES + 1] = "CampData.lua" -- GF-007-C
 TOC_FILES[#TOC_FILES + 1] = "Camp.lua" -- GF-007-B (appended, like the TOC)
 TOC_FILES[#TOC_FILES + 1] = "CampMap.lua"
 TOC_FILES[#TOC_FILES + 1] = "CampUI.lua"
+TOC_FILES[#TOC_FILES + 1] = "Alts.lua" -- GF-010-D (appended, like the TOC)
 wow.TOC_FILES = TOC_FILES
 
 ---------------------------------------------------------------------------
