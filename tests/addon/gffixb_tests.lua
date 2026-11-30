@@ -335,7 +335,8 @@ return function(T)
             for _, b in ipairs(F.subTabButtons()) do if b:IsShown() then out[#out + 1] = b end end
             return out
         end
-        local expect = { character = "角色資料", roster = "在籍職工", adventure = "業務大廳", sleepingbag = "睡袋指南" }
+        -- GF-007-B: 冒險指南 has 睡袋指南 and 野外營地 now (two tabs).
+        local expect = { character = "角色資料", roster = "在籍職工", adventure = "業務大廳" }
         local multi
         F.open("recipes")
         multi = tabs()

@@ -1392,7 +1392,7 @@ function Probe.campDiagText()
         if not r then return head end
         head = head .. "以下是 " .. (ns.localTime and ns.localTime(r.at) or tostring(r.at)) .. " 的結果。"
     else
-        head = "這一版只看遊戲給什麼資料，還沒有營地功能。" .. Probe.CAMP_HOW
+        head = "以下是遊戲實際給工具箱的營地資料。" .. Probe.CAMP_HOW
     end
     local lines = Probe.campLines(r)
     table.insert(lines, 1, head)
