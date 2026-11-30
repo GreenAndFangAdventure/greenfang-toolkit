@@ -135,7 +135,7 @@ return function(T)
         card = ns.ProfileUI.openCard(third)
         eq(card.tree.gfEnabled, false, "greyed: nothing received")
         eq(card.tree.tip, "沒有收到天賦", "why")
-        eq(card.talentText:GetText(), "未知", "未知")
+        eq(card.talentText:GetText(), "對方沒有分享天賦", "GF-011-D: said in words (was 未知)")
         ok(not menuKeys(ns, third).talenttree, "no menu item")
         -- No import string: greyed too.
         peerTalents(ns, { import = "" })

@@ -3852,8 +3852,10 @@ test("D19 roster tooltips: one profession over its icon, short member tooltip el
     ns.UI.showRowTooltip(peer, nil)
     local tip = ns.UI.rosterCardText() -- GF-UI-I: the member tooltip is a card
     ok(tip:find("鍛造 280 / 300　配方 2 個", 1, true), "member tooltip: " .. tip)
+    -- GF-011-D: 「天賦 對方沒有分享天賦」 (the member shares no talents) is the one line allowed to say 分享.
+    local rest = tip:gsub("天賦 對方沒有分享天賦", "")
     for _, gone in ipairs({ "更新時間", "本人", "分享", "點", "前", "技能點數未知" }) do
-        ok(not tip:find(gone, 1, true), "no " .. gone)
+        ok(not rest:find(gone, 1, true), "no " .. gone)
     end
     -- Names only: the icon tooltip is the name.
     local named = rowFor(ns, "測試丙-測試伺服器")
@@ -4952,6 +4954,10 @@ assert(loadfile(ROOT .. "/tests/addon/gf008g_tests.lua"))()({ test = test, eq = 
 -- GF-001-D24: with the realm unknown (ns.realm() == ""), a guild member's
 -- messages are no longer dropped as not-in-roster (tests/addon/gf001d24_tests.lua).
 assert(loadfile(ROOT .. "/tests/addon/gf001d24_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
+    ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
+-- GF-011-D: talents seen by inspecting a guild member, kept on this computer
+-- and shown as 觀察於 <date> when the member shares nothing (tests/addon/gf011d_tests.lua).
+assert(loadfile(ROOT .. "/tests/addon/gf011d_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
     ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
 ---------------------------------------------------------------------------
 
