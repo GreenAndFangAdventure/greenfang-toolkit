@@ -4944,6 +4944,10 @@ assert(loadfile(ROOT .. "/tests/addon/gfuiv3_tests.lua"))()({ test = test, eq = 
 -- when every option is on; clicked again then, everything off (tests/addon/gfuiw_tests.lua).
 assert(loadfile(ROOT .. "/tests/addon/gfuiw_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
     ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
+-- GF-001-D24: with the realm unknown (ns.realm() == ""), a guild member's
+-- messages are no longer dropped as not-in-roster (tests/addon/gf001d24_tests.lua).
+assert(loadfile(ROOT .. "/tests/addon/gf001d24_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
+    ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
 ---------------------------------------------------------------------------
 
 local passed = 0

@@ -65,7 +65,10 @@ return function(T)
 
     local function addClient(w, k, at)
         local c = { key = k, seen = 0 }
-        wow.reset({ player = player(k), roster = roster(w.opts.names, w.opts.cOnline), now = at or NOW,
+        local p = player(k)
+        -- GF-001-D24: opts.noRealm = { A = true, ... }: that client cannot read the realm name.
+        if w.opts.noRealm and w.opts.noRealm[k] then p.realm = "" end
+        wow.reset({ player = p, roster = roster(w.opts.names, w.opts.cOnline), now = at or NOW,
             myRankIndex = k == "B" and 0 or 2 })
         c.ns = wow.login(ADDON_DIR)
         c.ns.Share.rand = function(a, b) return (a + b) / 2 end
@@ -370,10 +373,22 @@ return function(T)
         return w
     end
 
-    for _, mode in ipairs({ "sender", "lost" }) do
-        local label = mode == "lost" and "（密語到不了）" or ""
+    -- GF-001-D24 (owner 0.16.30): the same flows when the realm name cannot be
+    -- read: on the receiving side only (as the owner's two characters were),
+    -- and on every client.
+    local ALL = { A = true, B = true, C = true, D = true }
+    local CASES = {
+        { mode = "sender", label = "" },
+        { mode = "lost", label = "（密語到不了）" },
+        { mode = "sender", label = "（收的人讀不到伺服器）", noRealm = "receiver" },
+        { mode = "sender", label = "（大家都讀不到伺服器）", noRealm = ALL },
+    }
+    for _, case in ipairs(CASES) do
+        local mode, label = case.mode, case.label
+        -- who receives: 黑箱 申領 and 製作委託 甲 (the custodian/crafter) and 丙 (gets stock/answers); 冒險 乙
+        local function nr(keys) if case.noRealm == "receiver" then return keys end return case.noRealm end
         test("GF-001-D16 11 黑箱" .. label .. ": a member sees the custodian's stock and 申領; the custodian gets it", done(function()
-            local w = bankWorld({ names = "two", whisper = mode })
+            local w = bankWorld({ names = "two", whisper = mode, noRealm = nr({ C = true }) })
             local took = run(w, 300, function() return stockOf(use(w.clients.C)) == 20 end)
             ok(took, "丙 sees 甲's stock")
             local ns = use(w.clients.C)
@@ -400,7 +415,7 @@ return function(T)
         end))
 
         test("GF-001-D16 12 製作委託" .. label .. ": a named order and a guild order reach the crafter; the customer sees the answer", done(function()
-            local w = bankWorld({ names = "two", whisper = mode })
+            local w = bankWorld({ names = "two", whisper = mode, noRealm = nr({ A = true }) })
             ok(run(w, 300, function() return use(w.clients.C).Recipes.of(GUID.A, SKILL) ~= nil end), "丙 knows 甲's recipes")
             local ns = use(w.clients.C)
             local named = ns.Orders.place({ recipe = RECIPES[1], item = 5000, skill = SKILL, qty = 1, crafter = AID, fee = 100 })
@@ -430,7 +445,7 @@ return function(T)
         end))
 
         test("GF-001-D16 13 冒險單" .. label .. ": a ticket and a worker ticket reach members online and logging in; signups come back", done(function()
-            local w = newWorld({ names = "two", whisper = mode })
+            local w = newWorld({ names = "two", whisper = mode, noRealm = nr({ B = true }) })
             addClient(w, "A")
             addClient(w, "B")
             run(w, 30)
