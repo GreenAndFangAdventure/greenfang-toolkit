@@ -1029,8 +1029,53 @@ function UI.refresh(resetScroll)
     rowContent:SetHeight(math.max(1, #matching * ROW_HEIGHT))
     if resetScroll and rowScroll then rowScroll:SetVerticalScroll(0) end
     UI.drawnVersion = ns.Roster.version
+    UI.lastRedraw = { why = UI.redrawWhy or "其他", at = ns.call(GetTime), shown = #matching, total = s and #s.members or 0 }
+    UI.redrawWhy = nil
     UI.layoutRows(true)
     UI.placeOwnButtons()
+end
+
+-- GF-UI-Y: a redraw with its reason (同步與診斷 「名冊篩選」 shows the last one).
+function UI.refreshFor(why, resetScroll)
+    UI.redrawWhy = why
+    if resetScroll == nil then resetScroll = true end
+    UI.refresh(resetScroll)
+    UI.redrawWhy = nil
+end
+
+-- GF-UI-Y: what the three drop-downs have picked and what the list shows, in
+-- plain words, for 同步與診斷 (owner's screenshot tells "not picked" from
+-- "picked but not filtered").
+UI.FILTER_NAMES_MAX = 4
+local function pickedText(b, allText)
+    if not b then return "（還沒建立）" end
+    if b.selected == nil then return allText end
+    local on = {}
+    for _, o in ipairs(b.currentOptions()) do if b.isOn(o.value) then on[#on + 1] = str(o.text) end end
+    if #on == 0 then return "未選（不顯示任何人）" end
+    if #on > UI.FILTER_NAMES_MAX then
+        return table.concat(on, "、", 1, UI.FILTER_NAMES_MAX) .. string.format(" 等 %d 項", #on)
+    end
+    return table.concat(on, "、")
+end
+function UI.filterStatusText()
+    local f = UI.filters
+    local more = {}
+    if f.online then more[#more + 1] = "在線" end
+    if f.active then more[#more + 1] = "接單中" end
+    if f.toolkit then more[#more + 1] = "工具箱" end
+    if f.minLevel then more[#more + 1] = "等級 " .. f.minLevel .. " 以上" end
+    local q = searchBox and str(searchBox:GetText()) or ""
+    local last = UI.lastRedraw
+    local count = UI.countText and str(UI.countText:GetText()) or ""
+    local menuOpen = (UI.skillChoice and UI.skillChoice.menu:IsShown() and "專業")
+        or (UI.classChoice and UI.classChoice.menu:IsShown() and "職業")
+        or (UI.moreFilterMenu and UI.moreFilterMenu:IsShown() and "更多篩選") or "無"
+    return string.format("名冊篩選：專業：%s｜職業：%s｜更多篩選：%s｜搜尋：%s｜名單 %s｜最近重畫：%s｜開著的選單：%s",
+        pickedText(UI.skillChoice, "全部"), pickedText(UI.classChoice, "全部"),
+        #more > 0 and table.concat(more, "、") or "無", q ~= "" and ("「" .. q .. "」") or "無",
+        count ~= "" and count or "（名冊頁還沒打開）",
+        last and string.format("%s（%d/%d）", last.why, last.shown, last.total) or "還沒有", menuOpen)
 end
 
 -- Rows that fit in the scroll frame, plus one partly shown.
@@ -1695,7 +1740,7 @@ function UI.afterAutoScan(count)
     end
     -- GF-FIX-B (review mid-5): at once, but the list keeps its scroll place;
     -- a scan that changed nothing (same Roster.version) has nothing to redraw.
-    if ns.Framework.isModuleShown("roster") and UI.drawnVersion ~= ns.Roster.version then UI.refresh(false) end
+    if ns.Framework.isModuleShown("roster") and UI.drawnVersion ~= ns.Roster.version then UI.refreshFor("名冊更新", false) end
 end
 
 -- 「清除」: search text and every filter.
@@ -1716,7 +1761,7 @@ function UI.clearFilters()
     if UI.levelBox then UI.levelBox:SetText("") end
     if searchBox then searchBox:SetText("") end
     UI.clearing = false
-    UI.refresh(true)
+    UI.refreshFor("清除")
 end
 
 -- GF-UI-S (owner 2026-11-28, from GF-UI-R's list D-1): 更多篩選, a drop-down
@@ -1756,14 +1801,8 @@ function UI.buildMoreFilter(f, x, Y)
     b:SetPoint("TOPLEFT", f, "TOPLEFT", x, Y)
     b.gfWidth = w
     ns.dropArrow(b)
-    local menu = CreateFrame("Frame", nil, b)
-    menu:SetFrameStrata("TOOLTIP") -- above the click-outside blocker, as multiChoiceButton's
-    if menu.SetFrameLevel then menu:SetFrameLevel(100) end
-    menu:SetPoint("TOPLEFT", b, "BOTTOMLEFT", 0, -2)
+    local menu = ns.menuFrame(b) -- GF-UI-Y: on the screen, above the click-outside blocker, as multiChoiceButton's
     menu:SetSize(UI.MORE_FILTER_W, 4 * UI.MORE_FILTER_ROW + 12)
-    ns.makeOpaque(menu, 0)
-    menu:EnableMouse(true)
-    menu:Hide()
     ns.escRegister(menu, ns.ESC_LEVEL.menu)
     b.menu = menu
     b:SetScript("OnClick", function()
@@ -1775,13 +1814,13 @@ function UI.buildMoreFilter(f, x, Y)
     local RX, R = 8, UI.MORE_FILTER_ROW
     local function rowY(i) return -6 - (i - 1) * R end
     UI.onlineCheck = ns.checkBox(menu, "在線", RX, rowY(1),
-        function(on) UI.filters.online = on; UI.refresh(true) end)
+        function(on) UI.filters.online = on; UI.refreshFor("更多篩選：在線") end)
     -- GF-006-B (R-4.2): 只看接單中 (GF-UI-C: the words are enough).
     UI.activeCheck = ns.checkBox(menu, "接單中", RX, rowY(2),
-        function(on) UI.filters.active = on; UI.refresh(true) end)
+        function(on) UI.filters.active = on; UI.refreshFor("更多篩選：接單中") end)
     -- GF-010-C: 只看有裝工具箱的.
     UI.toolkitCheck = ns.checkBox(menu, UI.TOOLKIT_FILTER, RX, rowY(3),
-        function(on) UI.filters.toolkit = on; UI.refresh(true) end)
+        function(on) UI.filters.toolkit = on; UI.refreshFor("更多篩選：工具箱") end)
     UI.toolkitCheck:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         GameTooltip:AddLine(UI.TOOLKIT_FILTER_TIP)
@@ -1805,7 +1844,7 @@ function UI.buildMoreFilter(f, x, Y)
         UI.filters.minLevel = (n and n > 1) and n or nil
         UI.refreshMoreFilter()
         if UI.clearing then return end
-        UI.soon("level", UI.SEARCH_DELAY, function() if panel then UI.refresh(true) end end)
+        UI.soon("level", UI.SEARCH_DELAY, function() if panel then UI.refreshFor("更多篩選：等級") end end)
     end)
     UI.levelBox:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
     UI.levelBox:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
@@ -1896,17 +1935,17 @@ local function build(p)
     -- SEARCH_DELAY after it make one more redraw, with the latest text.
     searchBox:SetScript("OnTextChanged", function()
         if UI.clearing then return end
-        UI.soon("search", UI.SEARCH_DELAY, function() if panel then UI.refresh(true) end end)
+        UI.soon("search", UI.SEARCH_DELAY, function() if panel then UI.refreshFor("搜尋") end end)
     end)
     searchBox:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
     UI.searchBox = searchBox
     after(124)
     -- GF-UI-C (owner): multi-select lists with check boxes.
     UI.skillChoice = ns.multiChoiceButton(f, 110, x, Y, UI.professionOptions,
-        function() UI.syncChoiceFilters(); UI.refresh(true) end, UI.choiceSummary("全部專業", "專業"))
+        function() UI.syncChoiceFilters(); UI.refreshFor("選了專業") end, UI.choiceSummary("全部專業", "專業"))
     after(110)
     UI.classChoice = ns.multiChoiceButton(f, 110, x, Y, UI.classOptions,
-        function() UI.syncChoiceFilters(); UI.refresh(true) end, UI.choiceSummary("全部職業", "職業"))
+        function() UI.syncChoiceFilters(); UI.refreshFor("選了職業") end, UI.choiceSummary("全部職業", "職業"))
     after(110)
     -- GF-UI-S (owner 2026-11-28): 在線, 接單中, 工具箱 and 等級 __ 以上 in one
     -- drop-down, 更多篩選 (its count when any is on); 清除 still clears them.
