@@ -865,6 +865,7 @@ end
 
 ns.Share.registerGroup({
     name = "CUSTODY_REQUEST",
+    quick = true, -- GF-001-D25: changed by hand; goes out within about a second
     ["local"] = true,
     match = function(g) return g == "KR" or g == "KD" or g == "KA" end,
     encode = function(_, v) return type(v) == "string" and v or nil end,

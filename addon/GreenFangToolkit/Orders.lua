@@ -214,7 +214,7 @@ Orders.ledger = ns.Ledger.new({
     id = "orders", prefix = Orders.PREFIX, burst = 6, refill = 0.5, loginDelay = 25,
     validAuthor = validAuthor, validGroup = validGroup, validValue = validValue,
     selfAuthor = function() return S().selfAuthor() end,
-    changeDelay = 2,
+    changeDelay = 1, -- GF-001-D25 (was 2): an order change by hand reaches the others within about 2 s
     onChange = function() cache.version = -1; if Orders.onChanged then Orders.onChanged() end; Orders.notifySoon() end,
     onCustom = function(...) return Orders.onCustom(...) end,
     mergeSelf = function(g, v) return Orders.mergeSelf(g, v) end,

@@ -241,6 +241,7 @@ end
 
 ns.Share.registerGroup({
     name = "LISTING",
+    quick = true, -- GF-001-D25: changed by hand; goes out within about a second
     ["local"] = true,
     match = function(g) return g == L.GROUP end,
     encode = function(_, d) return L.encode(d) end,
@@ -248,6 +249,7 @@ ns.Share.registerGroup({
 })
 ns.Share.registerGroup({
     name = "TERMS", -- GF-009-14 B
+    quick = true, -- GF-001-D25: changed by hand; goes out within about a second
     ["local"] = true,
     match = function(g) return g == L.TERMS_GROUP end,
     encode = function(_, d) return L.encodeTerms(d) end,
