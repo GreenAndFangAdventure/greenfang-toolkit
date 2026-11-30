@@ -2,7 +2,8 @@
 -- from the game; the button for when nothing is detected) and 會友的營火 (a
 -- fixed set of rows, reused; reports at one fire are one row). Right: 營地物
 -- 品對照 (CampData: first tier by default, all three on 顯示高階物品; the
--- game's own names, ours only when it gives none). Two switches at the top.
+-- game's own names, ours only when it gives none; GF-007-D: an icon before
+-- every object, the profession's before its name). Two switches at the top.
 
 local _, ns = ...
 local str = ns.str
@@ -27,9 +28,30 @@ U.TABLE_NOTE = {
     "每人在同一個營火放 1 件，營地物品共用 1 小時冷卻。",
     "和職業的同類增益不疊加。",
 }
-U.COLUMNS = { { key = "prof", w = 70, head = "專業" }, { key = "c1", w = 140, head = "物品" },
-    { key = "c2", w = 150, head = "效果" }, { key = "c3", w = 100, head = "學習" } }
+U.COLUMNS = { { key = "prof", head = "專業" }, { key = "c1", head = "物品" },
+    { key = "c2", head = "效果" }, { key = "c3", head = "學習" } }
 U.WIDE_HEADS = { "專業", "第一階（20）", "第二階（140）", "第三階（300）" }
+-- GF-007-D (owner's screenshot: 「第三階（300）」 and 7-character names such as
+-- 「叛亂者的工作臺」 broke onto a second line over the next row; the table used
+-- 460 of the panel's 1100 px). The table now runs from TABLE_X (12 px after
+-- the left column) to 16 px from the panel's right edge: 專業 PROF_W, the
+-- three tiers share the rest (174 px each). A cell is a 20 px icon, 4 px,
+-- then one line of 16 px text that never wraps: 146 px, room for 8 Chinese
+-- characters at the upper estimate (ns.labelWidth, 17 px each). The longest
+-- names: the game's 7 (「叛亂者的工作臺」), ours 9 (「無政府主義者工作台」,
+-- 144 px at 16 px a character). Rows are 28 px apart for the icons.
+U.TABLE_X, U.TABLE_RIGHT, U.PROF_W, U.ICON, U.ICON_GAP, U.ROW_H = 474, 16, 88, 20, 4, 28
+U.QUESTION = "Interface\\Icons\\INV_Misc_QuestionMark" -- the toolkit's not-there-yet icon (Widgets.ITEM_PLACEHOLDER)
+function U.tableWidth()
+    local pw = (ns.Framework and ns.Framework.PANEL_WIDTH) or 1100
+    return pw - U.TABLE_X - U.TABLE_RIGHT
+end
+-- Left edge and width of column j (1 = 專業).
+function U.column(j)
+    if j == 1 then return U.TABLE_X, U.PROF_W end
+    local tw = math.floor((U.tableWidth() - U.PROF_W) / 3)
+    return U.TABLE_X + U.PROF_W + (j - 2) * tw, tw
+end
 
 local panel
 local w = {}
@@ -84,6 +106,33 @@ function U.friendRows()
     return out
 end
 
+-- The spell of the object in cell j of profession p (nil: no object there:
+-- 專業, or 效果／學習 in the first-tier view).
+function U.cellSpell(p, j, wide)
+    if j == 1 or (not wide and j > 2) then return nil end
+    local t = p.tiers[wide and (j - 1) or 1]
+    return t and t[1] or nil
+end
+
+-- GF-007-D: an object's icon, from its spell (the way of CampWise and
+-- CampfireBuddy: C_Spell.GetSpellTexture, the old GetSpellTexture without it).
+-- Kept once known; nil until the client has it, tried again on every redraw
+-- (opening the page, a change, the page's minute redraw; no event, no timer).
+local icons = {}
+function U.spellIcon(spell)
+    if not spell then return nil end
+    if icons[spell] then return icons[spell] end
+    local sp = rawget(_G, "C_Spell")
+    local icon
+    if type(sp) == "table" and type(sp.GetSpellTexture) == "function" then icon = ns.call(sp.GetSpellTexture, spell) end
+    local old = rawget(_G, "GetSpellTexture")
+    if icon == nil and type(old) == "function" then icon = ns.call(old, spell) end
+    if (type(icon) ~= "number" and type(icon) ~= "string") or icon == 0 or icon == "" then return nil end
+    icons[spell] = icon
+    return icon
+end
+function U.resetIcons() icons = {} end -- tests
+
 -- One row of the object table: the four cells' texts.
 function U.tableRow(p, wide)
     local function nameOf(t) return t and (D.nameOf(D.BY_SPELL[t[1]] or { spell = t[1], name = t[2] }) or t[2]) or "" end
@@ -115,7 +164,10 @@ function U.refresh()
     for i, h in ipairs(w.heads) do h:SetText(U.wide and U.WIDE_HEADS[i] or U.COLUMNS[i].head) end
     for i, p in ipairs(D.PROFESSIONS) do
         local cells = U.tableRow(p, U.wide)
-        for j, fs in ipairs(w.cells[i]) do fs:SetText(cells[j]) end
+        for j, fs in ipairs(w.cells[i]) do
+            fs:SetText(cells[j])
+            if j > 1 then U.placeCell(i, j, U.cellSpell(p, j, U.wide)) end
+        end
     end
     w.more:SetText(U.wide and U.LESS_LABEL or U.MORE_LABEL)
 end
@@ -128,6 +180,42 @@ local function label(parent, font, x, y, width, text)
     if fs.SetJustifyV then fs:SetJustifyV("TOP") end
     if text then fs:SetText(text) end
     return fs
+end
+
+-- GF-007-D: cell (i, j) of the table: its icon (the object's; the question
+-- mark while the client has none) and its text after it. A cell with no
+-- object has no icon and its text starts at the column's edge.
+function U.placeCell(i, j, spell)
+    local fs, tex, hit = w.cells[i][j], w.icons[i][j], w.hits[i][j]
+    local x, cw = U.column(j)
+    local tx = spell and (U.ICON + U.ICON_GAP) or 0
+    fs:ClearAllPoints()
+    fs:SetPoint("TOPLEFT", panel, "TOPLEFT", x + tx, w.rowY[i])
+    fs:SetWidth(cw - 4 - tx)
+    hit.spell = spell
+    if spell then
+        if not ns.Icons.set(tex, U.spellIcon(spell) or U.QUESTION) then ns.Icons.set(tex, U.QUESTION) end
+        tex:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+        tex:Show()
+        hit:Show()
+    else
+        tex:Hide()
+        hit:Hide()
+    end
+end
+
+-- An object's tooltip: the game's own spell tooltip (as the recipe rows
+-- show theirs), else just its name.
+local function cellTip(hit)
+    if not (hit.spell and GameTooltip) then return end
+    ns.Widgets.rowTip(hit)
+    local shown = false
+    if type(GameTooltip.SetSpellByID) == "function" then shown = pcall(GameTooltip.SetSpellByID, GameTooltip, hit.spell) end
+    if not shown then
+        local o = D.BY_SPELL[hit.spell]
+        GameTooltip:AddLine(o and D.nameOf(o) or str(hit.fs and hit.fs:GetText()), 1, 1, 1)
+    end
+    GameTooltip:Show()
 end
 
 -- A row's tooltip: who is at the fire and what is there.
@@ -181,29 +269,52 @@ local function build(p)
         w.rows[i] = row
     end
     w.empty = label(p, ns.LABEL_FONT, 22, -278 - C.MAX_ROWS * 36, 440)
-    -- Right column: 營地物品對照.
-    local rx = 490
+    -- Right column: 營地物品對照 (GF-007-D: the whole width, an icon per object).
+    local rx, tw = U.TABLE_X, U.tableWidth()
     w.tableHead = label(p, ns.FIELD_FONT, rx, -88, 200, "營地物品對照")
     w.more = tb(p, U.MORE_LABEL, function() U.wide = not U.wide; U.refresh() end)
-    w.more:SetPoint("TOPRIGHT", p, "TOPLEFT", rx + 460, -82)
-    w.heads, w.cells = {}, {}
+    w.more:SetPoint("TOPRIGHT", p, "TOPLEFT", rx + tw, -82)
+    w.heads, w.cells, w.icons, w.hits, w.rowY = {}, {}, {}, {}, {}
+    local function oneLine(fs)
+        if fs.SetWordWrap then fs:SetWordWrap(false) end
+        if fs.SetNonSpaceWrap then fs:SetNonSpaceWrap(false) end
+        return fs
+    end
     local y = -120
-    local cx = rx
-    for i, col in ipairs(U.COLUMNS) do
-        w.heads[i] = label(p, ns.FIELD_FONT, cx, y, col.w - 4, col.head)
-        cx = cx + col.w
+    for j, col in ipairs(U.COLUMNS) do
+        local x, cw = U.column(j)
+        w.heads[j] = oneLine(label(p, ns.FIELD_FONT, x, y, cw - 4, col.head))
     end
-    for i = 1, #D.PROFESSIONS do
-        y = y - 26
-        cx = rx
-        local cells = {}
-        for j, col in ipairs(U.COLUMNS) do
-            cells[j] = label(p, ns.LABEL_FONT, cx, y, col.w - 4)
-            cx = cx + col.w
+    for i, prof in ipairs(D.PROFESSIONS) do
+        y = y - U.ROW_H
+        w.rowY[i] = y
+        local cells, texs, hits = {}, {}, {}
+        for j = 1, #U.COLUMNS do
+            local x, cw = U.column(j)
+            local tex = p:CreateTexture(nil, "ARTWORK")
+            tex:SetSize(U.ICON, U.ICON)
+            tex:SetPoint("TOPLEFT", p, "TOPLEFT", x, y + 2)
+            texs[j] = tex
+            if j == 1 then
+                cells[j] = oneLine(label(p, ns.LABEL_FONT, x + U.ICON + U.ICON_GAP, y, cw - 4 - U.ICON - U.ICON_GAP))
+                if not ns.Icons.setProfessionIcon(tex, prof.prof) then tex:Hide() end
+            else
+                cells[j] = oneLine(label(p, ns.LABEL_FONT, x, y, cw - 4))
+                local hit = CreateFrame("Frame", nil, p)
+                hit:SetSize(cw - 4, U.ROW_H - 4)
+                hit:SetPoint("TOPLEFT", p, "TOPLEFT", x, y + 2)
+                hit:EnableMouse(true)
+                hit.fs = cells[j]
+                hit:SetScript("OnEnter", cellTip)
+                hit:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+                hit:Hide()
+                hits[j] = hit
+                tex:Hide()
+            end
         end
-        w.cells[i] = cells
+        w.cells[i], w.icons[i], w.hits[i] = cells, texs, hits
     end
-    w.note = label(p, ns.LABEL_FONT, rx, y - 34, 460, table.concat(U.TABLE_NOTE, "\n"))
+    w.note = label(p, ns.LABEL_FONT, rx, y - 38, tw, table.concat(U.TABLE_NOTE, "\n"))
     if w.note.SetWordWrap then w.note:SetWordWrap(true) end
     U.widgets = w
 end

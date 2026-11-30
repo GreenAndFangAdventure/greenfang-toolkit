@@ -46,7 +46,9 @@ UI.AUTO_TEXT, UI.MANUAL_TEXT = "自動集料", "手動刊登" -- switches, not f
 UI.SWITCH_X = { name = 586, button = 664, line = 760 } -- line: 8 px after the pair
 UI.SWITCH_CELL_W = 44
 UI.SWITCH_W = 2 * UI.SWITCH_CELL_W
-UI.SWITCH_STATE = { on = "開", off = "關" }
+-- GF-UI-X (owner: 「開關改 ON OFF」): the cells read ON / OFF. Each cell is 44 px:
+-- 「OFF」 is 33 px at the upper estimate (ns.labelWidth), so the width stays.
+UI.SWITCH_STATE = { on = "ON", off = "OFF" }
 -- GF-UI-S (owner 2026-11-28): one button, 集料項目 (the list of what 自動集料 looks at);
 -- 手動刊登's 說明 is gone. What the two cards explained is in the 說明 mode (HelpText.lua).
 UI.SWITCH_HELP = { auto = { text = "集料項目", w = 84 } }
@@ -1444,7 +1446,7 @@ local function label(parent, text, font)
     return fs
 end
 
--- GF-FIX-F: the switch text (pure): 「開」/「關」 and the line beside it.
+-- GF-FIX-F: the switch text (pure): ON / OFF (GF-UI-X) and the line beside it.
 function UI.switchState(on) return on and UI.SWITCH_STATE.on or UI.SWITCH_STATE.off end
 function UI.switchLine(key, on) return UI.SWITCH_LINE[key][on and "on" or "off"] end
 
