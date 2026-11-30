@@ -665,7 +665,7 @@ test("sleepingbag: Horde route data is complete and marked unverified", function
     eq(route.steps[3].zone, "石爪山脈", "third stop is Stonetalon")
 end)
 
-test("sleepingbag: module visible for Horde, hidden for Alliance", function()
+test("sleepingbag: module visible for Horde, hidden for Alliance (冒險指南 keeps 野外營地)", function()
     wow.reset()
     local ns = wow.login(ADDON_DIR)
     SlashCmdList.GREENFANGTOOLKIT("")
@@ -675,7 +675,11 @@ test("sleepingbag: module visible for Horde, hidden for Alliance", function()
     wow.reset({ player = alliance })
     ns = wow.login(ADDON_DIR)
     SlashCmdList.GREENFANGTOOLKIT("")
-    eq(shownNav(ns), "profile,directory,crafting,logistics,adventure", "Alliance has no route yet (冒險指南 hidden)")
+    -- GF-007-B: 野外營地 is for both factions, so 冒險指南 stays, without 睡袋指南.
+    eq(shownNav(ns), "profile,directory,crafting,logistics,adventure,handbook", "Alliance: 冒險指南 for 野外營地")
+    local pages = {}
+    for _, d in ipairs(ns.Framework.pagesOf("handbook")) do pages[#pages + 1] = d.id end
+    eq(table.concat(pages, ","), "camp", "Alliance has no route yet: only 野外營地")
 end)
 
 test("sleepingbag: RPG hides coordinates until revealed; normal shows all", function()
@@ -4962,6 +4966,10 @@ assert(loadfile(ROOT .. "/tests/addon/gf011d_tests.lua"))()({ test = test, eq = 
 -- GF-007-A: 同步與診斷 「野外營地（GF-007）」 reads what the game gives about
 -- a camp; nothing in combat, no listener, no timer (tests/addon/gf007a_tests.lua).
 assert(loadfile(ROOT .. "/tests/addon/gf007a_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
+    ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
+-- GF-007-B: 野外營地 (my fire, the members' fires through GFTKS CF, the map
+-- pins, the two switches and the first-time confirm; tests/addon/gf007b_tests.lua).
+assert(loadfile(ROOT .. "/tests/addon/gf007b_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
     ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
 ---------------------------------------------------------------------------
 

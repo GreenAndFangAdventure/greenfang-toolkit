@@ -277,7 +277,9 @@ local SECTIONS = {
     { title = "功能探測（GF-PROBE）", text = function() return ns.Probe and ns.Probe.diagText() or "" end },
     -- GF-007-A: what the game gives about a camp, read when this window opens
     -- or 更新 is pressed (never in combat, no timer; Probe.campDiagText).
-    { title = "野外營地（GF-007）", text = function() return ns.Probe and ns.Probe.campDiagText and ns.Probe.campDiagText() or "" end },
+    { title = "野外營地（GF-007）", text = function()
+        -- GF-007-B: the switches and what was sent / received first.
+        return (ns.Camp and (ns.Camp.diagText() .. "\n") or "") .. (ns.Probe and ns.Probe.campDiagText and ns.Probe.campDiagText() or "") end },
     -- GF-013: the background event record (this computer only; not uploaded yet).
     { title = "背景事件紀錄（本機）", text = function() return ns.Events and ns.Events.diagText() or "" end },
     -- GF-009: 綠皮調貨所 (automatic collection and manual listings).

@@ -1,0 +1,445 @@
+-- GF-007-B 野外營地: my campfire, the members' campfires (GFTKS group CF),
+-- the world-map pins, the two switches and the first-time confirm. Several
+-- simulated clients pass the GUILD / WHISPER messages a server would (the
+-- way of tests/addon/gf001d16_tests.lua). Made-up names, GUIDs, maps and
+-- spell answers; offline only.
+
+return function(T)
+    local test, eq, ok, wow, ADDON_DIR = T.test, T.eq, T.ok, T.wow, T.ADDON_DIR
+
+    local NOW = 1763370000
+    local GUID = { A = "Player-0000-0000000A", B = "Player-0000-0000000B" }
+    local AID, BID = "0000-0000000A", "0000-0000000B"
+    local SUFFIX = wow.BARE and "" or "-測試伺服器"
+    local SHORT = { A = "測試甲", B = "測試乙" }
+    local MAP, MAP_NAME = 1413, "貧瘠之地"
+
+    local function roster()
+        return {
+            { name = SHORT.A .. SUFFIX, rank = "會員", level = 32, class = "德魯伊", classToken = "DRUID",
+              zone = MAP_NAME, online = true, guid = GUID.A },
+            { name = SHORT.B .. SUFFIX, rank = "會長", level = 60, class = "戰士", classToken = "WARRIOR",
+              zone = "奧格瑪", online = true, guid = GUID.B },
+        }
+    end
+    local function player(k, noRealm)
+        local p = wow.defaultPlayer()
+        p.name, p.guid = SHORT[k], GUID[k]
+        if k == "B" then p.level, p.class, p.classToken, p.guildRank = 60, "戰士", "WARRIOR", "會長" end
+        if noRealm then p.realm = "" end
+        return p
+    end
+
+    -- The game parts every client has: a map with names, my position, a world
+    -- map with a canvas; auras (opts.aura = the nearby aura's table) and spells.
+    local function installGame(c, opts)
+        opts = opts or {}
+        c.calls = { aura = 0 }
+        local wm = CreateFrame("Frame", "WorldMapFrame", UIParent)
+        wm:Hide()
+        local canvas = CreateFrame("Frame", nil, wm)
+        canvas:SetSize(1000, 700)
+        wm.GetCanvas = function() return canvas end
+        wm.SetMapID = function(self, id) self.mapID = id end
+        wm.GetMapID = function(self) return self.mapID end
+        wm.OnMapChanged = function() end
+        _G.WorldMapFrame = wm
+        _G.OpenWorldMap = function(id) wm:Show(); wm:SetMapID(id) end
+        _G.hooksecurefunc = function(t, name, post)
+            local orig = t[name]
+            t[name] = function(...) local r = { orig(...) }; post(...); return unpack(r) end
+        end
+        _G.C_Map = {
+            GetMapInfo = function(id) if id == MAP then return { mapID = id, name = MAP_NAME } end end,
+            GetBestMapForUnit = function(unit) if unit == "player" then return MAP end end,
+            GetPlayerMapPosition = function() return { x = 0.4123, y = 0.5234 } end,
+        }
+        _G.GetTime = function() return wow.state.now end
+        c.aura = opts.aura
+        _G.C_UnitAuras = { GetPlayerAuraBySpellID = function(id)
+            c.calls.aura = c.calls.aura + 1
+            if id == 1283391 then return c.aura end
+        end }
+        c.wm, c.canvas = wm, canvas
+    end
+
+    local function newWorld(opts) return { clients = {}, order = {}, opts = opts or {} } end
+    local function addClient(w, k, at)
+        local c = { key = k, seen = 0 }
+        wow.reset({ player = player(k, w.opts.noRealm and w.opts.noRealm[k]), roster = roster(), now = at or NOW,
+            myRankIndex = k == "B" and 0 or 2 })
+        installGame(c, w.opts.game and w.opts.game[k])
+        c.ns = wow.login(ADDON_DIR)
+        c.ns.Share.rand = function(a, b) return (a + b) / 2 end
+        c.client = wow.captureClient()
+        w.clients[k] = c
+        w.order[#w.order + 1] = k
+        return c
+    end
+    local function use(c) wow.useClient(c.client); return c.ns end
+
+    local pending = {}
+    local function collect(c)
+        local sent = c.client.state.sent
+        for i = c.seen + 1, #sent do pending[#pending + 1] = { from = c, m = sent[i] } end
+        c.seen = #sent
+    end
+    local function deliver(w)
+        local rounds = 0
+        while #pending > 0 and rounds < 50 do
+            rounds = rounds + 1
+            local batch = pending
+            pending = {}
+            for _, p in ipairs(batch) do
+                local m, from = p.m, SHORT[p.from.key] .. SUFFIX
+                if m.chatType == "GUILD" then
+                    for _, k in ipairs(w.order) do
+                        local d = w.clients[k]
+                        use(d)
+                        wow.fireRaw("CHAT_MSG_ADDON", m.prefix, m.msg, "GUILD", from)
+                        collect(d)
+                    end
+                elseif m.chatType == "WHISPER" then
+                    for _, k in ipairs(w.order) do
+                        local d = w.clients[k]
+                        if m.target == SHORT[k] .. SUFFIX or m.target == SHORT[k] then
+                            use(d)
+                            wow.fireRaw("CHAT_MSG_ADDON", m.prefix, m.msg, "WHISPER", from)
+                            collect(d)
+                        end
+                    end
+                end
+            end
+        end
+    end
+    local function run(w, seconds, untilFn)
+        local t = 0
+        while t < seconds do
+            for _, k in ipairs(w.order) do
+                local c = w.clients[k]
+                use(c)
+                wow.advance(0.5)
+                collect(c)
+            end
+            deliver(w)
+            t = t + 0.5
+            if untilFn and untilFn() then return t end
+        end
+        return nil
+    end
+    local function done(fn)
+        return function()
+            local okRun, err = pcall(fn)
+            pending = {}
+            wow.current = nil
+            if not okRun then error(err, 0) end
+        end
+    end
+
+    -- Two clients that know each other (the catch-up done).
+    local function world(opts)
+        local w = newWorld(opts)
+        addClient(w, "A")
+        addClient(w, "B")
+        run(w, 40)
+        return w, w.clients.A, w.clients.B
+    end
+    -- 甲 places a fire with the spell; answers the confirm box (yes / no / nil: leave it).
+    local function castFire(c, answer)
+        local ns = use(c)
+        wow.fireRaw("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-1", 1229737)
+        local f = ns.Widgets.confirmFrame()
+        if answer == "yes" then ok(f and f:IsShown(), "the confirm box is up"); wow.click(f.yes)
+        elseif answer == "no" then ok(f and f:IsShown(), "the confirm box is up"); wow.click(f.no) end
+        return ns
+    end
+    local function campSent(c)
+        for _, m in ipairs(c.client.state.sent) do
+            if tostring(m.msg):find("~" .. AID .. "~CF~", 1, true) then return true end
+        end
+        return false
+    end
+    local function openPage(ns)
+        ns.Framework.open("camp")
+        return ns.CampUI.widgets
+    end
+    local function rowTexts(wd)
+        local out = {}
+        for _, r in ipairs(wd.rows) do if r:IsShown() then out[#out + 1] = r.text:GetText() end end
+        return out
+    end
+    local function shownPins(ns)
+        local n = 0
+        for _, p in ipairs(ns.CampMap.pins()) do if p:IsShown() then n = n + 1 end end
+        return n
+    end
+
+    test("GF-007-B 1 甲 places a fire: confirm first, then 乙's list and map show it; at 0 it goes", done(function()
+        local w, a, b = world()
+        local ns = castFire(a)
+        ok(ns.Camp.mine(), "甲's fire is recorded")
+        eq(ns.Camp.lastHow, "c", "found by the spell")
+        ok(not campSent(a), "nothing sent before the confirm")
+        castFire(a, nil)
+        wow.click(ns.Widgets.confirmFrame().yes)
+        ok(ns.Camp.agreed(), "agreed")
+        wow.advance(3)
+        ok(campSent(a), "sent after yes")
+        run(w, 10, function() use(b); return #b.ns.Camp.fires() > 0 end)
+        ns = use(b)
+        local fires = ns.Camp.fires()
+        eq(#fires, 1, "乙 has 甲's fire")
+        eq(fires[1].mapID, MAP, "map")
+        eq(fires[1].x, 412, "x in 0.1 %")
+        local wd = openPage(ns)
+        local rows = rowTexts(wd)
+        eq(rows[1], "測試甲｜貧瘠之地｜約剩 7 分（估計）", "the row")
+        -- The world map on 貧瘠之地: one pin.
+        b.wm:Show()
+        b.wm:SetMapID(MAP)
+        eq(shownPins(ns), 1, "one pin on the map")
+        local p = ns.CampMap.pins()[1]
+        local cw = b.canvas:GetWidth() -- (the mock gives every frame one width)
+        eq(p.px, 412 / 1000 * cw, "pin x: 41.2 % across the canvas")
+        -- 看地圖 on the row: opens the map there.
+        b.wm:Hide()
+        wow.click(wd.rows[1].map)
+        ok(b.wm:IsShown() and b.wm.mapID == MAP, "看地圖 opens the map on the fire's map")
+        -- Past the estimate: gone from the list and the map (the minute redraw).
+        run(w, 460)
+        ns = use(b)
+        eq(#ns.Camp.fires(), 0, "gone from the list")
+        eq(#rowTexts(ns.CampUI.widgets), 0, "no row")
+        eq(shownPins(ns), 0, "no pin")
+        eq(ns.CampUI.widgets.empty:GetText(), "目前沒有會友分享營火", "empty text")
+        eq(ns.Share.get(AID, "CF"), nil, "the record was dropped")
+    end))
+
+    test("GF-007-B 2 the confirm said no: nothing goes out, sharing is off", done(function()
+        local w, a, b = world()
+        local ns = castFire(a, "no")
+        wow.advance(3)
+        ok(not campSent(a), "nothing sent")
+        eq(ns.Camp.shareOn(), false, "sharing switched off")
+        ok(not ns.Camp.agreed(), "not agreed")
+        run(w, 10)
+        eq(#use(b).Camp.fires(), 0, "乙 sees nothing")
+        -- A second fire does not ask again (sharing is off) and sends nothing.
+        ns = castFire(a)
+        ok(not (ns.Widgets.confirmFrame():IsShown()), "no second box")
+        wow.advance(3)
+        ok(not campSent(a), "still nothing sent")
+    end))
+
+    test("GF-007-B 3 an old record (catch-up after the fire went out) is refused, not stored, not relayed", done(function()
+        local w, a, b = world()
+        castFire(a, "yes")
+        local ns = use(a)
+        local rec = ns.Share.get(AID, "CF")
+        ok(rec, "甲 holds the record")
+        local t, h, v = rec.t, rec.h, rec.v
+        run(w, 500)
+        ns = use(a)
+        ns.Camp.fires()
+        eq(ns.Share.get(AID, "CF"), nil, "甲 dropped its own run-out record (not offered again)")
+        ns = use(b)
+        eq(#ns.Camp.fires(), 0, "ran out: not listed")
+        eq(ns.Share.get(AID, "CF"), nil, "乙 dropped it")
+        local before = ns.Camp.stats.expired
+        eq(ns.Share.offer(AID, "CF", t, h, v, false, AID), "invalid", "the same old record comes again")
+        eq(ns.Share.get(AID, "CF"), nil, "not stored")
+        eq(ns.Camp.stats.expired, before + 1, "counted as expired once")
+        eq(ns.Share.offer(AID, "CF", t, h, v, false, AID), "invalid", "and again")
+        eq(ns.Camp.stats.expired, before + 1, "not counted twice")
+        eq(#ns.Camp.fires(), 0, "not shown")
+    end))
+
+    test("GF-007-B 4 甲 turns sharing off: 乙 drops 甲's fire", done(function()
+        local w, a, b = world()
+        castFire(a, "yes")
+        run(w, 10, function() use(b); return #b.ns.Camp.fires() > 0 end)
+        eq(#use(b).Camp.fires(), 1, "乙 has it")
+        local ns = use(a)
+        local wd = openPage(ns)
+        ok(wd.share.checked, "the switch shows on")
+        wow.click(wd.share)
+        eq(ns.Camp.shareOn(), false, "off")
+        run(w, 10, function() use(b); return #b.ns.Camp.fires() == 0 end)
+        ns = use(b)
+        eq(#ns.Camp.fires(), 0, "乙 dropped it")
+        eq(ns.Share.get(AID, "CF"), nil, "no record at 乙")
+        -- Back on: the fire goes out again (still burning), no second confirm.
+        ns = use(a)
+        wow.click(ns.CampUI.widgets.share)
+        ok(not ns.Widgets.confirmFrame():IsShown(), "no second confirm")
+        run(w, 10, function() use(b); return #b.ns.Camp.fires() > 0 end)
+        eq(#use(b).Camp.fires(), 1, "乙 has it again")
+    end))
+
+    test("GF-007-B 5 乙 turns the map off: only 乙's map, 甲 still shares; 看地圖 still shows that one", done(function()
+        local w, a, b = world()
+        castFire(a, "yes")
+        run(w, 10, function() use(b); return #b.ns.Camp.fires() > 0 end)
+        local ns = use(b)
+        local wd = openPage(ns)
+        wow.click(wd.map)
+        eq(ns.Camp.mapOn(), false, "乙's map switch off")
+        b.wm:Show()
+        b.wm:SetMapID(MAP)
+        eq(shownPins(ns), 0, "no pins on 乙's map")
+        eq(#rowTexts(wd), 1, "the list still has it")
+        b.wm:Hide()
+        wow.click(wd.rows[1].map)
+        eq(shownPins(ns), 1, "看地圖 shows the one picked")
+        ns = use(a)
+        ok(ns.Camp.mapOn() and ns.Camp.shareOn(), "甲's switches unchanged")
+    end))
+
+    test("GF-007-B 6 nothing detected: the button records the fire (shorter estimate)", done(function()
+        local w, a, b = world()
+        local ns = use(a)
+        local wd = openPage(ns)
+        eq(ns.CampUI.mineLines()[1], "附近沒有營火", "no fire yet")
+        wow.click(wd.place)
+        local m = ns.Camp.mine()
+        ok(m, "recorded by the button")
+        eq(m.how, "b", "how")
+        eq(ns.Camp.lastHow, "b", "lastHow")
+        ok(m.endAt - m.placedAt <= ns.Camp.BASE - ns.Camp.MARGIN - ns.Camp.CLOCK - ns.Camp.BUTTON_LATE, "button: the shortest")
+        wow.click(ns.Widgets.confirmFrame().yes)
+        ok(ns.CampUI.mineLines()[1]:find("你的營火：貧瘠之地，約剩 6 分（估計）｜由按鈕記下", 1, true), ns.CampUI.mineLines()[1])
+        run(w, 10, function() use(b); return #b.ns.Camp.fires() > 0 end)
+        eq(#use(b).Camp.fires(), 1, "乙 has it")
+    end))
+
+    test("GF-007-B 7 the estimate is never longer than the base; a forged long end is cut", done(function()
+        local _, a = world()
+        local ns = use(a)
+        local C = ns.Camp
+        for _, how in ipairs({ "c", "a", "b" }) do
+            local e = C.estimateEnd(NOW, how)
+            ok(e - NOW < C.BASE, how .. " shorter than the base")
+            ok(e - NOW >= 5 * 60, how .. " still a few minutes")
+        end
+        local now = C.now()
+        local d = C.decode(C.encode({ mapID = MAP, x = 1, y = 2, placedAt = now, endAt = now + 3600, tier = 1, how = "c" }))
+        eq(d.endAt, now + C.BASE - C.MARGIN - C.CLOCK, "cut to the cap")
+        eq(C.decode("1a.1.2.zz.zz.1.c"), nil, "bad times refused")
+        eq(C.decode("garbage"), nil, "garbage refused")
+        eq(C.leftText(now + 59, now), "約剩不到 1 分（估計）", "under a minute")
+        eq(C.leftText(now + 119, now), "約剩 1 分（估計）", "minutes rounded down")
+        eq(C.leftText(now, now), nil, "0: nothing")
+    end))
+
+    test("GF-007-B 8 the receiver cannot read the realm: still gets the fire", done(function()
+        local w, a, b = world({ noRealm = { B = true } })
+        castFire(a, "yes")
+        run(w, 20, function() use(b); return #b.ns.Camp.fires() > 0 end)
+        local ns = use(b)
+        eq(ns.realm(), "", "乙 has no realm name")
+        eq(#ns.Camp.fires(), 1, "乙 has 甲's fire")
+    end))
+
+    test("GF-007-B 9 in combat nothing is handled: spell, aura and button", done(function()
+        local nearby = { name = "營火在附近", spellId = 1283391, duration = 0, expirationTime = 0, sourceUnit = "player" }
+        local w, a = world({ game = { A = { aura = nearby } } })
+        local ns = use(a)
+        wow.enterCombat()
+        local calls = a.calls.aura
+        wow.fireRaw("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-1", 1229737)
+        wow.fireRaw("UNIT_AURA", "player", {})
+        wow.advance(2)
+        eq(ns.Camp.mine(), nil, "no fire recorded in combat")
+        eq(a.calls.aura, calls, "no aura read in combat")
+        eq(select(2, ns.Camp.placed("b")), "combat", "the button refuses in combat")
+        -- After combat the aura is read once and finds my fire.
+        wow.leaveCombat()
+        wow.advance(2)
+        ok(ns.Camp.mine(), "found after combat")
+        eq(ns.Camp.mine().how, "a", "by the aura")
+        eq(ns.Camp.lastHow, "a", "lastHow")
+    end))
+
+    test("GF-007-B 10 the aura path: a nearby aura of mine appears; someone else's does not count", done(function()
+        local w, a = world()
+        local ns = use(a)
+        a.aura = { name = "營火在附近", spellId = 1283391, duration = 0, expirationTime = 0, sourceUnit = "party1" }
+        wow.fireRaw("UNIT_AURA", "player", {})
+        wow.advance(2)
+        eq(ns.Camp.mine(), nil, "someone else's fire: not mine")
+        eq(ns.CampUI.mineLines()[1], "附近有營火", "but the page says one is near")
+        a.aura = nil
+        wow.fireRaw("UNIT_AURA", "player", {})
+        wow.advance(2)
+        a.aura = { name = "營火在附近", spellId = 1283391, duration = 0, expirationTime = 0, sourceUnit = "player" }
+        wow.fireRaw("UNIT_AURA", "target", {})
+        wow.advance(2)
+        eq(ns.Camp.mine(), nil, "another unit's aura event is ignored")
+        wow.fireRaw("UNIT_AURA", "player", {})
+        wow.fireRaw("UNIT_AURA", "player", {})
+        wow.advance(2)
+        ok(ns.Camp.mine(), "mine")
+        eq(ns.Camp.mine().how, "a", "by the aura")
+    end))
+
+    test("GF-007-B 11 同步與診斷 says the switches, the counts and how the fire was found", done(function()
+        local w, a, b = world()
+        castFire(a, "yes")
+        run(w, 10, function() use(b); return #b.ns.Camp.fires() > 0 end)
+        local ns = use(a)
+        local text = ns.Camp.diagText()
+        ok(text:find("分享我的營火位置：開（已同意送出位置）", 1, true), text)
+        ok(text:find("在地圖上顯示會友營火：開", 1, true), text)
+        ok(text:find("這次登入送出 1 筆", 1, true), text)
+        ok(text:find("上次放營火是怎麼知道的：放營火的施法", 1, true), text)
+        ns = use(b)
+        text = ns.Camp.diagText()
+        ok(text:find("收到 1 筆", 1, true), text)
+        ok(text:find("會友的營火現在 1 個", 1, true), text)
+        ns.Diag.open()
+        local found
+        for i, h in ipairs(ns.Diag.heads()) do
+            if h:GetText() == "野外營地（GF-007）" then found = ns.Diag.lines()[i]:GetText() end
+        end
+        ok(found and found:find("分享我的營火位置", 1, true) and found:find("營地增益：", 1, true), tostring(found))
+    end))
+
+    test("GF-007-B 12 the page: switches on by default, object list, no timer when closed", done(function()
+        local _, a = world()
+        local ns = use(a)
+        local wd = openPage(ns)
+        ok(wd.share.checked and wd.map.checked, "both switches on by default")
+        eq(wd.cells[10].item:GetText(), "營帳", "the object list")
+        eq(#ns.CampUI.OBJECTS, 13, "13 objects")
+        ok(ns.Camp.isTicking(), "the minute redraw runs while the page is open")
+        ns.Framework.open("roster")
+        wow.advance(61)
+        ok(not ns.Camp.isTicking(), "stops once nothing shows it")
+        wow.advance(200)
+        ok(not ns.Camp.isTicking(), "and stays stopped")
+    end))
+
+    test("GF-007-B 13 1,000 stored fires: list, sweep and pins stay quick", done(function()
+        local _, a = world()
+        local ns = use(a)
+        local s = ns.Share.store()
+        local now = ns.Camp.now()
+        for i = 1, 1000 do
+            local id = string.format("0001-%08X", i)
+            local v = ns.Camp.encode({ mapID = MAP, x = i % 1000, y = 500, placedAt = now - 60, endAt = now + 300, tier = 1, how = "c" })
+            s.rec[id] = s.rec[id] or {}
+            s.rec[id].CF = { t = now, h = ns.Share.hash(v), v = v, heardAt = now }
+        end
+        ns.Share.recount()
+        local t0 = os.clock()
+        eq(#ns.Camp.fires(), 1000, "all listed")
+        local wd = openPage(ns)
+        eq(#rowTexts(wd), ns.Camp.MAX_ROWS, "only the visible rows are drawn")
+        ok(wd.empty:GetText():find("另有 992 個", 1, true), wd.empty:GetText())
+        a.wm:Show()
+        a.wm:SetMapID(MAP)
+        wow.advance(400)
+        eq(#ns.Camp.fires(), 0, "all gone after the estimate")
+        ok(os.clock() - t0 < 5, "quick: " .. (os.clock() - t0))
+    end))
+end

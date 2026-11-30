@@ -614,6 +614,18 @@ function Share.decoded(a, g)
     return value
 end
 
+-- GF-007-B: forget one record that ran out (a campfire). Its group refuses
+-- it on receipt, so an old copy cannot come back.
+function Share.dropRecord(a, g)
+    local s = store()
+    if not (s and s.rec[a] and s.rec[a][g]) then return false end
+    s.rec[a][g] = nil
+    if not next(s.rec[a]) then s.rec[a] = nil end
+    digestCache[a], recordCount = nil, nil
+    Share.version = Share.version + 1
+    return true
+end
+
 function Share.memberFor(a)
     local byA = rosterIndex()
     return byA and byA[a] or nil
