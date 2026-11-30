@@ -4982,6 +4982,11 @@ assert(loadfile(ROOT .. "/tests/addon/gfuix_tests.lua"))()({ test = test, eq = e
 -- several clients, forgeries, old clients; tests/addon/gf010d_tests.lua).
 assert(loadfile(ROOT .. "/tests/addon/gf010d_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
     ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
+-- GF-UI-Y: 職工名冊's three drop-downs by the mouse (the frame on top at a
+-- point takes the click), also after the toolkit went behind the map and back
+-- (tests/addon/gfuiy_tests.lua).
+assert(loadfile(ROOT .. "/tests/addon/gfuiy_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
+    ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
 ---------------------------------------------------------------------------
 
 local passed = 0

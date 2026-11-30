@@ -84,7 +84,24 @@ local function fixedWidthOf(self)
 end
 local function setWidth(self, w) self._fixedWidth = w end
 local function setAlpha(self, a) self._alpha = a end
-local function setFrameStrata(self, v) self._strata = v end
+-- GF-UI-Y: the client's layers, kept apart from _strata / GetFrameStrata (which
+-- stay as they were) for the tests' mouse hit (tests/addon/gfuiy_tests.lua):
+-- _lstrata / _llevel follow the client: a new frame takes its parent's strata
+-- and the parent's level + 1; SetFrameStrata sets the frame and every frame
+-- under it (as the client does unless SetFixedFrameStrata); SetFrameLevel
+-- moves the frames under it by as much.
+local function cascadeStrata(f, v)
+    f._lstrata = v
+    for _, c in ipairs(f._children or {}) do cascadeStrata(c, v) end
+end
+local function shiftLevel(f, d)
+    f._llevel = (f._llevel or 0) + d
+    for _, c in ipairs(f._children or {}) do shiftLevel(c, d) end
+end
+local function setFrameStrata(self, v)
+    self._strata = v
+    if self._kind ~= "Texture" and self._kind ~= "FontString" then cascadeStrata(self, v) end
+end
 local function setColorTexture(self, r, g, b, a) self._color = { r, g, b, a } end
 local function getStringWidth(self)
     local w, fixed = textWidth(self._text, self._font), fixedWidthOf(self)
@@ -124,6 +141,16 @@ local function newObject(kind, name)
     function methods.SetAttribute(self, k, v) guard(self, "SetAttribute"); self._attrs[k] = v end
     function methods.GetAttribute(self, k) return self._attrs[k] end
     function methods.RegisterForClicks(self, ...) self._clicks = { ... } end
+    -- GF-UI-Y: what the tests' mouse hit reads (no behaviour of its own).
+    function methods.EnableMouse(self, on) self._mouse = on and true or false end
+    function methods.SetHitRectInsets(self, l, r, t, b) self._hitInsets = { l or 0, r or 0, t or 0, b or 0 } end
+    function methods.SetAllPoints(self, rel) self._allPoints = rel or self._parent or true end
+    function methods.SetFrameLevel(self, n)
+        if type(n) ~= "number" then return end
+        local d = n - (self._llevel or 0)
+        self._llevel = n
+        for _, c in ipairs(self._children or {}) do shiftLevel(c, d) end
+    end
     methods.SetWidth, methods.GetStringWidth, methods.IsTruncated = setWidth, getStringWidth, isTruncated
     methods.SetAlpha = setAlpha
     methods.SetFrameStrata, methods.SetColorTexture = setFrameStrata, setColorTexture
@@ -557,6 +584,8 @@ function wow.installGlobals()
         local f = newObject(kind, name)
         f._parent, f._template, f._protected = parent, template, secure
         if parent then parent._children = parent._children or {}; table.insert(parent._children, f) end
+        f._lstrata = parent and parent._lstrata or "MEDIUM" -- GF-UI-Y: the client's layers
+        f._llevel = parent and ((parent._llevel or 0) + 1) or 0
         if template == "BasicFrameTemplateWithInset" then f.TitleText = newObject("FontString") end
         state.frames[#state.frames + 1] = f
         if name then _G[name] = f end

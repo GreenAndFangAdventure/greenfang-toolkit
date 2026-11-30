@@ -1015,6 +1015,37 @@ local function closeMenu()
 end
 F.closeMenu = closeMenu
 
+-- GF-UI-Y (owner 0.16.33, 職工名冊: 「篩選器…無法正常使用」): a drop-down's
+-- list hangs on the screen (UIParent), not in its window. In the window it
+-- took the window's strata whenever that changed (the client sets a frame's
+-- strata on every frame under it): after the map or a profession window had
+-- been open (GF-UI-V: the toolkit goes LOW and comes back DIALOG) the list
+-- sat under the click-outside layer (TOOLTIP), which then took every click
+-- on it and closed it. On the screen it stays TOOLTIP, level 100, above that
+-- layer (level 1) whatever the window does; it is drawn at the window's size
+-- (Theme.fit) and closes when its button hides (each caller's OnHide hook).
+-- As the game's own lists (UIDropDownMenu's DropDownList, AceGUI's pullout).
+F.MENU_LEVEL = 100
+function F.ownerScale(owner)
+    local s = ns.num((owner and owner.GetEffectiveScale and owner:GetEffectiveScale())) or 1
+    local u = ns.num((UIParent and UIParent.GetEffectiveScale and UIParent:GetEffectiveScale())) or 1
+    if s <= 0 or u <= 0 then return 1 end
+    return s / u
+end
+function ns.menuFrame(owner)
+    local menu = CreateFrame("Frame", nil, UIParent)
+    menu:SetFrameStrata("TOOLTIP")
+    if menu.SetFrameLevel then menu:SetFrameLevel(F.MENU_LEVEL) end
+    if menu.SetClampedToScreen then menu:SetClampedToScreen(true) end
+    menu:SetPoint("TOPLEFT", owner, "BOTTOMLEFT", 0, -2)
+    ns.makeOpaque(menu, 0)
+    menu:EnableMouse(true)
+    menu:Hide()
+    menu.gfOwner = owner
+    menu:HookScript("OnShow", function(self) if self.SetScale then self:SetScale(F.ownerScale(owner)) end end)
+    return menu
+end
+
 -- A button that shows the chosen option; a click opens a list below it.
 -- options() returns { { value = v, text = "..." }, ... }; the first one is
 -- "all" (value nil). onChoose(value) is called after a pick. options() is
@@ -1024,13 +1055,7 @@ function ns.choiceButton(parent, w, x, y, options, onChoose, allText, label)
     local b = ns.Theme.button(parent, nil, w, ns.BUTTON_H) -- GF-UI-D: outlined, the arrow on the right
     b:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y)
     b.options, b.value = options, nil
-    local menu = CreateFrame("Frame", nil, b)
-    menu:SetFrameStrata("TOOLTIP") -- GF-002-F: above the click-outside blocker
-    if menu.SetFrameLevel then menu:SetFrameLevel(100) end
-    menu:SetPoint("TOPLEFT", b, "BOTTOMLEFT", 0, -2)
-    ns.makeOpaque(menu, 0)
-    menu:EnableMouse(true)
-    menu:Hide()
+    local menu = ns.menuFrame(b) -- GF-UI-Y: on the screen, above the click-outside blocker (GF-002-F)
     menu.items = {}
     b.menu = menu
     ns.escRegister(menu, ns.ESC_LEVEL.menu)
@@ -1096,6 +1121,9 @@ function ns.checkBox(parent, text, x, y, onChange)
     c.label = ns.freeText(parent:CreateFontString(nil, "ARTWORK", ns.LABEL_FONT))
     c.label:SetPoint("LEFT", c, "RIGHT", 0, 0)
     c.label:SetText(text)
+    -- GF-UI-Y: its words take the click too (the box's hit area reaches over
+    -- them, as the game's own option check boxes do).
+    if c.SetHitRectInsets then c:SetHitRectInsets(0, -(ns.labelWidth(text) + 4), 0, 0) end
     c.checked = false
     function c.set(on)
         c.checked = on and true or false
@@ -1214,13 +1242,7 @@ function ns.multiChoiceButton(parent, w, x, y, options, onChange, summary)
     local b = ns.Theme.button(parent, nil, w, ns.BUTTON_H) -- GF-UI-D: outlined, the arrow on the right
     b:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y)
     b.options, b.selected = options, nil
-    local menu = CreateFrame("Frame", nil, b)
-    menu:SetFrameStrata("TOOLTIP") -- GF-002-F: above the click-outside blocker
-    if menu.SetFrameLevel then menu:SetFrameLevel(100) end
-    menu:SetPoint("TOPLEFT", b, "BOTTOMLEFT", 0, -2)
-    ns.makeOpaque(menu, 0)
-    menu:EnableMouse(true)
-    menu:Hide()
+    local menu = ns.menuFrame(b) -- GF-UI-Y: on the screen, above the click-outside blocker (GF-002-F)
     menu.items = {}
     b.menu = menu
     ns.escRegister(menu, ns.ESC_LEVEL.menu)
