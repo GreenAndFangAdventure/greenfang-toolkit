@@ -4948,6 +4948,10 @@ assert(loadfile(ROOT .. "/tests/addon/gfuiw_tests.lua"))()({ test = test, eq = e
 -- messages are no longer dropped as not-in-roster (tests/addon/gf001d24_tests.lua).
 assert(loadfile(ROOT .. "/tests/addon/gf001d24_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
     ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
+-- GF-007-A: 同步與診斷 「野外營地（GF-007）」 reads what the game gives about
+-- a camp; nothing in combat, no listener, no timer (tests/addon/gf007a_tests.lua).
+assert(loadfile(ROOT .. "/tests/addon/gf007a_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
+    ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
 ---------------------------------------------------------------------------
 
 local passed = 0
