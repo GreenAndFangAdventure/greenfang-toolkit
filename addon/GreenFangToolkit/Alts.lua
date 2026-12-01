@@ -188,7 +188,10 @@ end
 
 function Alts.nameOf(a)
     local m = memberOf(a)
-    return m and ns.shortName(m.name) or "?"
+    -- GF-010-E: as the roster (UI.displayName, 0.16.35): my realm's members by name alone.
+    if not m then return "?" end
+    if ns.UI and ns.UI.displayName then return ns.UI.displayName(m.name) end
+    return ns.shortName(m.name)
 end
 
 local function authorOfGuid(guid)
@@ -409,7 +412,9 @@ end
 -- Requests become one notice each (業務通知; queued there in combat)
 ---------------------------------------------------------------------------
 
-Alts.REQUEST_TEXT = "%s 說是你的分身"
+-- GF-010-E: the meaning first: the 業務通知 list cuts a long line at its end
+-- (a long name), and a click opens the 職工檔案 page with the whole name.
+Alts.REQUEST_TEXT = "說是你的分身：%s"
 local registered = false
 function Alts.notify()
     local N = ns.Notify
@@ -487,8 +492,19 @@ ns.Share.registerGroup({
 ---------------------------------------------------------------------------
 
 Alts.WINDOW_NAME = "GreenFangToolkit_AltsWindow"
-Alts.W, Alts.H = 460, 470
+-- GF-010-E (owner 0.16.35 screenshot: 「主分身設定 有重疊」): each row has three
+-- columns of fixed width that never meet: the name (one line, cut to "…"
+-- with the full name in the row's tooltip), a note of at most five
+-- characters, and the buttons at the right edge (a single button takes the
+-- rightmost place). The window is 60 px wider than in GF-010-D.
+Alts.W, Alts.H = 520, 470
 Alts.ROWS, Alts.ROW_H = 7, 36
+Alts.COL = { nameX = 6, nameW = 200, noteX = 214, noteW = 100, button = 72, gap = 6, edge = 4 }
+-- Notes (at most five characters). 「未收到資料」: nothing of theirs reached
+-- this computer yet; it does not mean they have no toolkit (the tooltip says so).
+Alts.NOTE = { request = "待你確認", alt = "你的分身", kept = "對方已解除", tk = "有工具箱", notk = "未收到資料" }
+Alts.NOTE_TIP = { notk = "還沒收到對方工具箱的資料：可能沒裝，也可能還沒傳到。沒裝的人無法按確認。",
+    request = "對方說是你的分身", kept = "對方已解除；按「解除」清掉你的確認" }
 Alts.PICK_ASK = "把 %s 設為主要角色？對方按確認後才算數"
 Alts.CLEAR_ASK = "解除和 %s 的主分身關聯"
 
@@ -499,25 +515,25 @@ function Alts.entries(filter)
     local out = {}
     local st = Alts.mine()
     for _, r in ipairs(st.requests) do
-        out[#out + 1] = { kind = "request", a = r.a, guid = r.guid, name = r.name, note = "說是你的分身",
+        out[#out + 1] = { kind = "request", a = r.a, guid = r.guid, name = r.name, note = Alts.NOTE.request, noteKey = "request",
             why = st.main and "main" or nil }
     end
     for _, x in ipairs(st.alts) do
-        out[#out + 1] = { kind = "alt", a = x.a, guid = x.guid, name = x.name, note = "你的分身" }
+        out[#out + 1] = { kind = "alt", a = x.a, guid = x.guid, name = x.name, note = Alts.NOTE.alt }
     end
     for _, x in ipairs(st.stale) do
-        out[#out + 1] = { kind = "alt", a = x.a, guid = x.guid, name = x.name, note = "對方已解除" }
+        out[#out + 1] = { kind = "alt", a = x.a, guid = x.guid, name = x.name, note = Alts.NOTE.kept, noteKey = "kept" }
     end
     if st.kind ~= "none" then return out, 0 end -- naming a main: only without alts (no chains)
     local snap = ns.Roster and ns.Roster.current()
     local picks = {}
     filter = str(filter):lower()
     for _, m in ipairs(snap and snap.members or {}) do
-        local name = ns.shortName(m.name)
+        local name = ns.UI and ns.UI.displayName and ns.UI.displayName(m.name) or ns.shortName(m.name)
         if m.guid and (filter == "" or name:lower():find(filter, 1, true)) and Alts.canPick(m.guid) then
             local tk = ns.Roster.toolkit and ns.Roster.toolkit(m.guid)
             picks[#picks + 1] = { kind = "pick", a = authorOfGuid(m.guid), guid = m.guid, name = name,
-                note = tk and "有工具箱" or "沒收到工具箱資料", tk = tk ~= nil, online = m.online == true }
+                note = tk and Alts.NOTE.tk or Alts.NOTE.notk, noteKey = (not tk) and "notk" or nil, tk = tk ~= nil, online = m.online == true }
         end
     end
     table.sort(picks, function(x, y)
@@ -554,6 +570,21 @@ local function rowButtons(row, e)
             ns.Widgets.confirm(string.format(Alts.PICK_ASK, e.name), function() Alts.setMain(e.guid); Alts.refreshWindow() end)
         end)
     end
+    -- GF-010-E: one button takes the rightmost place, two sit side by side.
+    local C = Alts.COL
+    b2:ClearAllPoints(); b2:SetPoint("RIGHT", row, "RIGHT", -C.edge, 0)
+    b1:ClearAllPoints()
+    if b2:IsShown() then b1:SetPoint("RIGHT", b2, "LEFT", -C.gap, 0) else b1:SetPoint("RIGHT", row, "RIGHT", -C.edge, 0) end
+end
+
+-- GF-010-E: the row's tooltip: the full name when it was cut, and what the note means.
+function Alts.rowTip(row)
+    local e = row.entry
+    if not e then return end
+    ns.Widgets.rowTip(row)
+    GameTooltip:AddLine(e.full or e.name)
+    if e.noteKey and Alts.NOTE_TIP[e.noteKey] then GameTooltip:AddLine(Alts.NOTE_TIP[e.noteKey], 0.85, 0.85, 0.85, true) end
+    GameTooltip:Show()
 end
 
 function Alts.refreshWindow()
@@ -599,6 +630,11 @@ function Alts.openWindow()
         if f.TitleText then f.TitleText:SetText("主分身") end
         f.status = ns.freeText(f:CreateFontString(nil, "ARTWORK", ns.LABEL_FONT))
         f.status:SetPoint("TOPLEFT", f, "TOPLEFT", 20, -48)
+        -- GF-010-E: left of 解除; a long name takes a second line (above the search row).
+        f.status:SetWidth(Alts.W - 40 - 72 - 12)
+        f.status:SetJustifyH("LEFT")
+        if f.status.SetWordWrap then f.status:SetWordWrap(true) end
+        if f.status.SetMaxLines then f.status:SetMaxLines(2) end
         f.clear = ns.OrdersUI.textButton(f, "解除", function()
             local e = Alts.own()
             if not (e and e.main) then return end
@@ -616,13 +652,21 @@ function Alts.openWindow()
         for i = 1, Alts.ROWS do
             local row = CreateFrame("Frame", nil, f)
             row:SetSize(Alts.W - 40, Alts.ROW_H)
+            local C = Alts.COL
             row:SetPoint("TOPLEFT", f, "TOPLEFT", 20, -128 - (i - 1) * Alts.ROW_H)
             row.bg = row:CreateTexture(nil, "BACKGROUND"); row.bg:SetAllPoints()
             ns.stripe(row.bg, i)
             row.name = ns.freeText(row:CreateFontString(nil, "ARTWORK", ns.LABEL_FONT))
-            row.name:SetPoint("LEFT", row, "LEFT", 6, 0)
+            row.name:SetPoint("LEFT", row, "LEFT", C.nameX, 0)
+            row.name:SetWidth(C.nameW)
+            row.name:SetJustifyH("LEFT")
             row.note = ns.freeText(row:CreateFontString(nil, "ARTWORK", ns.DISABLED_FONT))
-            row.note:SetPoint("LEFT", row, "LEFT", 150, 0)
+            row.note:SetPoint("LEFT", row, "LEFT", C.noteX, 0)
+            row.note:SetWidth(C.noteW)
+            row.note:SetJustifyH("LEFT")
+            row:EnableMouse(true)
+            row:SetScript("OnEnter", Alts.rowTip)
+            row:SetScript("OnLeave", function() GameTooltip:Hide() end)
             local function click(self) if self.gfAction then self.gfAction() end end
             row.b1 = ns.OrdersUI.textButton(row, "確認", click, 72)
             row.b2 = ns.OrdersUI.textButton(row, "不是", click, 72)
