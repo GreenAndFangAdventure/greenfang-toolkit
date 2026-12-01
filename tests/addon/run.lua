@@ -156,7 +156,7 @@ test("fresh install creates schema v2 defaults", function()
     local db = GreenFangToolkitDB
     eq(db.schema, "gf.toolkit", "schema")
     eq(db.schemaVersion, 2, "schemaVersion")
-    eq(db.addonVersion, "0.16.34", "addonVersion")
+    eq(db.addonVersion, "0.16.35", "addonVersion")
     eq(db.sync.enabled, true, "sync.enabled default")
     eq(db.sync.noticeShown, false, "noticeShown before login")
     eq(#db.sync.outbox, 0, "outbox empty")
@@ -182,7 +182,7 @@ test("TOC declares the agreed names and loads every file", function()
     ok(toc:find("## Interface: 16001", 1, true), "Interface")
     ok(toc:find("## Title: 綠皮冒險工具箱", 1, true), "Title")
     ok(toc:find("## Author: 綠皮與獠牙冒險事務所", 1, true), "Author")
-    ok(toc:find("## Version: 0.16.34", 1, true), "Version")
+    ok(toc:find("## Version: 0.16.35", 1, true), "Version")
     ok(toc:find("## SavedVariables: GreenFangToolkitDB\r?\n"), "SavedVariables")
     local listed = {}
     for line in toc:gmatch("[^\r\n]+") do
@@ -454,7 +454,7 @@ test("unknown fields in an existing v2 table are preserved", function()
         sync = { enabled = false, noticeShown = true, outbox = {} },
     } })
     eq(GreenFangToolkitDB.futureModule.keep, true, "unknown field kept")
-    eq(GreenFangToolkitDB.addonVersion, "0.16.34", "addonVersion updated")
+    eq(GreenFangToolkitDB.addonVersion, "0.16.35", "addonVersion updated")
     eq(GreenFangToolkitDB.sync.enabled, true, "old off ignored (D-015)")
 end)
 
@@ -504,7 +504,7 @@ test("TSV/JSON export keep the v0.3.1 format", function()
     local s = ns.Roster.current()
     local json = ns.Export.jsonParts(s)
     eq(#json, 1, "one part")
-    ok(json[1]:find('^{"schema":"gfguildroster.report","schemaVersion":1,"addonVersion":"0.16.34"'), "json header")
+    ok(json[1]:find('^{"schema":"gfguildroster.report","schemaVersion":1,"addonVersion":"0.16.35"'), "json header")
     ok(json[1]:find('"part":1,"partCount":1', 1, true), "parts")
     ok(json[1]:find('"onlineAtCapture":true', 1, true), "member online in manual export")
     ok(not json[1]:find('"guid":', 1, true), "no guid in v1 export")
@@ -1264,7 +1264,7 @@ test("roster window: target guild shows the roster with every control enabled", 
     ok(ns.Roster.current(), "snapshot shown")
     local on, off = controlsEnabled(UI)
     eq(off, 0, "nothing disabled"); eq(on, 3, "all enabled")
-    ok(pageHas("測試乙-測試伺服器"), "member rows shown")
+    ok(pageHas(ns.UI.displayName("測試乙-測試伺服器")), "member rows shown")
 end)
 
 test("roster window: another guild shows a message, no roster, controls disabled, nothing scanned", function()
@@ -1335,7 +1335,7 @@ test("roster window: guild name still loading shows loading, not 'not in guild'"
     eq(ns.guildState(), "target", "state after load")
     eq(UI.unavailableText(), nil, "roster available")
     ok(ns.Roster.current(), "roster scanned")
-    ok(pageHas("測試乙-測試伺服器"), "rows shown after load")
+    ok(pageHas(ns.UI.displayName("測試乙-測試伺服器")), "rows shown after load")
 end)
 
 test("config: one guild setting drives sync filter, roster window and text", function()
@@ -2704,7 +2704,7 @@ test("D10 diag window: sections, sharing stats, export moved here, /gftk sync st
     ok(has(all, "GF Sync 只是補充來源"), "site note")
     ok(has(all, "記錄 ") and has(all, "這次登入：送出"), "sharing statistics")
     ok(has(all, "掃描時間："), "roster scan")
-    ok(has(all, "工具箱 0.16.34"), "version")
+    ok(has(all, "工具箱 0.16.35"), "version")
     wow.click(ns.Diag.exportJSONButton)
     ok(_G.GreenFangToolkit_ExportWindow and _G.GreenFangToolkit_ExportWindow:IsShown(), "export from the window")
     GreenFangToolkitDB.settings.minimapAngle = 10
@@ -3503,7 +3503,7 @@ test("D14 roster list: only rows in view have frames; scrolling refills them", f
     for _, r in ipairs(rows) do if r:IsShown() and (not top or r.index < top.index) then top = r end end
     eq(top.index, 150, "first row in view is member 150 of the list")
     eq(top._points[1][5], -149 * H, "placed where that member is")
-    ok(top.memberName and top.cells[1]:GetText() == top.memberName, "filled with that member")
+    ok(top.memberName and top.cells[1]:GetText() == ns.UI.displayName(top.memberName), "filled with that member")
     eq(#ns.UI.rows(), #rows, "no new frames while scrolling")
     scroll:SetVerticalScroll(0)
     for _, r in ipairs(rows) do if r:IsShown() then ok(r.index <= count, "back at the top") end end
@@ -4996,6 +4996,11 @@ assert(loadfile(ROOT .. "/tests/addon/gf001d25_tests.lua"))()({ test = test, eq 
 -- point takes the click), also after the toolkit went behind the map and back
 -- (tests/addon/gfuiy_tests.lua).
 assert(loadfile(ROOT .. "/tests/addon/gfuiy_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
+    ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
+-- GF-TEST-L: 冒險指南 pages (睡袋路線, 野外營地) by geometry: no overlap with
+-- wrapped lines, no cut one-line text or button words, every button takes
+-- its click; the fit on every page (tests/addon/gftestl_tests.lua).
+assert(loadfile(ROOT .. "/tests/addon/gftestl_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
     ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
 ---------------------------------------------------------------------------
 
