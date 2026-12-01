@@ -193,6 +193,13 @@ local function newObject(kind, name)
     function methods.SetHeight(self, h) if self._kind ~= "FontString" then self._h = h end end
     function methods.SetBlendMode(self, m) self._blend = m end
     function methods.SetWordWrap(self, on) self._wordWrap = on and true or false end
+    -- GF-UI-AA: an edit box's focus and selection, recorded only (no script
+    -- runs: the client does not call OnEditFocusGained for SetFocus on a
+    -- hidden box either; tests call the scripts they mean). No HasFocus: the
+    -- pages that ask it (OrdersUI, SupplyUI) keep the mock's old answer.
+    function methods.SetFocus(self) self._focus = true end
+    function methods.ClearFocus(self) self._focus = false end
+    function methods.HighlightText(self, a, b) self._highlight = { a or 0, b or -1 } end
     -- GF-TEST-L: recorded for the tests' text boxes (tests/addon/gftestl_tests.lua); no behaviour.
     function methods.SetNonSpaceWrap(self, on) self._nonSpaceWrap = on and true or false end
     function methods.SetSpacing(self, n) self._spacing = tonumber(n) end

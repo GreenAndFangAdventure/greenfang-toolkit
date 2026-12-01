@@ -179,6 +179,7 @@ H.TEXT = {
     set_minimap = { "小地圖", "小地圖按鈕找不到時，按這裡放回原位。" },
     set_clear = { "清除結案", "刪掉你已經結束（成交或取消）的委託紀錄；進行中的委託不會動。按下去會先問你。" },
     set_test = { "測試", "打開測試模式，可以自己下單給自己試用；關掉時會刪掉測試單。" },
+    set_report = { "問題回報", "工具箱有問題時按這裡：拿到回報處的連結（按 Ctrl+C 複製），再附這一頁和問題畫面的截圖。" },
     set_location = { "分享位置", "讓公會看到你在哪個區域；關掉就不分享。" },
 }
 
@@ -498,4 +499,5 @@ H.register("settings", {
     { key = "set_minimap", get = function() return ns.Diag.minimapButton end },
     { key = "set_clear", get = function() return ns.Diag.clearButton end },
     { key = "set_test", get = function() return withLabel(ns.Diag.testCheck) end },
+    { key = "set_report", get = function() return ns.Diag.reportButton end }, -- GF-UI-AA (nil: no link set)
 })
