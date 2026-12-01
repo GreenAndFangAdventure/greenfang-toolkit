@@ -4997,6 +4997,11 @@ assert(loadfile(ROOT .. "/tests/addon/gf001d25_tests.lua"))()({ test = test, eq 
 -- (tests/addon/gfuiy_tests.lua).
 assert(loadfile(ROOT .. "/tests/addon/gfuiy_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
     ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
+-- GF-TEST-L: 冒險指南 pages (睡袋路線, 野外營地) by geometry: no overlap with
+-- wrapped lines, no cut one-line text or button words, every button takes
+-- its click; the fit on every page (tests/addon/gftestl_tests.lua).
+assert(loadfile(ROOT .. "/tests/addon/gftestl_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
+    ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
 ---------------------------------------------------------------------------
 
 local passed = 0

@@ -193,6 +193,14 @@ local function newObject(kind, name)
     function methods.SetHeight(self, h) if self._kind ~= "FontString" then self._h = h end end
     function methods.SetBlendMode(self, m) self._blend = m end
     function methods.SetWordWrap(self, on) self._wordWrap = on and true or false end
+    -- GF-TEST-L: recorded for the tests' text boxes (tests/addon/gftestl_tests.lua); no behaviour.
+    function methods.SetNonSpaceWrap(self, on) self._nonSpaceWrap = on and true or false end
+    function methods.SetSpacing(self, n) self._spacing = tonumber(n) end
+    function methods.SetMaxLines(self, n) self._maxLines = tonumber(n) end
+    function methods.SetScrollChild(self, c)
+        self._scrollChild = c
+        if type(c) == "table" then c._scrollParent = self end
+    end
     function methods.CreateTexture(self, _, layer)
         local t = newObject("Texture")
         t._layer, t._parent = layer, self
