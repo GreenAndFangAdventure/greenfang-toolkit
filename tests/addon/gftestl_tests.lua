@@ -404,6 +404,10 @@ return function(T)
         return out, n
     end
 
+    -- GF-006-G: the same three checks for other test files (loaded after this one).
+    GFTESTL_KIT = { layoutProblems = layoutProblems, fitProblems = fitProblems, hitProblems = hitProblems,
+        hitAt = hitAt, rectOf = rectOf }
+
     ---------------------------------------------------------------------------
     -- Pages
     ---------------------------------------------------------------------------

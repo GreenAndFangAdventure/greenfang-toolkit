@@ -56,6 +56,10 @@ Orders.now = now
 -- materials the customer brings, "0" = none), xr (one short reason, text) and
 -- xt (when it was proposed: the proposal's id); the customer's W answers with
 -- xa = xt (同意) or xd = xt (不同意) and xs (when answered).
+-- GF-006-G (owner 2026-12-01 「可設定金額是否公開」): pp = "1" on the
+-- customer's W entry = 公開金額 (everyone's list shows the price). A string,
+-- not a number (as pd): 0.16.35 and older keep it as unknown text, show
+-- nothing new and write it back unchanged. No pp (every older order) = not public.
 local NUM = { ver = true, cr = true, rc = true, it = true, q = true, fe = true, fq = true, qt = true,
     pr = true, fm = true, xp = true, xt = true, xa = true, xd = true, xs = true,
     sk = true, sa = true, gt = true, gv = true, ac = true, dt = true, lt = true, rt = true }
@@ -401,6 +405,7 @@ function Orders.view(w, jobs, cust, web)
         skill = w.sk, qty = math.max(1, w.q or 1), mats = Orders.decodeMats(w.m), fee = w.fe or 0,
         feeQuoted = w.fq, quote = w.qt, guild = w.cf == "*" or w.cf == nil, ext = w.ex,
         price = w.pr, feeMats = w.fm == 1 or nil,
+        pricePublic = w.pp == "1", -- GF-006-G
         got = w.gt or 0, gave = 0, state = "waiting", since = w.cr or 0,
     }
     jobs = jobs or {}
@@ -631,6 +636,7 @@ function Orders.priceFields(e, o)
         e.fe = math.max(0, math.floor(o.fee or 0))
     end
     if o.feeQuoted ~= nil and o.feeMats then e.fm = 1 end
+    if o.pricePublic then e.pp = "1" end -- GF-006-G: 公開金額
     return e
 end
 
@@ -643,7 +649,8 @@ function Orders.priceOf(v)
 end
 
 -- R-5.2: o = { recipe, item, skill, qty, crafter (author or "*"), mats = { [itemID] = n },
--- price (copper, GF-006-F) or fee (old callers), feeQuoted (nil/0/n), feeMats, quote }.
+-- price (copper, GF-006-F) or fee (old callers), feeQuoted (nil/0/n), feeMats, quote,
+-- pricePublic (GF-006-G: true = 公開金額) }.
 -- Returns the id or nil, reason.
 -- GF-UI-B: an order to myself is a test order (only in the test mode).
 function Orders.place(o)
@@ -1065,21 +1072,69 @@ function Orders.attention(v, me, myGuid, t, days)
     return nil
 end
 
+---------------------------------------------------------------------------
+-- GF-006-G (owner 2026-12-01 「可設定金額是否公開，並可以篩選是否看得到別人的
+-- 單」): 看別人的單 (a check box on the page, off by default, remembered) adds
+-- the orders between other members, to look at only: no buttons, no
+-- reminders, no count. Closed ones stay as long as the customer keeps them
+-- (KEEP_CLOSED, 7 days), as on my own list.
+-- 公開金額 (pp): who sees the price of an order that is not public: the
+-- customer, the named crafter, the crafter who took it, and on a guild order
+-- every member who knows the recipe (they could take it). Everyone else sees
+-- 「不公開」. The price is still in the order's data that every client keeps
+-- and relays (the ledger is shared): this hides it on the screen only.
+---------------------------------------------------------------------------
+
+function Orders.priceVisible(v, me, myGuid)
+    if not v then return false end
+    if v.test or v.pricePublic then return true end
+    if me and (v.customer == me or v.crafter == me) then return true end
+    if v.guild and myGuid and Orders.canMake(v, myGuid) then return true end
+    return false
+end
+
+-- Settings (account-wide, ns.db.settings.modules.orders): showOthers, pricePublic.
+local function orderSettings()
+    local s = ns.settings()
+    if type(s.modules) ~= "table" then s.modules = {} end
+    if type(s.modules.orders) ~= "table" then s.modules.orders = {} end
+    return s.modules.orders
+end
+function Orders.showOthers() return orderSettings().showOthers == true end
+function Orders.setShowOthers(on) orderSettings().showOthers = on and true or nil end
+function Orders.pricePublicDefault() return orderSettings().pricePublic == true end
+function Orders.setPricePublicDefault(on) orderSettings().pricePublic = on and true or nil end
+
+-- Is an order between others still worth listing? Open ones, and closed ones
+-- for KEEP_CLOSED after they closed (then they go, as mine go to history).
+local function othersKeeps(v, t)
+    if v.test then return false end
+    if v.state == "deal" or v.state == "cancel" then return t - (v.closedAt or 0) < Orders.KEEP_CLOSED end
+    return true
+end
+
 -- Rows the viewer sees, with attention; and the minimap count (unseen).
-function Orders.rowsFor(me, myGuid)
+-- GF-006-G: withOthers -> a third list, the orders between other members
+-- (attention always nil: never a reminder, never in a count).
+function Orders.rowsFor(me, myGuid, withOthers)
     local t = now()
     local seen = Orders.local_().seen
     local days = Orders.staleDays()
-    local received, placed = {}, {}
+    local received, placed, others = {}, {}, {}
     for _, v in pairs(Orders.all()) do
-        local att = Orders.attention(v, me, myGuid, t, days)
-        if att and not att.decide and seen[att.key] then att = nil end
-        local row = { view = v, attention = att }
+        local list
         if v.customer == me then
-            placed[#placed + 1] = row
+            list = placed
         elseif v.crafter == me or (v.state == "waiting" and ((not v.guild and v.crafter == me)
             or (v.guild and Orders.canMake(v, myGuid) and not (v.declined and v.declined[me])))) then
-            received[#received + 1] = row
+            list = received
+        elseif withOthers and othersKeeps(v, t) then
+            others[#others + 1] = { view = v, other = true }
+        end
+        if list then
+            local att = Orders.attention(v, me, myGuid, t, days)
+            if att and not att.decide and seen[att.key] then att = nil end
+            list[#list + 1] = { view = v, attention = att }
         end
     end
     local function order(x, y)
@@ -1093,7 +1148,8 @@ function Orders.rowsFor(me, myGuid)
     end
     table.sort(received, order)
     table.sort(placed, order)
-    return received, placed
+    if withOthers then table.sort(others, order) end
+    return received, placed, others
 end
 
 function Orders.attentionCount()
