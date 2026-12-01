@@ -4,7 +4,7 @@
 
 安裝：把 `GreenFangToolkit` 資料夾放到 `World of Warcraft\_forever_\Interface\AddOns\`。在遊戲裡按小地圖按鈕，或輸入 `/gftk`（也可以用 `/綠皮`）打開工具箱。
 
-## 下一版
+## 0.16.35（營地會友營火列與名冊角色名不再擠在一起；新增版面自動檢查）
 
 ### 兩處文字擠在一起（GF-TEST-L；只做過離線測試，未實機驗證）
 
