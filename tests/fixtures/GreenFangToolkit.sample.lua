@@ -4,7 +4,7 @@
 -- GF Sync 只讀 sync 區塊。roster.snapshots 是遊戲內畫面用的資料，含 zone／online，不得上傳。
 
 GreenFangToolkitDB = {
-	["addonVersion"] = "0.16.35",
+	["addonVersion"] = "0.16.36",
 	["adventure"] = {
 		["deleted"] = {
 		},
@@ -98,7 +98,7 @@ GreenFangToolkitDB = {
 						["race"] = "食人妖",
 						["raceSource"] = "guid",
 						["rankIndex"] = 3,
-						["zone"] = "杜洛塔",
+						["zone"] = "安戈洛環形山",
 					}, -- [1]
 					{
 						["class"] = "法師",

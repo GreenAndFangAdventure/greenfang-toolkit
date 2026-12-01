@@ -51,6 +51,7 @@ H.TEXT = {
     orders_services = { "我的服務", "設定你接哪些專業的委託、工錢多少。" },
     orders_prof = { "接單設定", "你會的專業：點圖示切換接單或不接，按「工錢」設定收多少、含不含材料。" },
     orders_list = { "委託清單", "你下的單和別人交給你的單都在這裡；每一列右邊是能做的下一步。工匠可以按「修改」提出改價格或材料，下單人按「看修改」回覆；點對方的名字（後面有對話圖示）是「密語」。" },
+    orders_others = { "別人的單", "勾起來，清單最下面多列出其他會友之間的委託，只能看、不能操作；點名字可以密語下單人或工匠。沒公開金額的單寫「不公開」，只有下單人、工匠和會做這個配方的人看得到金額。" },
     orders_history = { "歷史", "看已經結束的委託。" },
     orders_paste = { "匯入", "貼上網站產生的匯入碼，把網站上的訂單帶進來。" },
     -- 委託業務｜工匠配方
@@ -61,7 +62,6 @@ H.TEXT = {
     recipes_active = { "接單中", "只看有工匠開放接單的配方。" },
     recipes_fee = { "工錢", "依工錢篩選，例如只看免費的。" },
     recipes_crafter = { "工匠", "只看某位工匠會做的配方，在線的排前面；選了再按「下單」會直接指定他。" },
-    recipes_all = { "全部", "現在只看一個人的配方；按這裡回到全部的人。" },
     recipes_list = { "配方清單", "公會裡有人會做的配方、誰會做、工錢多少；按列上的「下單」開始下單（在搜尋按 Enter＝第一列下單）。" },
     -- 下單
     form_item = { "成品", "這張單要做的東西；滑鼠移上去看物品說明。" },
@@ -73,6 +73,7 @@ H.TEXT = {
     form_price = { "下單價格", "你願意付給工匠的全部金額（一個總價），一定要填；算得出建議價格時會先幫你填好，可以自己改。工匠收到這個金額就算付清。" },
     form_market = { "行情", "「拍賣場價：」後面是這個成品在拍賣場大約賣多少，給你比較用；括號寫這個價格是多久以前的、從哪來（例如「3 小時前掃描」「2 天前，會友分享」），3 天以上的舊價格用橘色提醒。要有行情：找拍賣師打開拍賣場，按拍賣場視窗旁的「掃描行情」（拍賣場開著時這裡「行情」旁也有一顆）；公會裡有人掃過也會自動分享給你。" },
     form_send = { "下單", "確認後送出，工匠會收到通知。" },
+    form_public = { "公開金額", "勾起來，公會所有人都看得到這張單的金額；不勾時只有你、工匠和會做這個配方的人看得到，其他人看到「不公開」。" },
     prop_price = { "下單價格", "左邊是原本的價格；工匠在右邊填新的價格。下單人看到的是「原本」和「改成」。" },
     prop_mats = { "材料", "每種材料原本客人自備幾個，改成幾個；有變的數字是橘色。" },
     prop_reason = { "原因", "工匠寫一句話說明為什麼要改（約 15 個字）。" },
@@ -178,6 +179,7 @@ H.TEXT = {
     set_minimap = { "小地圖", "小地圖按鈕找不到時，按這裡放回原位。" },
     set_clear = { "清除結案", "刪掉你已經結束（成交或取消）的委託紀錄；進行中的委託不會動。按下去會先問你。" },
     set_test = { "測試", "打開測試模式，可以自己下單給自己試用；關掉時會刪掉測試單。" },
+    set_report = { "問題回報", "工具箱有問題時按這裡：拿到回報處的連結（按 Ctrl+C 複製），再附這一頁和問題畫面的截圖。" },
     set_location = { "分享位置", "讓公會看到你在哪個區域；關掉就不分享。" },
 }
 
@@ -268,6 +270,7 @@ H.register("orders", {
         return out
     end },
     { key = "orders_list", get = function() return ns.OrdersUI.scrollFrame() end },
+    { key = "orders_others", get = function() return withLabel(ns.OrdersUI.othersCheck) end },
     { key = "orders_paste", get = function() return withLabel(ns.OrdersUI.pasteButton) end },
     { key = "orders_history", get = function() return withLabel(ns.OrdersUI.historyButton) end },
 })
@@ -280,7 +283,6 @@ H.register("recipes", {
     { key = "recipes_active", get = function() return withLabel(ns.Recipes.activeCheck) end },
     { key = "recipes_fee", get = function() return ns.Recipes.feeChoice end },
     { key = "recipes_crafter", get = function() return ns.Recipes.crafterChoice end },
-    { key = "recipes_all", get = function() return ns.Recipes.clearFilterButton end },
     { key = "recipes_list", area = function() return panel("recipes"), 20, -118, 1040, 536 end },
 })
 
@@ -313,6 +315,7 @@ H.register("orderform", {
     end },
     { key = "form_market", get = function() local f = popup(ns.OrdersUI.POPUP_NAME); return { f.marketIcon, f.market } end },
     { key = "form_send", get = function() return popup(ns.OrdersUI.POPUP_NAME).send end },
+    { key = "form_public", get = function() return withLabel(popup(ns.OrdersUI.POPUP_NAME).publicCheck) end },
 })
 
 ---------------------------------------------------------------------------
@@ -496,4 +499,5 @@ H.register("settings", {
     { key = "set_minimap", get = function() return ns.Diag.minimapButton end },
     { key = "set_clear", get = function() return ns.Diag.clearButton end },
     { key = "set_test", get = function() return withLabel(ns.Diag.testCheck) end },
+    { key = "set_report", get = function() return ns.Diag.reportButton end }, -- GF-UI-AA (nil: no link set)
 })

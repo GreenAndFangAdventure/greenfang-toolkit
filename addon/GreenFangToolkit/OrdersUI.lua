@@ -349,6 +349,8 @@ UI.showFee = showFee
 
 local ROW_HEIGHT = ns.PAGE_ROW -- GF-002-F: 36
 UI.ROW_WIDTH = 1030 -- GF-002-E: the wider window
+UI.CRAFTER_LINK_W = 240 -- GF-006-G: 「工匠：名字」 on someone else's order
+UI.OTHERS_GAP = 32 -- GF-006-G: 看別人的單 after 我的服務
 local panel, scroll, content, profBar
 local rowWidgets, shownRows, profButtons = {}, {}, {}
 local pendingPress = {} -- [id .. button] = true while a delayed press can be undone
@@ -368,7 +370,8 @@ end
 function UI.pageRows()
     local me = S().selfAuthor()
     if not me then return {} end
-    local received, placed = O().rowsFor(me, ns.Data.player().guid)
+    local withOthers = O().showOthers()
+    local received, placed, others = O().rowsFor(me, ns.Data.player().guid, withOthers)
     local out = {}
     if #received > 0 then
         out[#out + 1] = { header = ns.GameIcons.markup("received", 16) .. " 收到的", count = #received } -- GF-002-C
@@ -377,6 +380,13 @@ function UI.pageRows()
     if #placed > 0 then
         out[#out + 1] = { header = ns.GameIcons.markup("placed", 16) .. " 我下的", count = #placed }
         for _, r in ipairs(placed) do out[#out + 1] = r end
+    end
+    -- GF-006-G: 看別人的單 on: their own part, after mine (always its header,
+    -- so the box being on is seen even when there is nothing).
+    if withOthers then
+        out[#out + 1] = { header = UI.TEXT.othersHead .. (#others == 0 and UI.TEXT.othersNone or ""),
+            count = #others, others = true }
+        for _, r in ipairs(others) do out[#out + 1] = r end
     end
     return out
 end
@@ -441,7 +451,23 @@ local function newRow(i)
     row.talk.tip = UI.TALK_TIP
     row.talk:SetScript("OnEnter", function(self) UI.hint(self, { "密語", UI.TALK_TIP }) end)
     row.talk:SetScript("OnLeave", function() GameTooltip:Hide() end)
-    row.talk:SetScript("OnClick", function() if row.view then UI.whisperOther(row.view) end end)
+    row.talk:SetScript("OnClick", function() if row.view then UI.whisperOther(row.view, row.talkTo) end end)
+    -- GF-006-G: on someone else's order, where my buttons would be: its crafter
+    -- (click = 密語 him), or 「公會單，等人接」 (nothing to click).
+    row.crafterLink = CreateFrame("Button", nil, row)
+    row.crafterLink:SetSize(UI.CRAFTER_LINK_W, 28)
+    row.crafterLink:SetPoint("LEFT", row, "LEFT", 700, 0)
+    row.crafterLink.text = ns.freeText(row.crafterLink:CreateFontString(nil, "ARTWORK", ns.LABEL_FONT))
+    row.crafterLink.text:SetPoint("LEFT", row.crafterLink, "LEFT", 4, 0)
+    row.crafterLink.text:SetJustifyH("LEFT")
+    row.crafterLink.gfHover = row.crafterLink:CreateTexture(nil, "HIGHLIGHT")
+    row.crafterLink.gfHover:SetAllPoints(row.crafterLink)
+    Icons.set(row.crafterLink.gfHover, "Interface\\QuestFrame\\UI-QuestTitleHighlight")
+    if row.crafterLink.gfHover.SetBlendMode then row.crafterLink.gfHover:SetBlendMode("ADD") end
+    row.crafterLink:SetScript("OnEnter", function(self) if self.to then UI.hint(self, { "密語", UI.TALK_TIP }) end end)
+    row.crafterLink:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    row.crafterLink:SetScript("OnClick", function(self) if row.view and self.to then UI.whisperOther(row.view, self.to) end end)
+    row.crafterLink:Hide()
     -- GF-UI-B (GF-UI-A §2.9 item 2): materials 28 px, the coin 20 px.
     row.mats = {}
     for k = 1, 5 do
@@ -453,8 +479,7 @@ local function newRow(i)
     end
     row.coin = row:CreateTexture(nil, "ARTWORK"); row.coin:SetSize(20, 20); row.coin:SetPoint("LEFT", row, "LEFT", 466, 0)
     row.fee = row:CreateFontString(nil, "ARTWORK", ns.LABEL_FONT)
-    row.fee:SetPoint("LEFT", row, "LEFT", 490, 0); row.fee:SetWidth(108); row.fee:SetJustifyH("LEFT"); row.fee:SetWordWrap(false)
-    row.state = iconButton(row, ns.ROW_ICON, "waiting", nil)
+    row.fee:SetPoint("LEFT", row, "LEFT", 490, 0); row.fee:SetWidth(108); row.fee:SetJustifyH("LEFT"); row.fee:SetWordWrap(false)    row.state = iconButton(row, ns.ROW_ICON, "waiting", nil)
     ns.Theme.infoOnly(row.state) -- GF-UI-D2: the state (取消, 成交...) only shows a tooltip: no light
     row.state:SetPoint("LEFT", row, "LEFT", 604, 0)
     row.buttons = {}
@@ -506,6 +531,7 @@ local function fillRow(row, data, i)
     if data.header then
         for _, w in ipairs(parts) do w:Hide() end
         row.talk:Hide()
+        row.crafterLink:Hide()
         for _, m in ipairs(row.mats) do m:Hide() end
         for _, b in ipairs(row.buttons) do b:Hide() end
         row.head:SetText(data.header)
@@ -524,7 +550,11 @@ local function fillRow(row, data, i)
     if v.progress > 0 and v.progress < v.qty then qty = qty .. "  " .. v.progress .. "/" .. v.qty end
     row.qty:SetText(qty)
     -- The other side: the customer (for my jobs) or the crafter (for my orders).
+    -- GF-006-G: on someone else's order, the customer (the crafter is on the right).
+    local isOther = data.other == true
     local other = v.customer == me and v.crafter or v.customer
+    if isOther then other = v.customer end
+    row.talkTo = isOther and v.customer or nil
     if v.test then
         -- GF-UI-B: a test order (to myself, local only): the test icon and 測試.
         if not ns.GameIcons.set(row.cls, "test") then row.cls:Hide() end
@@ -543,7 +573,7 @@ local function fillRow(row, data, i)
         if m and m.online then row.who:SetText(row.who:GetText() .. " " .. UI.tex("online", 16)) end
     end
     -- GF-006-F: 密語 the other side (not on a test order or an order nobody took yet).
-    if UI.whisperTarget(v, me) then row.talk:Show() else row.talk:Hide() end
+    if UI.whisperTarget(v, me, row.talkTo) then row.talk:Show() else row.talk:Hide() end
     -- Materials the customer gives (ticked) and the ones the crafter gives.
     local r = v.recipe and P().cachedReagents(v.recipe)
     local k = 0
@@ -566,9 +596,18 @@ local function fillRow(row, data, i)
     for j = k + 1, #row.mats do row.mats[j]:Hide() end
     -- Review 5-3: the fee the customer wrote; at 0 the quote only says free / not filled in.
     -- GF-006-F: an order with a 下單價格 shows it (0 = free); older orders their fee, as before.
-    local pay = O().priceOf(v)
-    showFee(row.coin, row.fee, pay > 0 and pay or ((v.price ~= nil or v.feeQuoted ~= nil) and 0 or nil))
-    if v.paid then row.fee:SetText(row.fee:GetText() .. " " .. UI.tex("deal", 16)) end
+    -- GF-006-G: an order whose price I may not see says 「不公開」 (never the amount).
+    if isOther and not O().priceVisible(v, me, ns.Data.player().guid) then
+        row.coin:Hide()
+        row.fee:SetText(UI.TEXT.hidden)
+        ns.setTextColor(row.fee, "muted")
+        row.feeHidden = true
+    else
+        local pay = O().priceOf(v)
+        showFee(row.coin, row.fee, pay > 0 and pay or ((v.price ~= nil or v.feeQuoted ~= nil) and 0 or nil))
+        if row.feeHidden then row.fee:SetTextColor(1, 1, 1); row.feeHidden = nil end
+        if v.paid then row.fee:SetText(row.fee:GetText() .. " " .. UI.tex("deal", 16)) end
+    end
     -- State icon; a crafter's close carries a small hammer, a cancel the canceller's class.
     setIcon(row.state.tex, v.state)
     row.state.badge:Hide()
@@ -587,8 +626,10 @@ local function fillRow(row, data, i)
     row.state.tip = UI.STATE_NAME[v.state] .. (days >= 1 and ("  " .. days .. " 天") or "")
     setLabel(row.state, UI.STATE_NAME[v.state]) -- GF-002-D
     -- Buttons this viewer may press (R-6.2).
-    local list = O().buttons(v, me)
-    if UI.showsCraft(v, me) and #list < #row.buttons then list[#list + 1] = "craft" end
+    -- GF-006-G: someone else's order: only to look at (no button of mine).
+    local list = isOther and {} or O().buttons(v, me)
+    if not isOther and UI.showsCraft(v, me) and #list < #row.buttons then list[#list + 1] = "craft" end
+    UI.fillCrafterLink(row.crafterLink, isOther and v or nil, me)
     for j, b in ipairs(row.buttons) do
         local name = list[j]
         if b.tex.SetTexCoord then b.tex:SetTexCoord(0, 1, 0, 1) end
@@ -617,6 +658,27 @@ local function fillRow(row, data, i)
     local shown = {}
     for _, b in ipairs(row.buttons) do if b:IsShown() then shown[#shown + 1] = b end end
     UI.flow(row, shown, UI.ROW_BUTTON_X, 0, 16, "LEFT")
+end
+
+-- GF-006-G: the crafter of someone else's order (v), or hidden (v nil).
+function UI.fillCrafterLink(b, v, me)
+    if not v then b:Hide(); b.to = nil; return end
+    local m = v.crafter and memberOf(v.crafter) or nil
+    if m then
+        local text = UI.TEXT.crafterOf .. ns.shortName(m.name)
+        if m.online then text = text .. " " .. UI.tex("online", 16) end
+        b.text:SetText(text)
+        local c = Icons.classColor(m.classToken)
+        b.text:SetTextColor(c[1], c[2], c[3])
+        b.to = v.crafter ~= me and v.crafter or nil
+    else
+        b.text:SetText(v.guild and UI.TEXT.guildOpen or (UI.TEXT.crafterOf .. "?"))
+        b.text:SetTextColor(0.72, 0.72, 0.72)
+        b.to = nil
+    end
+    -- Only a name takes a click (密語); the words alone are not a button.
+    b:EnableMouse(b.to ~= nil)
+    b:Show()
 end
 
 -- GF-011-B 「製作」: on an order I accepted (製作中, I am the crafter; a test
@@ -792,6 +854,7 @@ UI.PROF_X = 60
 function UI.refresh()
     if not panel then UI.updateBadge(); return end
     refreshProfBar()
+    if UI.othersCheck then UI.othersCheck.set(O().showOthers()) end
     shownRows = UI.pageRows()
     -- GF-FIX-C (review low-26): the badge counts the rows just made (one rowsFor, not two).
     local n = 0
@@ -810,6 +873,14 @@ local function build(p)
     UI.orderButton:SetPoint("TOPLEFT", p, "TOPLEFT", 24, -40)
     UI.servicesButton = UI.textButton(p, "我的服務", function() UI.openServices() end)
     UI.servicesButton:SetPoint("LEFT", UI.orderButton, "RIGHT", 12, 0)
+    -- GF-006-G: 看別人的單, on the same line after the two buttons (off by
+    -- default, remembered). The box is 28 px, the buttons BUTTON_H: centred.
+    local cx = 24 + UI.orderButton.gfWidth + 12 + UI.servicesButton.gfWidth + UI.OTHERS_GAP
+    UI.othersCheck = ns.checkBox(p, UI.TEXT.othersCheck, cx, -40 - math.floor((ns.BUTTON_H - 28) / 2), function(on)
+        O().setShowOthers(on)
+        UI.refresh()
+    end)
+    UI.othersCheck.set(O().showOthers())
     profBar = CreateFrame("Frame", nil, p)
     profBar:SetSize(1040, 40)
     profBar:SetPoint("TOPLEFT", p, "TOPLEFT", 24, -80)
@@ -978,6 +1049,14 @@ UI.TEXT = {
     sugGuild = "（公會單，看誰接）",
     free = "免費",
     priceMissing = "請先填這一格：你出的總價",
+    -- GF-006-G (owner 2026-12-01): 看別人的單 and 公開金額.
+    othersCheck = "別人的單", -- UI-B ★4: a clickable name is 2-4 characters
+    othersHead = "別人的單（只能看）",
+    othersNone = "：目前沒有",
+    hidden = "不公開",
+    publicCheck = "公開金額",
+    crafterOf = "工匠：",
+    guildOpen = "公會單，等人接",
 }
 UI.HINT = {
     product = { "成品", "這張單要做的東西。滑鼠移上去看物品說明。" },
@@ -1074,7 +1153,8 @@ function UI.newDraft(opts)
         for _, m in ipairs(crafters) do if not m.self then others = true end end
         if not others then target = S().selfAuthor() end
     end
-    local d = { recipe = recipe, skill = skill, qty = 1, crafter = target or "*", mats = {}, crafters = crafters }
+    local d = { recipe = recipe, skill = skill, qty = 1, crafter = target or "*", mats = {}, crafters = crafters,
+        pricePublic = O().pricePublicDefault() } -- GF-006-G: as I chose last time (default: not public)
     local r = P().reagents(recipe)
     d.item = opts.item
     UI.fillReagents(d, r)
@@ -1179,7 +1259,8 @@ function UI.submit(d)
     -- Review 5-1 (contract): no quote when it cannot be computed (no list, or a price missing).
     local quote = (not est.noList and not est.unknown) and est.total or nil
     local id, why = O().place({ recipe = d.recipe, item = d.item, skill = d.skill, qty = d.qty, crafter = d.crafter,
-        mats = mats, price = d.price, feeQuoted = d.feeQuoted, feeMats = d.feeMats, quote = quote })
+        mats = mats, price = d.price, feeQuoted = d.feeQuoted, feeMats = d.feeMats, quote = quote,
+        pricePublic = d.pricePublic == true })
     if not id then
         -- Review 1-2: never pretend; the popup stays open with a red cross.
         if popup and popup.priceNote then popup.priceNote:SetText(UI.tex("cancel", 16)) end
@@ -1395,6 +1476,7 @@ local function drawPopup(keepBoxes)
     if not name then name = d.item and UI.TEXT.productLoading or ns.Recipes.name(d.recipe) end
     setLabel(popup.item, name)
     popup.qty:SetText(tostring(d.qty))
+    popup.publicCheck.set(d.pricePublic == true) -- GF-006-G
     -- 對象: the chosen one glows, the other is dimmed (UI.setSelected).
     popup.guild.badge:Hide(); popup.named.badge:Hide()
     UI.setSelected(popup.guild, d.crafter == "*")
@@ -1608,6 +1690,14 @@ local function createPopup()
     f.send = UI.textButton(f, "下單", function() UI.submit() end, 110)
     f.send:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -20, 16)
     f:SetHeight(-y(8) + 30 + 16 + ns.BUTTON_H + 16)
+    -- GF-006-G: 公開金額, on the 下單 button's line at the left (default off,
+    -- remembered). Off: only the people of the order and the crafters who
+    -- could take it see the price; the others see 「不公開」.
+    f.publicCheck = ns.checkBox(f, UI.TEXT.publicCheck, UI.FIELD_X,
+        -(-y(8) + 30 + 16 + math.floor((ns.BUTTON_H - 28) / 2)), function(on)
+            if draft then draft.pricePublic = on end
+            O().setPricePublicDefault(on)
+        end)
     -- An item's name arrived (Widgets asked the client for it): redraw the open form.
     -- (Registered here: Widgets.lua loads after this file.)
     ns.Widgets.onItemAnswer(function()
@@ -1666,18 +1756,19 @@ local function chatUtil(modern, legacy)
     return nil
 end
 -- The member to whisper about order v, or nil (myself, nobody yet, a test order).
-function UI.whisperTarget(v, me)
+-- GF-006-G: who = a given side (someone else's order: its customer or crafter).
+function UI.whisperTarget(v, me, who)
     if not v or v.test then return nil end
     me = me or S().selfAuthor()
-    local other = v.customer == me and v.crafter or (v.crafter == me and v.customer) or nil
+    local other = who or (v.customer == me and v.crafter or (v.crafter == me and v.customer) or nil)
     if not other or other == me then return nil end
     local m = memberOf(other)
     if not (m and str(m.name) ~= "") then return nil end
     return m
 end
 function UI.whisperText(v) return "你好，關於委託單「" .. O().notifyItemName(v) .. "」：" end
-function UI.whisperOther(v)
-    local m = UI.whisperTarget(v)
+function UI.whisperOther(v, who)
+    local m = UI.whisperTarget(v, nil, who)
     if not m then return false end
     local name, text = str(m.name), UI.whisperText(v)
     local withText = chatUtil("SendTellWithMessage", "ChatFrame_SendTellWithMessage")

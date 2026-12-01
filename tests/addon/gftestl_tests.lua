@@ -43,8 +43,20 @@ return function(T)
     local CUT_OK = {
         { why = "營地 member fire row (rowTip has names, map, time)",
           is = function(o) local r = o._parent; return r and r.fire ~= nil and r.text == o end },
-        { why = "名冊 角色 cell (the roster card has the full name)",
+        -- GF-UI-Z: 角色 fits 8 full-width characters and a space; only a
+        -- longer name (e.g. another realm's "名字-伺服器") is cut.
+        { why = "名冊 角色 cell, past 8 characters (the roster card has the full name)",
           is = function(o) local r = o._parent; return r and r.cell ~= nil and r.cell.name == o end },
+        -- GF-010-E: 主分身 window, a row's name (Alts.rowTip has the full name).
+        { why = "主分身 row name (Alts.rowTip has the full name)",
+          is = function(o) local r = o._parent; return r and r.b1 ~= nil and r.note ~= nil and r.name == o end },
+        -- GF-010-E: a 主分身 notice: 「說是你的分身：」 first, a long name cut at its end (a click opens the page).
+        { why = "主分身 notice (meaning first; the page has the full name)",
+          is = function(o) local r = o._parent; return r and r.entry ~= nil and r.entry.module == "alts" and r.text == o end },
+        -- GF-UI-Z: the notes columns are narrow; the roster card has each note whole.
+        { why = "名冊 註記 cell (the roster card has the whole note)",
+          is = function(o) local r = o._parent
+              return r and r.cell ~= nil and (r.cell.note == o or r.cell.officerNote == o) end },
     }
     local cutSaid = {}
     local function cutOk(o)
@@ -404,11 +416,19 @@ return function(T)
         return out, n
     end
 
+    -- GF-006-G: the same three checks for other test files (loaded after this one).
+    GFTESTL_KIT = { layoutProblems = layoutProblems, fitProblems = fitProblems, hitProblems = hitProblems,
+        hitAt = hitAt, rectOf = rectOf }
+
     ---------------------------------------------------------------------------
     -- Pages
     ---------------------------------------------------------------------------
+    -- GF-UI-Z: every page is measured with a member as long as the owner's
+    -- real roster (wow.longMember: name, rank, zone).
     local function login()
-        wow.reset()
+        local list = wow.defaultRoster()
+        list[#list + 1] = wow.longMember()
+        wow.reset({ roster = list })
         local ns = wow.login(ADDON_DIR)
         wow.advance(25)
         return ns
@@ -719,6 +739,200 @@ return function(T)
         wow.click(wb)
         eq(wow.state.guildCalls[1], "tell:" .. row.memberName, "密語 to the full name")
         ok(row.cell.name:GetText() == "測試甲", "while the cell shows 測試甲")
+    end)
+
+    -- GF-010-E (owner 0.16.35 screenshot 「主分身設定 有重疊」): the 主分身 window
+    -- with the longest data (long 「名 姓」 names in Chinese and Latin, another
+    -- realm's member in full, the longest notes, 「還有 N 位」, a status line
+    -- with a long name and requests), its three views, and the notice the main
+    -- gets (業務通知 list, 確認 / 不是). Made-up names only.
+    test("gftestl GF-010-E 7 主分身 window and its notice: long names and notes, nothing overlaps, every button takes its click", function()
+        local roster = wow.defaultRoster()
+        local LONG = "三十年河東長名莫欺少年窮"
+        local function add(name, i, online)
+            roster[#roster + 1] = { name = name, rank = "會員", level = 60, class = "戰士", classToken = "WARRIOR",
+                zone = "奧格瑪", online = online, guid = string.format("Player-0000-1%07d", i) }
+        end
+        for i = 1, 200 do add(string.format("%s%03d 莫欺少年窮-測試伺服器", LONG, i), i, i % 2 == 0) end
+        add("Baneblade Rogaldornlongname-測試伺服器", 201, true)
+        add("Baneblade Rogaldorn-另一個很長的伺服器", 202, true)
+        wow.reset({ roster = roster })
+        local ns = wow.login(ADDON_DIR)
+        wow.advance(25)
+        local A = ns.Alts
+        local S = ns.Share
+        -- Half have the toolkit (有工具箱), half not yet (未收到資料).
+        local tk = ns.Roster.toolkit
+        ns.Roster.toolkit = function(guid)
+            local n = tonumber(tostring(guid):match("(%d%d%d)$")) or 0
+            if n % 4 == 1 then return { at = 1763370000 } end
+            return tk(guid)
+        end
+        local f = A.openWindow()
+        f._gfTheme = ns.Theme.FONT.button
+        local function check(what, wantButtons, minParts)
+            A.refreshWindow()
+            local lay, n = layoutProblems(f)
+            report(lay, what .. " layout")
+            ok(n >= (minParts or 10), what .. ": parts measured (" .. n .. ")")
+            report(fitProblems(f), what .. " fit")
+            local hits, m = hitProblems(f)
+            report(hits, what .. " mouse")
+            ok(m >= wantButtons, what .. ": buttons pressed (" .. m .. ")")
+        end
+        -- 1. Picking: the longest names (another realm's member in full), both notes, 「還有 N 位」.
+        f.search:SetText("")
+        A.refreshWindow()
+        local notes, cut = {}, 0
+        for _, r in ipairs(f.rows) do
+            if r:IsShown() then
+                notes[r.note:GetText()] = true
+                if r.name:IsTruncated() then cut = cut + 1 end
+                eq(r.b1:GetText(), "選這位", "the button")
+                ok(not r.b2:IsShown(), "one button")
+            end
+        end
+        ok(f.more:GetText():find("還有 %d+ 位，輸入名字找"), "還有 N 位: " .. tostring(f.more:GetText()))
+        check("主分身 pick", 8)
+        f.search:SetText("另一個")
+        check("主分身 pick other realm", 2, 6)
+        eq(f.rows[1].name:GetText(), "Baneblade Rogaldorn-另一個很長的伺服器", "another realm's member in full (as the roster)")
+        f.search:SetText("Baneblade Rogaldornlong")
+        A.refreshWindow()
+        eq(f.rows[1].name:GetText(), "Baneblade Rogaldornlongname", "my realm: the name alone (UI.displayName)")
+        f.search:SetText("")
+        A.refreshWindow()
+        f.search:SetText(LONG .. "00")
+        A.refreshWindow()
+        for _, r in ipairs(f.rows) do if r:IsShown() then notes[r.note:GetText()] = true; if r.name:IsTruncated() then cut = cut + 1 end end end
+        ok(notes["有工具箱"] and notes["未收到資料"], "both notes shown")
+        ok(cut >= 1, "a long name is cut on purpose (" .. cut .. ")")
+        for k in pairs(notes) do ok(#k <= 5 * 3, "a note of at most five characters: " .. k) end
+        check("主分身 pick long", 8)
+        -- The cut name is whole in the row's tooltip; 未收到資料 says what it means.
+        local row = f.rows[1]
+        A.rowTip(row)
+        local lines = {}
+        for _, l in ipairs(GameTooltip._lines or {}) do lines[#lines + 1] = tostring(l.text or l[1] or l) end
+        local tip = table.concat(lines, "\n")
+        ok(tip:find(row.entry.name, 1, true), "tooltip has the full name: " .. tip)
+        -- 2. Waiting for a main with a long name, three requests from long names (確認 / 不是).
+        local mainM = roster[#roster - 2]
+        A.own().main = S.authorOf(mainM.guid)
+        A.version = A.version + 1
+        local reqs = {}
+        for i = 1, 3 do
+            local m = roster[4 + i]
+            reqs[i] = { a = S.authorOf(m.guid), guid = m.guid, name = A.nameOf(S.authorOf(m.guid)), t = 1763370000 + i }
+        end
+        A.requests = function() return reqs end
+        check("主分身 waiting + requests", 7)
+        ok(f.clear:IsShown(), "解除 shown")
+        ok(f.status:GetText():find("等待 ", 1, true) and f.status:GetText():find("3 位待確認", 1, true), "status: " .. f.status:GetText())
+        eq(f.rows[1].b1:GetText(), "確認", "確認"); eq(f.rows[1].b2:GetText(), "不是", "不是")
+        eq(f.rows[1].note:GetText(), "待你確認", "request note")
+        -- 3. A main: standing alts and a kept 確認 (對方已解除), 解除 at the right.
+        A.own().main = nil
+        local alts = {}
+        for i = 1, 3 do local m = roster[10 + i]; alts[i] = { a = S.authorOf(m.guid), guid = m.guid, name = A.nameOf(S.authorOf(m.guid)) } end
+        A.altsOf = function() return alts end
+        A.own().alts[S.authorOf(roster[20].guid)] = true
+        A.version = A.version + 1
+        check("主分身 main", 7)
+        local kept = false
+        for _, r in ipairs(f.rows) do if r:IsShown() and r.note:GetText() == "對方已解除" then kept = true; eq(r.b1:GetText(), "解除", "解除") end end
+        ok(kept, "對方已解除 listed")
+        f:Hide()
+        -- 4. The notice the main gets, from the longest name.
+        A.requests = function() return { reqs[1] } end
+        A.notify()
+        local list = ns.NotifyUI.open() or ns.NotifyUI.list()
+        ok(list and list:IsShown(), "業務通知 list open")
+        list._gfTheme = ns.Theme.FONT.button
+        local lay = layoutProblems(list)
+        report(lay, "主分身 notice layout")
+        report(fitProblems(list), "主分身 notice fit")
+        local hits, m = hitProblems(list)
+        report(hits, "主分身 notice mouse")
+        ok(m >= 2, "notice buttons pressed (" .. m .. ")")
+        local seen = false
+        for _, o in ipairs(wow.allObjects()) do
+            if o._kind == "FontString" and o._shown ~= false and tostring(o._text):find("說是你的分身：", 1, true) == 1 then seen = true end
+        end
+        ok(seen, "the notice is listed")
+    end)
+
+    -- GF-UI-Z: the owner's 0.16.35 roster cut 「塔塔史克立 碎…」, 「永久試…」,
+    -- 「安戈洛環…」. With names as long as those, 角色, 會階 and 位置 are whole,
+    -- the columns do not overlap and stay in the page, 專業's five icons stay
+    -- in 專業, every column name is clicked and sorts its own column, and the
+    -- card under the mouse has the name, rank, zone and note whole.
+    test("gftestl GF-UI-Z 1 職工名冊 with the real roster's long names: 角色, 會階, 位置 whole; columns apart; headers sort", function()
+        local list = wow.defaultRoster()
+        local long = wow.longMember()
+        long.note = "每週三晚上九點帶團打熔火之心，缺治療請密我"
+        list[#list + 1] = long
+        wow.reset({ roster = list })
+        local ns = wow.login(ADDON_DIR)
+        wow.advance(130)
+        local UI = ns.UI
+        local p = panelOf(ns, "roster")
+        UI.refresh(true)
+        local row
+        for _, r in ipairs(UI.rows()) do if r:IsShown() and r.memberName == long.name then row = r end end
+        ok(row, "the long member is listed")
+        for _, key in ipairs({ "name", "rank", "zone" }) do
+            local c = row.cell[key]
+            ok(not c:IsTruncated(), key .. " whole: 「" .. tostring(c:GetText()) .. "」 "
+                .. wow.textWidth(c._text, c._font) .. " px in " .. tostring(c.colW))
+        end
+        eq(row.cell.rank:GetText(), "永久試用綠皮特派員", "會階 in full")
+        eq(row.cell.zone:GetText(), "安戈洛環形山", "位置 in full")
+        -- The 角色 text ends before the toolkit wrench.
+        local nc = row.cell.name
+        ok(nc.colX + nc.colW <= row.tkX, "角色 text ends before the wrench")
+        -- Columns: in order, apart, inside the row.
+        local cols = UI.columns
+        for j, col in ipairs(cols) do
+            ok(col.x >= 0 and col.x + col.w <= UI.ROW_WIDTH, col.name .. " inside the row")
+            local nxt = cols[j + 1]
+            if nxt and not nxt.officer then
+                ok(col.x + col.w <= nxt.x, col.name .. " ends before " .. nxt.name)
+            end
+        end
+        local note = cols[UI.CELL.note]
+        eq(note.x + note.wSplit, cols[UI.CELL.officerNote].x - 2, "two notes split with 2 px between")
+        -- 專業: every shown profession of every row stays inside the column.
+        for _, r in ipairs(UI.rows()) do
+            if r:IsShown() and r.profSlots then
+                for _, s in ipairs(r.profSlots) do
+                    if s.x1 and s.icon:IsShown() then
+                        ok(s.x1 <= r.profX + r.profW, "專業 icon inside 專業 (" .. tostring(r.memberName) .. ")")
+                    end
+                end
+            end
+        end
+        report(fitProblems(p), "roster with the real roster's long names fit")
+        local lay = layoutProblems(p)
+        report(lay, "roster with the real roster's long names layout")
+        -- The card has them whole.
+        local card = UI.fillRosterCard(row)
+        eq(card.name:GetText(), long.name, "card: the full name")
+        eq(card.rank:GetText(), "階級　永久試用綠皮特派員", "card: the rank")
+        eq(card.zone:GetText(), "位置　安戈洛環形山", "card: the zone")
+        eq(card.note:GetText(), "公會註記　" .. long.note, "card: the whole note")
+        -- Column names: a click in each sortable name reaches it and sorts that column.
+        for _, entry in ipairs(UI.sortHeaders()) do
+            if not entry.col.noSort then
+                local r = rectOf(entry.label) or rectOf(entry.heading)
+                local hr = rectOf(entry.heading)
+                local x, y = (hr.l + math.min(hr.r, r.r)) / 2, (hr.t + hr.b) / 2
+                local got = hitAt(x, y)
+                ok(got == entry.heading, entry.col.name .. ": the click reaches its name")
+                if got and got._scripts and got._scripts.OnClick then wow.click(got) end
+                eq(UI.sortKey, entry.col.key, entry.col.name .. " sorts its own column")
+            end
+        end
     end)
 
     test("gftestl GF-TEST-L 5 the known list is current (each known problem still found)", function()

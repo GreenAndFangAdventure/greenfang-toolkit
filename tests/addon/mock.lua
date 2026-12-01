@@ -193,6 +193,13 @@ local function newObject(kind, name)
     function methods.SetHeight(self, h) if self._kind ~= "FontString" then self._h = h end end
     function methods.SetBlendMode(self, m) self._blend = m end
     function methods.SetWordWrap(self, on) self._wordWrap = on and true or false end
+    -- GF-UI-AA: an edit box's focus and selection, recorded only (no script
+    -- runs: the client does not call OnEditFocusGained for SetFocus on a
+    -- hidden box either; tests call the scripts they mean). No HasFocus: the
+    -- pages that ask it (OrdersUI, SupplyUI) keep the mock's old answer.
+    function methods.SetFocus(self) self._focus = true end
+    function methods.ClearFocus(self) self._focus = false end
+    function methods.HighlightText(self, a, b) self._highlight = { a or 0, b or -1 } end
     -- GF-TEST-L: recorded for the tests' text boxes (tests/addon/gftestl_tests.lua); no behaviour.
     function methods.SetNonSpaceWrap(self, on) self._nonSpaceWrap = on and true or false end
     function methods.SetSpacing(self, n) self._spacing = tonumber(n) end
@@ -299,9 +306,20 @@ defaultRosterFull = function()
         { name = "測試丙-測試伺服器", rank = "會員", level = 25, class = "法師", classToken = "MAGE",
           zone = "幽暗城", online = false, guid = "Player-0000-0000000C",
           club = { race = 5, profession1Name = "裁縫", profession2Name = "附魔" } },
+        -- GF-UI-Z: a zone as long as the owner's real roster (0.16.35
+        -- screenshot); a long name and rank: wow.longMember() (layout tests).
         { name = "測試丁-測試伺服器", rank = "新進", level = 12, class = "獵人", classToken = "HUNTER",
-          zone = "杜洛塔", online = false, guid = "Player-0000-0000000D" },
+          zone = "安戈洛環形山", online = false, guid = "Player-0000-0000000D" },
     }
+end
+
+-- GF-UI-Z: a member as long as the owner's real roster: 8 full-width
+-- characters and a space, a 9-character rank, a 6-character zone, five
+-- professions with three-digit points (a fresh table each call).
+function wow.longMember()
+    return { name = wow.serverName("塔塔史克立 碎骨-測試伺服器", "測試伺服器"), rank = "永久試用綠皮特派員",
+        level = 31, class = "聖騎士", classToken = "PALADIN", zone = "安戈洛環形山", online = true,
+        guid = "Player-0000-0000000E" }
 end
 
 function wow.reset(opts)
