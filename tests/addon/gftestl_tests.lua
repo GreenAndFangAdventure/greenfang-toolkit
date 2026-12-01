@@ -657,8 +657,11 @@ return function(T)
         local names, texts = snapshot()
         eq(#names, 4, "members listed")
         for _, nm in ipairs(names) do
-            -- (裸名字模式: the roster gives my realm's members without a realm.)
-            local want = nm:find("-測試伺服器", 1, true) and nm:match("^([^-]+)") or nm
+            -- (裸名字模式: the roster gives my realm's members without a realm,
+            -- and run.lua takes "-測試伺服器" out of this file's text, so the
+            -- realm is compared on its own here, never as a "-realm" literal.)
+            local short, realm = nm:match("^([^-]+)%-(.+)$")
+            local want = (realm == "測試伺服器") and short or nm
             eq(texts[nm], want, "角色 of " .. nm)
             ok(given[nm], "the member's own name stays as the roster gave it: " .. nm)
         end
