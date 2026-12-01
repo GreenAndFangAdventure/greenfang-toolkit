@@ -224,6 +224,7 @@ local function rowTip(row)
     if not (f and GameTooltip) then return end
     GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
     GameTooltip:AddLine(table.concat(f.names, "、"), 1, 0.82, 0)
+    GameTooltip:AddLine(C.mapName(f.mapID), 1, 1, 1) -- GF-TEST-L: the row may be cut
     GameTooltip:AddLine(C.fireTimeText(f), 1, 1, 1)
     if #f.objects > 0 then GameTooltip:AddLine("這個營地有：" .. C.objectNames(f.objects), 1, 1, 1, true) end
     GameTooltip:Show()
@@ -259,7 +260,8 @@ local function build(p)
         local row = CreateFrame("Frame", nil, p)
         row:SetSize(440, 32)
         row:SetPoint("TOPLEFT", p, "TOPLEFT", 20, -274 - (i - 1) * 36)
-        row.text = label(row, ns.LABEL_FONT, 4, -7, 330)
+        -- GF-TEST-L: one line; a long row ends in "…" (the tooltip has it all).
+        row.text = ns.freeText(label(row, ns.LABEL_FONT, 4, -7, 330))
         row.map = tb(row, U.MAP_BUTTON, function() if row.fire then ns.CampMap.show(row.fire) end end, 90)
         row.map:SetPoint("TOPRIGHT", row, "TOPRIGHT", 0, 0)
         row:EnableMouse(true)

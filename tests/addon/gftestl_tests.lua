@@ -30,23 +30,26 @@ return function(T)
     -- Problems these checks found on 0.16.34 (GF-TEST-L), left for the owner
     -- to decide. Exact strings as the checks print them.
     ---------------------------------------------------------------------------
+    -- Found on 0.16.34 and fixed in GF-TEST-L (owner 2026-12-01 「兩個都修」):
+    -- (1) 野外營地「會友的營火」 a row's text (330 px, word wrap on) took two
+    --     lines in its 32 px row (416 px of text) and the last ran into
+    --     「另有 N 個」 -> one line now, cut on purpose (see CUT_OK);
+    -- (2) 職工名冊 角色 cut 「名字-伺服器」 in 120 px -> my realm's members by
+    --     name alone (UI.displayName); a long other-realm name is still cut.
     local KNOWN = {
-        -- (1) 野外營地「會友的營火」: a row's text (width 330, word wrap on)
-        -- with a long name or 「等 N 人」 and an estimate is wider than 330
-        -- (416 px here), so it takes two lines (35 px) in a 32 px row; the
-        -- last row's second line runs into 「另有 N 個」.
-        "營地 full 第一階 layout: 「綠皮獠牙隊長 等 3 人｜東瘟疫之地｜約剩 5…」 leaves its row (35 px high, the row 32; the text 416 px in 330) [text]",
-        "營地 full 第一階 layout: 「綠皮獠牙隊長 等 3 人｜東瘟疫之地｜約剩 5…」 × 「另有 2 個」",
-        "營地 full 三階 layout: 「綠皮獠牙隊長 等 3 人｜東瘟疫之地｜約剩 5…」 leaves its row (35 px high, the row 32; the text 416 px in 330) [text]",
-        "營地 full 三階 layout: 「綠皮獠牙隊長 等 3 人｜東瘟疫之地｜約剩 5…」 × 「另有 2 個」",
-        -- (2) 職工名冊 the 角色 column: 「名字-伺服器」 one line in 120 px
-        -- (140 less the toolkit icon); the client cuts it to "…" (the mock's
-        -- realm 測試伺服器 is 5 characters; a shorter realm may fit).
-        "page roster fit: 「測試甲-測試伺服器」 cut (136 px > 120) [cells.1]",
-        "page roster fit: 「測試乙-測試伺服器」 cut (136 px > 120) [cells.1]",
-        "page roster fit: 「測試丙-測試伺服器」 cut (136 px > 120) [cells.1]",
-        "page roster fit: 「測試丁-測試伺服器」 cut (136 px > 120) [cells.1]",
     }
+    -- One-line texts that may end in "…" on purpose: the full text is in
+    -- their tooltip (each is checked by a test below). Printed as CUT-OK.
+    local CUT_OK = {
+        { why = "營地 member fire row (rowTip has names, map, time)",
+          is = function(o) local r = o._parent; return r and r.fire ~= nil and r.text == o end },
+        { why = "名冊 角色 cell (the roster card has the full name)",
+          is = function(o) local r = o._parent; return r and r.cell ~= nil and r.cell.name == o end },
+    }
+    local cutSaid = {}
+    local function cutOk(o)
+        for _, c in ipairs(CUT_OK) do if c.is(o) then return c.why end end
+    end
     local function known(list, what)
         local set, out, seen = {}, {}, {}
         for _, k in ipairs(KNOWN) do set[k] = true end
@@ -318,7 +321,10 @@ return function(T)
                 if o._kind == "FontString" and plain(o._text) ~= "" then
                     local fixed, p = fixedOf(o), o._parent
                     if (fixed and not wraps(o)) or (not fixed and onButton(o)) then n = n + 1 end
-                    if fixed and not wraps(o) and o:IsTruncated() then
+                    if fixed and not wraps(o) and o:IsTruncated() and cutOk(o) then
+                        local line = string.format("     CUT-OK %s (%d px > %d): %s", nameOf(o), wow.textWidth(o._text, o._font), fixed, cutOk(o))
+                        if not cutSaid[line] then cutSaid[line] = true; say(line) end
+                    elseif fixed and not wraps(o) and o:IsTruncated() then
                         out[#out + 1] = string.format("%s cut (%d px > %d) [%s]", nameOf(o), wow.textWidth(o._text, o._font), fixed, whereOf(o))
                     elseif not fixed and onButton(o) and p._w and (p._w > 0) then
                         local need = textWidthOf(o) + PAD
@@ -555,6 +561,21 @@ return function(T)
         end
         U.wide = false
         U.refresh()
+        -- A cut member row: its tooltip has every name, the map and the time.
+        local restore = fillCamp(ns)
+        U.refresh()
+        local row = U.widgets.rows[1]
+        ok(row:IsShown() and row.text._wordWrap == false, "the row is one line")
+        ok(row.text:IsTruncated(), "and this one is cut (" .. wow.textWidth(row.text._text, row.text._font) .. " px in 330)")
+        eq(layoutProblems(p)[1], nil, "nothing leaves its row now")
+        row._scripts.OnEnter(row)
+        local lines = {}
+        for _, l in ipairs(GameTooltip._lines or {}) do lines[#lines + 1] = l.text end
+        local tip = table.concat(lines, "\n")
+        for _, want in ipairs({ "綠皮獠牙隊長", "乙", "丙", "東瘟疫之地", ns.Camp.fireTimeText(row.fire) }) do
+            ok(tip:find(want, 1, true), "the tooltip has " .. want .. ": " .. tip)
+        end
+        restore()
     end)
 
     test("gftestl GF-TEST-L 3 物資調度 ON｜OFF switches and their lines fit", function()
@@ -591,6 +612,110 @@ return function(T)
             report(found, "page " .. def.id .. " fit")
         end
         ok(n >= 8, "pages checked (" .. n .. ")")
+    end)
+
+    test("gftestl GF-TEST-L 6 職工名冊 角色: my realm by name only, another realm or an unknown realm in full; the rest unchanged", function()
+        -- The rule by itself.
+        local ns = login()
+        local UI = ns.UI
+        eq(UI.displayName("測試甲-測試伺服器"), "測試甲", "my realm")
+        eq(UI.displayName("測試甲-測試 伺服器"), "測試甲", "my realm, with a space (the normalized name has none)")
+        eq(UI.displayName("測試甲-另一個伺服器"), "測試甲-另一個伺服器", "another realm")
+        eq(UI.displayName("Abc-Azjol-Nerub"), "Abc-Azjol-Nerub", "another realm with a hyphen")
+        eq(UI.displayName("測試甲"), "測試甲", "no realm in the name")
+        eq(UI.displayName(nil), "", "nothing")
+        -- The page: two members of another realm (one long).
+        local LONG = "跨服名字很長-另一個很遠的伺服器"
+        -- Four members (the mock's view shows five rows): 甲, 乙 and two of another realm.
+        local list = wow.defaultRoster()
+        list = { list[1], list[2] }
+        local given = {}
+        for _, m in ipairs(list) do given[m.name] = true end
+        for k, nm in ipairs({ LONG, "跨服乙-另一個伺服器" }) do
+            local m = {}
+            for key, v in pairs(list[1]) do m[key] = v end
+            m.name, m.guid = nm, string.format("Player-0000-%08X", 0x900 + k)
+            list[#list + 1] = m
+            given[nm] = true
+        end
+        wow.reset({ roster = list })
+        ns = wow.login(ADDON_DIR)
+        wow.advance(130)
+        UI = ns.UI
+        local p = panelOf(ns, "roster")
+        local function shownRows()
+            local rows = {}
+            for _, r in ipairs(UI.rows()) do if r:IsShown() and r.memberName then rows[#rows + 1] = r end end
+            table.sort(rows, function(a, b) return a.index < b.index end)
+            return rows
+        end
+        local function snapshot()
+            local names, texts = {}, {}
+            for _, r in ipairs(shownRows()) do names[#names + 1] = r.memberName; texts[r.memberName] = r.cell.name:GetText() end
+            return names, texts
+        end
+        local names, texts = snapshot()
+        eq(#names, 4, "members listed")
+        for _, nm in ipairs(names) do
+            -- (裸名字模式: the roster gives my realm's members without a realm.)
+            local want = nm:find("-測試伺服器", 1, true) and nm:match("^([^-]+)") or nm
+            eq(texts[nm], want, "角色 of " .. nm)
+            ok(given[nm], "the member's own name stays as the roster gave it: " .. nm)
+        end
+        eq(texts[LONG], LONG, "another realm in full")
+        report(fitProblems(p), "roster with other realms fit")
+        -- The card under the mouse has the full name.
+        for _, r in ipairs(shownRows()) do
+            local card = UI.fillRosterCard(r)
+            eq(card.name:GetText(), r.memberName, "the card has the full name")
+        end
+        -- The order and count with names shortened are those of the old cell
+        -- (every name in full): the display does not reach the sorting.
+        local count = UI.countText:GetText()
+        local display = UI.displayName
+        UI.displayName = function(n) return tostring(n or "") end
+        UI.refresh(true)
+        local names2, texts2 = snapshot()
+        eq(table.concat(names2, ","), table.concat(names, ","), "the same order as with full names")
+        eq(UI.countText:GetText(), count, "the same count")
+        for _, nm in ipairs(names2) do eq(texts2[nm], nm, "the old cell: " .. nm) end
+        UI.displayName = display
+        -- My realm not known (GetRealmName gave "", nothing remembered;
+        -- GF-001-D24): every 角色 cell in full. Only the cell is redrawn here:
+        -- the roster's data is keyed by the realm and has it from before.
+        local realm = ns.realm
+        ns.realm = function() return "" end
+        eq(UI.displayName("測試甲-測試伺服器"), "測試甲-測試伺服器", "unknown realm: in full")
+        for _, r in ipairs(shownRows()) do
+            UI.fillRow(r, r.member)
+            eq(r.cell.name:GetText(), r.memberName, "unknown realm: " .. r.memberName .. " in full")
+        end
+        ns.realm = realm
+        UI.refresh(true)
+        -- Search: by the character name and by the realm, as before.
+        for _, q in ipairs({ "測試甲", "測試伺服器", "另一個" }) do
+            UI.searchBox:SetText(q)
+            UI.refresh(true)
+            local found = {}
+            for _, r in ipairs(shownRows()) do found[#found + 1] = r.memberName end
+            local want = {}
+            for _, nm in ipairs(names) do if nm:find(q, 1, true) then want[#want + 1] = nm end end
+            eq(table.concat(found, ","), table.concat(want, ","), "search " .. q)
+        end
+        UI.searchBox:SetText("")
+        UI.refresh(true)
+        -- 密語 goes to the full name.
+        local row
+        for _, r in ipairs(shownRows()) do if r.memberName:match("^測試甲") then row = r end end
+        ok(row, "測試甲 listed")
+        UI.select(row.member)
+        local wb
+        for _, b in ipairs(UI.actionBar.buttons) do if b:IsShown() and b.action == "whisper" then wb = b end end
+        ok(wb, "密語 on the bar")
+        wow.state.guildCalls = {}
+        wow.click(wb)
+        eq(wow.state.guildCalls[1], "tell:" .. row.memberName, "密語 to the full name")
+        ok(row.cell.name:GetText() == "測試甲", "while the cell shows 測試甲")
     end)
 
     test("gftestl GF-TEST-L 5 the known list is current (each known problem still found)", function()

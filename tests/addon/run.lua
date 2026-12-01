@@ -1264,7 +1264,7 @@ test("roster window: target guild shows the roster with every control enabled", 
     ok(ns.Roster.current(), "snapshot shown")
     local on, off = controlsEnabled(UI)
     eq(off, 0, "nothing disabled"); eq(on, 3, "all enabled")
-    ok(pageHas("測試乙-測試伺服器"), "member rows shown")
+    ok(pageHas(ns.UI.displayName("測試乙-測試伺服器")), "member rows shown")
 end)
 
 test("roster window: another guild shows a message, no roster, controls disabled, nothing scanned", function()
@@ -1335,7 +1335,7 @@ test("roster window: guild name still loading shows loading, not 'not in guild'"
     eq(ns.guildState(), "target", "state after load")
     eq(UI.unavailableText(), nil, "roster available")
     ok(ns.Roster.current(), "roster scanned")
-    ok(pageHas("測試乙-測試伺服器"), "rows shown after load")
+    ok(pageHas(ns.UI.displayName("測試乙-測試伺服器")), "rows shown after load")
 end)
 
 test("config: one guild setting drives sync filter, roster window and text", function()
@@ -3503,7 +3503,7 @@ test("D14 roster list: only rows in view have frames; scrolling refills them", f
     for _, r in ipairs(rows) do if r:IsShown() and (not top or r.index < top.index) then top = r end end
     eq(top.index, 150, "first row in view is member 150 of the list")
     eq(top._points[1][5], -149 * H, "placed where that member is")
-    ok(top.memberName and top.cells[1]:GetText() == top.memberName, "filled with that member")
+    ok(top.memberName and top.cells[1]:GetText() == ns.UI.displayName(top.memberName), "filled with that member")
     eq(#ns.UI.rows(), #rows, "no new frames while scrolling")
     scroll:SetVerticalScroll(0)
     for _, r in ipairs(rows) do if r:IsShown() then ok(r.index <= count, "back at the top") end end
