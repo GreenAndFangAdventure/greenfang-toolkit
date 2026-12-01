@@ -65,16 +65,20 @@ local RANK_COLOR = { 0.85, 0.82, 0.65 }
 local columns = {
     -- GF-010: 職責 (round role icons) between 職業 and 專業; 角色, 會階, 職業,
     -- 位置 and 狀態 gave the room (專業 keeps 300 for five icons with points).
-    { name = "角色", key = "name", x = 4, w = 140 },
-    { name = "會階", key = "rank", x = 148, w = 72 },
-    { name = "職業", key = "class", x = 224, w = 104, icon = true },
-    { name = "職責", key = "roles", x = 332, w = 64, roles = true },
-    { name = "專業", key = "professions", x = 400, w = 300 },
-    { name = "等級", key = "level", x = 704, w = 44, firstDescending = true, center = true },
-    { name = "位置", key = "zone", x = 752, w = 90 },
-    { name = "狀態", key = "online", x = 846, w = 66, firstDescending = true, status = true },
-    { name = "公會註記", key = "note", x = 916, w = 124, noSort = true, wSplit = 60 },
-    { name = "幹部註記", key = "officerNote", x = 980, w = 60, noSort = true, officer = true },
+    -- GF-UI-Z (owner's 0.16.35 screenshot): long realm names, ranks and zones
+    -- were cut. 角色 fits 8 full-width characters and a space plus the wrench,
+    -- 會階 9, 位置 6 (16 px font); 職業, 等級, 狀態, 專業 and the notes gave
+    -- the room (專業 still fits five icons with three-digit points, 296 px).
+    { name = "角色", key = "name", x = 4, w = 158 },
+    { name = "會階", key = "rank", x = 166, w = 146 },
+    { name = "職業", key = "class", x = 316, w = 76, icon = true },
+    { name = "職責", key = "roles", x = 396, w = 62, roles = true },
+    { name = "專業", key = "professions", x = 462, w = 296 },
+    { name = "等級", key = "level", x = 762, w = 42, firstDescending = true, center = true },
+    { name = "位置", key = "zone", x = 808, w = 98 },
+    { name = "狀態", key = "online", x = 910, w = 52, firstDescending = true, status = true },
+    { name = "公會註記", key = "note", x = 966, w = 74, noSort = true, wSplit = 36 },
+    { name = "幹部註記", key = "officerNote", x = 1004, w = 36, noSort = true, officer = true },
 }
 UI.columns = columns
 UI.ROW_WIDTH = 1040
@@ -555,6 +559,13 @@ local function buildCard()
     f.facts = cardText(f, ns.LABEL_FONT)
     f.rank = cardText(f, ns.LABEL_FONT)
     if f.rank.SetWordWrap then f.rank:SetWordWrap(true) end
+    -- GF-UI-Z: 位置 and the notes, whole (their roster cells may cut them).
+    f.zone = cardText(f, ns.LABEL_FONT)
+    f.note = cardText(f, ns.LABEL_FONT)
+    f.officerNote = cardText(f, ns.LABEL_FONT)
+    for _, fs in ipairs({ f.zone, f.note, f.officerNote }) do
+        if fs.SetWordWrap then fs:SetWordWrap(true) end
+    end
     f.mainIcon = f:CreateTexture(nil, "ARTWORK")
     f.mainIcon:SetSize(UI.CARD.roleIcon, UI.CARD.roleIcon)
     f.mainText = cardText(f, ns.LABEL_FONT)
@@ -641,6 +652,11 @@ function UI.fillRosterCard(row)
     place(f.facts, x, y)
     if #facts > 0 then y = y - C.line end
     f.rank:SetText(str(m.guildRank) ~= "" and ("階級　" .. str(m.guildRank)) or "")
+    f.zone:SetText(str(m.zone) ~= "" and ("位置　" .. str(m.zone)) or "")
+    local note, officer = "", nil
+    if ns.GuildAdmin and m.name then note, officer = ns.GuildAdmin.notes(m.name) end
+    f.note:SetText(str(note) ~= "" and ("公會註記　" .. str(note)) or "")
+    f.officerNote:SetText((UI.officerVisible and str(officer) ~= "") and ("幹部註記　" .. str(officer)) or "")
     -- 職責
     local roleTexts = {}
     local p = ns.Profile and ns.Profile.roles(m.guid) or nil
@@ -657,18 +673,21 @@ function UI.fillRosterCard(row)
     nameW = math.max(nameW, 72)
     local profW = C.nameX + nameW + C.colGap + C.skillW + C.colGap + C.recipeW + C.pad
     local w = math.max(C.minW, profW, ns.measure(f.name) + 2 * C.pad, ns.measure(f.facts) + 2 * C.pad,
-        math.min(C.maxW, ns.measure(f.rank) + 2 * C.pad))
+        math.min(C.maxW, ns.measure(f.rank) + 2 * C.pad), math.min(C.maxW, ns.measure(f.zone) + 2 * C.pad),
+        math.min(C.maxW, ns.measure(f.note) + 2 * C.pad), math.min(C.maxW, ns.measure(f.officerNote) + 2 * C.pad))
     w = math.min(w, math.max(C.maxW, profW))
     f:SetWidth(w)
     local inner = w - 2 * C.pad
-    f.rank:SetWidth(inner)
-    place(f.rank, x, y)
-    if str(m.guildRank) ~= "" then
-        local lines = math.max(1, math.ceil(ns.measure(f.rank) / inner))
-        if f.rank.GetStringHeight and (f.rank:GetStringHeight() or 0) > C.line * lines then
-            lines = math.ceil(f.rank:GetStringHeight() / C.line)
+    for _, fs in ipairs({ f.rank, f.zone, f.note, f.officerNote }) do
+        fs:SetWidth(inner)
+        place(fs, x, y)
+        if str(fs:GetText()) ~= "" then
+            local lines = math.max(1, math.ceil(ns.measure(fs) / inner))
+            if fs.GetStringHeight and (fs:GetStringHeight() or 0) > C.line * lines then
+                lines = math.ceil(fs:GetStringHeight() / C.line)
+            end
+            y = y - C.line * lines
         end
-        y = y - C.line * lines
     end
     y = y - C.gap
     place(f.head.role, x, y); y = y - C.line

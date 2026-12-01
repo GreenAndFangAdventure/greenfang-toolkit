@@ -43,7 +43,9 @@ return function(T)
     local CUT_OK = {
         { why = "營地 member fire row (rowTip has names, map, time)",
           is = function(o) local r = o._parent; return r and r.fire ~= nil and r.text == o end },
-        { why = "名冊 角色 cell (the roster card has the full name)",
+        -- GF-UI-Z: 角色 fits 8 full-width characters and a space; only a
+        -- longer name (e.g. another realm's "名字-伺服器") is cut.
+        { why = "名冊 角色 cell, past 8 characters (the roster card has the full name)",
           is = function(o) local r = o._parent; return r and r.cell ~= nil and r.cell.name == o end },
         -- GF-010-E: 主分身 window, a row's name (Alts.rowTip has the full name).
         { why = "主分身 row name (Alts.rowTip has the full name)",
@@ -51,6 +53,10 @@ return function(T)
         -- GF-010-E: a 主分身 notice: 「說是你的分身：」 first, a long name cut at its end (a click opens the page).
         { why = "主分身 notice (meaning first; the page has the full name)",
           is = function(o) local r = o._parent; return r and r.entry ~= nil and r.entry.module == "alts" and r.text == o end },
+        -- GF-UI-Z: the notes columns are narrow; the roster card has each note whole.
+        { why = "名冊 註記 cell (the roster card has the whole note)",
+          is = function(o) local r = o._parent
+              return r and r.cell ~= nil and (r.cell.note == o or r.cell.officerNote == o) end },
     }
     local cutSaid = {}
     local function cutOk(o)
@@ -417,8 +423,12 @@ return function(T)
     ---------------------------------------------------------------------------
     -- Pages
     ---------------------------------------------------------------------------
+    -- GF-UI-Z: every page is measured with a member as long as the owner's
+    -- real roster (wow.longMember: name, rank, zone).
     local function login()
-        wow.reset()
+        local list = wow.defaultRoster()
+        list[#list + 1] = wow.longMember()
+        wow.reset({ roster = list })
         local ns = wow.login(ADDON_DIR)
         wow.advance(25)
         return ns
@@ -850,6 +860,79 @@ return function(T)
             if o._kind == "FontString" and o._shown ~= false and tostring(o._text):find("說是你的分身：", 1, true) == 1 then seen = true end
         end
         ok(seen, "the notice is listed")
+    end)
+
+    -- GF-UI-Z: the owner's 0.16.35 roster cut 「塔塔史克立 碎…」, 「永久試…」,
+    -- 「安戈洛環…」. With names as long as those, 角色, 會階 and 位置 are whole,
+    -- the columns do not overlap and stay in the page, 專業's five icons stay
+    -- in 專業, every column name is clicked and sorts its own column, and the
+    -- card under the mouse has the name, rank, zone and note whole.
+    test("gftestl GF-UI-Z 1 職工名冊 with the real roster's long names: 角色, 會階, 位置 whole; columns apart; headers sort", function()
+        local list = wow.defaultRoster()
+        local long = wow.longMember()
+        long.note = "每週三晚上九點帶團打熔火之心，缺治療請密我"
+        list[#list + 1] = long
+        wow.reset({ roster = list })
+        local ns = wow.login(ADDON_DIR)
+        wow.advance(130)
+        local UI = ns.UI
+        local p = panelOf(ns, "roster")
+        UI.refresh(true)
+        local row
+        for _, r in ipairs(UI.rows()) do if r:IsShown() and r.memberName == long.name then row = r end end
+        ok(row, "the long member is listed")
+        for _, key in ipairs({ "name", "rank", "zone" }) do
+            local c = row.cell[key]
+            ok(not c:IsTruncated(), key .. " whole: 「" .. tostring(c:GetText()) .. "」 "
+                .. wow.textWidth(c._text, c._font) .. " px in " .. tostring(c.colW))
+        end
+        eq(row.cell.rank:GetText(), "永久試用綠皮特派員", "會階 in full")
+        eq(row.cell.zone:GetText(), "安戈洛環形山", "位置 in full")
+        -- The 角色 text ends before the toolkit wrench.
+        local nc = row.cell.name
+        ok(nc.colX + nc.colW <= row.tkX, "角色 text ends before the wrench")
+        -- Columns: in order, apart, inside the row.
+        local cols = UI.columns
+        for j, col in ipairs(cols) do
+            ok(col.x >= 0 and col.x + col.w <= UI.ROW_WIDTH, col.name .. " inside the row")
+            local nxt = cols[j + 1]
+            if nxt and not nxt.officer then
+                ok(col.x + col.w <= nxt.x, col.name .. " ends before " .. nxt.name)
+            end
+        end
+        local note = cols[UI.CELL.note]
+        eq(note.x + note.wSplit, cols[UI.CELL.officerNote].x - 2, "two notes split with 2 px between")
+        -- 專業: every shown profession of every row stays inside the column.
+        for _, r in ipairs(UI.rows()) do
+            if r:IsShown() and r.profSlots then
+                for _, s in ipairs(r.profSlots) do
+                    if s.x1 and s.icon:IsShown() then
+                        ok(s.x1 <= r.profX + r.profW, "專業 icon inside 專業 (" .. tostring(r.memberName) .. ")")
+                    end
+                end
+            end
+        end
+        report(fitProblems(p), "roster with the real roster's long names fit")
+        local lay = layoutProblems(p)
+        report(lay, "roster with the real roster's long names layout")
+        -- The card has them whole.
+        local card = UI.fillRosterCard(row)
+        eq(card.name:GetText(), long.name, "card: the full name")
+        eq(card.rank:GetText(), "階級　永久試用綠皮特派員", "card: the rank")
+        eq(card.zone:GetText(), "位置　安戈洛環形山", "card: the zone")
+        eq(card.note:GetText(), "公會註記　" .. long.note, "card: the whole note")
+        -- Column names: a click in each sortable name reaches it and sorts that column.
+        for _, entry in ipairs(UI.sortHeaders()) do
+            if not entry.col.noSort then
+                local r = rectOf(entry.label) or rectOf(entry.heading)
+                local hr = rectOf(entry.heading)
+                local x, y = (hr.l + math.min(hr.r, r.r)) / 2, (hr.t + hr.b) / 2
+                local got = hitAt(x, y)
+                ok(got == entry.heading, entry.col.name .. ": the click reaches its name")
+                if got and got._scripts and got._scripts.OnClick then wow.click(got) end
+                eq(UI.sortKey, entry.col.key, entry.col.name .. " sorts its own column")
+            end
+        end
     end)
 
     test("gftestl GF-TEST-L 5 the known list is current (each known problem still found)", function()

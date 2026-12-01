@@ -98,7 +98,7 @@ GreenFangToolkitDB = {
 						["race"] = "食人妖",
 						["raceSource"] = "guid",
 						["rankIndex"] = 3,
-						["zone"] = "杜洛塔",
+						["zone"] = "安戈洛環形山",
 					}, -- [1]
 					{
 						["class"] = "法師",
