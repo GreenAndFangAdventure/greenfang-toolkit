@@ -5002,6 +5002,10 @@ assert(loadfile(ROOT .. "/tests/addon/gfuiy_tests.lua"))()({ test = test, eq = e
 -- its click; the fit on every page (tests/addon/gftestl_tests.lua).
 assert(loadfile(ROOT .. "/tests/addon/gftestl_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
     ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
+-- GF-006-G: 看別人的單 (others' orders, to look at only) and 公開金額 (pp on W;
+-- 不公開 for everyone else), old clients, layout and speed (tests/addon/gf006g_tests.lua).
+assert(loadfile(ROOT .. "/tests/addon/gf006g_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
+    ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
 ---------------------------------------------------------------------------
 
 local passed = 0
