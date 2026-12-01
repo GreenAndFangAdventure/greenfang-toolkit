@@ -5006,6 +5006,10 @@ assert(loadfile(ROOT .. "/tests/addon/gftestl_tests.lua"))()({ test = test, eq =
 -- 不公開 for everyone else), old clients, layout and speed (tests/addon/gf006g_tests.lua).
 assert(loadfile(ROOT .. "/tests/addon/gf006g_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
     ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
+-- GF-UI-AA: 同步與診斷's 問題回報 and its copy-the-link window (needs
+-- GFTESTL_KIT, so after gftestl_tests.lua; tests/addon/gfuiaa_tests.lua).
+assert(loadfile(ROOT .. "/tests/addon/gfuiaa_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
+    ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
 ---------------------------------------------------------------------------
 
 local passed = 0

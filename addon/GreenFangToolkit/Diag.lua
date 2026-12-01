@@ -369,6 +369,99 @@ local function button(parent, text, x, fn)
     return b, x + b.gfWidth + 10
 end
 
+---------------------------------------------------------------------------
+-- GF-UI-AA (owner: 「請把問題回報處連結放到工具箱內」): 問題回報. An addon
+-- cannot open a browser, so the link sits in a box to copy, as DBM's update
+-- reminder and Details!' copy window do: selected when shown, put back if
+-- typed over, Ctrl+C, ESC closes. The link is ns.Config.report.url only.
+---------------------------------------------------------------------------
+Diag.REPORT_LABEL = "問題回報"
+Diag.REPORT_NAME = "GreenFangToolkit_ReportWindow"
+Diag.REPORT_W, Diag.REPORT_H, Diag.REPORT_ROW_Y = 720, 262, 54
+Diag.REPORT_TIP = "回報工具箱的問題：拿到回報處的連結"
+local report
+
+function Diag.reportURL()
+    local r = ns.Config and ns.Config.report
+    return str(type(r) == "table" and r.url or ""):match("^%s*(.-)%s*$")
+end
+function Diag.reportPlace()
+    local r = ns.Config and ns.Config.report
+    local p = str(type(r) == "table" and r.place or "")
+    return p ~= "" and p or "回報處"
+end
+-- The how-to above the link: three lines at most.
+function Diag.reportLines()
+    return {
+        "先截兩張圖：這一頁（同步與診斷）和出問題的畫面。",
+        "貼到「" .. Diag.reportPlace() .. "」，寫：工具箱版本、做了什麼、預期結果、實際結果。",
+        "下面的連結已經選好：按 Ctrl+C 複製，貼到瀏覽器打開。",
+    }
+end
+
+-- The link, whole and selected (a key typed into the box puts it back).
+local function selectLink(e)
+    local url = Diag.reportURL()
+    if e:GetText() ~= url then e:SetText(url) end
+    if e.SetCursorPosition then e:SetCursorPosition(0) end
+    e:HighlightText()
+end
+
+local function createReport()
+    if report then return report end
+    local f = ns.popupWindow(Diag.REPORT_NAME, Diag.REPORT_W, Diag.REPORT_H)
+    ns.Theme.formPanel(f)
+    f.gfEscLevel = ns.ESC_LEVEL.popup -- ESC closes this before 同步與診斷 under it
+    f:SetPoint("CENTER", 0, 40)
+    f:SetMovable(true)
+    f:EnableMouse(true)
+    f:RegisterForDrag("LeftButton")
+    f:SetScript("OnDragStart", f.StartMoving)
+    f:SetScript("OnDragStop", f.StopMovingOrSizing)
+    f:SetClampedToScreen(true)
+    if f.TitleText then f.TitleText:SetText("綠皮冒險工具箱｜問題回報") end
+    local inner = Diag.REPORT_W - 40
+    f.how = f:CreateFontString(nil, "ARTWORK", ns.LABEL_FONT)
+    f.how:SetPoint("TOPLEFT", f, "TOPLEFT", 20, -42)
+    f.how:SetWidth(inner)
+    f.how:SetJustifyH("LEFT")
+    if f.how.SetSpacing then f.how:SetSpacing(4) end
+    f.how:SetText(table.concat(Diag.reportLines(), "\n"))
+    -- One line, as wide as the window: the whole link is in view (it is
+    -- copied whole either way: an edit box scrolls, it never cuts to "…").
+    local e = ns.Theme.editBox(f, inner, ns.BUTTON_H)
+    e:SetPoint("TOPLEFT", f, "TOPLEFT", 20, -122)
+    if e.SetMaxLetters then e:SetMaxLetters(0) end
+    e:SetScript("OnTextChanged", function(self) if self:GetText() ~= Diag.reportURL() then selectLink(self) end end)
+    e:HookScript("OnEditFocusGained", selectLink) -- (Theme.editBox hooks its gold line there)
+    e:SetScript("OnMouseUp", selectLink)
+    e:SetScript("OnEnterPressed", selectLink)
+    e:SetScript("OnEscapePressed", function(self) self:ClearFocus(); f:Hide() end)
+    f.link = e
+    f.version = ns.freeText(f:CreateFontString(nil, "ARTWORK", ns.LABEL_FONT))
+    f.version:SetPoint("TOPLEFT", f, "TOPLEFT", 20, -170)
+    f.close = ns.OrdersUI.textButton(f, "關閉", function() f:Hide() end)
+    f.close:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -20, 16)
+    f:HookScript("OnShow", function() -- (popupWindow hooks Raise and ESC there)
+        f.version:SetText("工具箱版本：" .. str(ns.VERSION))
+        selectLink(e)
+        e:SetFocus()
+    end)
+    f:HookScript("OnHide", function() e:ClearFocus() end)
+    f:Hide()
+    report = f
+    return f
+end
+
+-- Opens the window (nil when no link is set).
+function Diag.openReport()
+    if Diag.reportURL() == "" then return nil end
+    local f = createReport()
+    if f:IsShown() then selectLink(f.link); f.link:SetFocus() else f:Show() end
+    return f
+end
+function Diag.reportWindow() return report end
+
 local function create()
     if window then return window end
     -- GF-001-D20: opaque and above the toolkit window (was see-through).
@@ -388,7 +481,8 @@ local function create()
     f.state:SetPoint("TOPLEFT", f, "TOPLEFT", 20, -36)
     local scroll = ns.createFrame("ScrollFrame", nil, f, "UIPanelScrollFrameTemplate")
     scroll:SetPoint("TOPLEFT", f, "TOPLEFT", 20, -66)
-    scroll:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -40, 60)
+    -- GF-UI-AA: 問題回報 takes a row of its own above the bottom row (full).
+    scroll:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -40, Diag.reportURL() ~= "" and Diag.REPORT_ROW_Y + 38 or 60)
     local content = CreateFrame("Frame", nil, scroll)
     content:SetSize(Diag.BODY_W + 10, 1)
     scroll:SetScrollChild(content)
@@ -441,6 +535,18 @@ local function create()
         if ns.OrdersUI and ns.OrdersUI.refresh then ns.OrdersUI.refresh() end
         if ns.Recipes and ns.Framework.isModuleShown("recipes") then ns.Recipes.refresh() end
     end)
+    -- GF-UI-AA: 問題回報, right, on its own row above the bottom row; no
+    -- button when ns.Config.report.url is "".
+    if Diag.reportURL() ~= "" then
+        Diag.reportButton = ns.OrdersUI.textButton(f, Diag.REPORT_LABEL, function() Diag.openReport() end)
+        Diag.reportButton:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -20, Diag.REPORT_ROW_Y)
+        Diag.reportButton:SetScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_TOP")
+            GameTooltip:AddLine(Diag.REPORT_TIP, 1, 1, 1, true)
+            GameTooltip:Show()
+        end)
+        Diag.reportButton:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    end
     -- GF-FIX-A (D-019): share my location, on unless the player turns it off.
     -- Off withdraws the shared one (Sync.setShareLocation). Top right, on the
     -- status line (the bottom row is full).
