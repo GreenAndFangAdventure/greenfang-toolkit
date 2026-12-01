@@ -1415,13 +1415,28 @@ function UI.fillToolkit(row, m)
     end
 end
 
+-- GF-TEST-L: what the 角色 cell shows. A member of my own realm by the
+-- character name alone, as the game's guild roster does (Blizzard's classic
+-- FriendsFrame: Ambiguate(fullName, "guild")); another realm, or my realm
+-- not known (GetRealmName has given "", GF-001-D24), the full 名字-伺服器.
+-- Display only: m.name (sorting, search, whispers, invites, keys) stays full.
+local function realmKey(r) return (str(r):gsub("[%s'%-]", ""):lower()) end
+function UI.displayName(full)
+    full = str(full)
+    local name, realm = full:match("^([^%-]+)%-(.+)$")
+    if not name then return full end
+    local mine = realmKey(ns.realm())
+    if mine ~= "" and realmKey(realm) == mine then return name end
+    return full
+end
+
 function UI.fillRow(row, m, own)
     local color = Icons.classColor(m.classToken)
     local cells = row.cells
     row.member = m
     if UI.selected and m.name == UI.selected.name then row.selected:Show() else row.selected:Hide() end
     local cell = row.cell
-    cell.name:SetText(str(m.name))
+    cell.name:SetText(UI.displayName(m.name))
     cell.name:SetTextColor(color[1], color[2], color[3])
     UI.fillToolkit(row, m)
     cell.rank:SetText(str(m.guildRank))
