@@ -87,7 +87,7 @@ return function(T)
         eq(#items, 7, "right-click: the rank and 6 actions")
     end)
 
-    test("GF-001-Q removing and demoting ask first in the game's confirm box; promoting does not", function()
+    test("GF-001-Q removing, demoting and (GF-019-B) promoting ask first in the game's confirm box", function()
         local ns = login({ guildPerms = ALL, myRankIndex = 1 })
         local function press(key) return pressItem(ns, C, key) end
         ok(press("remove"), "踢出公會 pressed")
@@ -105,9 +105,12 @@ return function(T)
         wow.acceptPopup()
         eq(calls(), "demote:" .. C, "confirmed: demoted")
         wow.state.guildCalls = {}
+        -- GF-019-B (D-022): promoting asks first too.
         pressItem(ns, D, "promote")
-        eq(calls(), "promote:" .. D, "promote at once")
-        eq(wow.popup(), nil, "no box for promoting")
+        eq(calls(), "", "promote: nothing yet")
+        ok(wow.popup() and wow.popup().text:find("升一階", 1, true), "promote asks too")
+        wow.acceptPopup()
+        eq(calls(), "promote:" .. D, "confirmed: promoted")
     end)
 
     test("GF-001-Q notes, the message of the day, guild info, invite, the game's guild window", function()

@@ -65,6 +65,9 @@ UI.SHARE_LABEL = "同意分享庫存給公會" -- GF-001-D17 (was 分享庫存�
 -- GF-UI-M (owner): the list scrolls with the wheel (8 pooled rows; up to 10
 -- active + 10 revoked); the same 「還有 N 位」 line as 調貨看板's detail.
 UI.MORE_TEXT = "還有 %d 位，用滑鼠滾輪往下看"
+-- GF-019-B (D-022): 撤銷 asks first and says what it ends.
+UI.REVOKE_ASK = "撤銷保管人 %s？他手上進行中的申領會全部失效，之後重新指定也不會回來"
+UI.REVOKE_OFFICER_ASK = "撤銷審核幹部 %s？他的核准和拒絕都不再算數"
 UI.RESULT = {
     ["no-authority"] = "只有會長可以管理", ["not-found"] = "找不到這位職工", full = "保管人已達上限",
     same = "沒有變更", invalid = "格式不對", ["last-kind"] = "至少留一種，否則請撤銷", ok = "已更新",
@@ -145,7 +148,11 @@ local function row(p, i)
     r.bank = O.textButton(r, "銀行", function() UI.toggleKind(r, "bank") end, 64)
     r.bank:SetPoint("LEFT", r, "LEFT", 484, 0)
     r.revoke = O.textButton(r, "撤銷", function()
-        if r.entry and B().canManage() then UI.say(B().revoke(r.entry.a)) end
+        -- GF-019-B (D-022): asks first; his requests all end (重新指定 does not bring them back).
+        if r.entry and B().canManage() then
+            local a = r.entry.a
+            W().confirm(string.format(UI.REVOKE_ASK, R().nameOf(a)), function() UI.say(B().revoke(a)) end)
+        end
     end, 64)
     r.revoke:SetPoint("LEFT", r, "LEFT", 576, 0)
     if r.EnableMouseWheel then r:EnableMouseWheel(true) end
@@ -1072,7 +1079,11 @@ function UI.officerRow(p, y, i)
     r.name = col(38, 190)
     r.state = col(236, 160)
     r.revoke = ns.OrdersUI.textButton(r, "撤銷", function()
-        if r.entry and B().canManage() then UI.say(B().revokeOfficer(r.entry.a)) end
+        -- GF-019-B (D-022): asks first.
+        if r.entry and B().canManage() then
+            local a = r.entry.a
+            W().confirm(string.format(UI.REVOKE_OFFICER_ASK, R().nameOf(a)), function() UI.say(B().revokeOfficer(a)) end)
+        end
     end, 64)
     r.revoke:SetPoint("LEFT", r, "LEFT", 576, 0)
     if r.EnableMouseWheel then r:EnableMouseWheel(true) end
@@ -1286,10 +1297,15 @@ end
 -- A row's button. 拒絕 and 退回 ask for a reason (may be empty) in a window
 -- that says what happens; 已交付, 沒收到 and 取消 ask first.
 UI.NOT_RECEIVED_ASK = "確定沒收到 %s 嗎？會提醒保管人 %s 再交付"
+UI.RECEIVED_ASK = "確定已經收到 %s 了嗎？按了這筆申領就完成，不能改回" -- GF-019-B
 function UI.reqAction(v, act)
     local Rq = R()
     if act == "approve" then return UI.reqSay(Rq.approve(v.key)) end
-    if act == "received" then return UI.reqSay(Rq.received(v.key)) end
+    if act == "received" then
+        -- GF-019-B (D-022): 已收到 ends the request: asks first.
+        W().confirm(string.format(UI.RECEIVED_ASK, Rq.itemText(v)), function() UI.reqSay(Rq.received(v.key)) end)
+        return "confirm"
+    end
     if act == "reject" then return UI.openReason(v) end
     if act == "withdraw" then return UI.openReason(v, "withdraw") end
     if act == "notreceived" then

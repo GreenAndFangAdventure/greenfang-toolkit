@@ -552,10 +552,10 @@ return function(T)
         wow.click(r.buttons[1]); r = rowFor(ns, id)
         eq(O.get(id).state, "making", "accepted")
         eq(labels(r), "已交付,取消,修改,製作", "making: 已交付 and 取消 (GF-011-B: and 製作, the profession window)")
-        wow.click(r.buttons[1]); r = rowFor(ns, id)
+        wow.click(r.buttons[1]); wow.advance(5.5); r = rowFor(ns, id) -- GF-019-B: 已交付 waits 5 s
         eq(O.get(id).state, "checking", "delivered (manual)")
         eq(labels(r), "成交,退回,取消,修改", "checking: 成交, 退回, 取消, 修改")
-        wow.click(r.buttons[1])
+        wow.click(r.buttons[1]); wow.advance(5.5) -- GF-019-B: 成交 waits 5 s
         eq(O.get(id).state, "deal", "成交")
         eq(O.get(id).closedBy, "customer", "closed by me as the customer")
         -- A second one closed as 取消 (5 s undo, as always).

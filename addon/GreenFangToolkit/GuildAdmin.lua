@@ -271,11 +271,10 @@ local function afterChange()
     if ns.UI and ns.UI.refresh and ns.Framework.isModuleShown("roster") then ns.UI.refresh() end
 end
 
+-- GF-019-B (D-022): promoting asks first too (as demoting and removing).
 function G.promote(m)
     if not G.allowed(m, "promote") then return false end
-    GuildPromote(m.name)
-    afterChange()
-    return true
+    return G.confirm("把 " .. ns.shortName(m.name) .. " 升一階？", function() GuildPromote(m.name); afterChange() end) ~= nil
 end
 function G.demote(m)
     if not G.allowed(m, "demote") then return false end
