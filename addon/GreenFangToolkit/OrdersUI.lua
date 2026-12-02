@@ -736,7 +736,7 @@ end
 -- GF-006-K 「推薦」／「已推薦」 on my 成交 row (rec = Recommend.rowButton(v)):
 -- a press waits Recommend.UNDO seconds (the swirl; pressed again = 復原), then
 -- gives (or takes back) the 推薦. Greyed with the reason when it cannot be given.
-UI.ICON.recommend = "Interface\RaidFrame\ReadyCheck-Ready"
+UI.ICON.recommend = "Interface\\RaidFrame\\ReadyCheck-Ready"
 local function recommendClick(self)
     local id = self.recId
     if not id then return end
