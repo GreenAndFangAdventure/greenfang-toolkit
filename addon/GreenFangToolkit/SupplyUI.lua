@@ -197,7 +197,7 @@ UI.NOTE_ICON_SIZE = 14
 UI.MAIN_H, UI.ROW_GAP = 40, 4
 UI.NOTE_X = 4 + UI.NOTE_ICON_SIZE + 4
 UI.NOTE_W = UI.DETAIL_W - UI.NOTE_X - 4
-UI.NOTE_LINE_H = 18
+UI.NOTE_LINE_H = 20 -- GF-009-17: offline estimate only (the client measures); a line of the label font and its gap
 UI.NOTE_PREFIX = "備註："
 UI.MORE_TEXT = "還有 %d 位，用滑鼠滾輪往下看"
 UI.MORE_H = 22
@@ -357,7 +357,7 @@ function UI.personText(e)
         local on = 0
         for _, p in ipairs(e.stock.places) do if ns.BankStock.isOnline(p.h) then on = on + 1 end end
         if e.own then on = 1 end -- GF-009-16: my own custody (I am here)
-        return e.own and UI.STOCK_OWN_NAME or UI.STOCK_NAME, "共 " .. e.qty, on > 0 and ("在線 " .. on) or "離線",
+        return e.own and UI.STOCK_OWN_NAME or UI.STOCK_NAME, "共 " .. e.qty, on > 0 and (on .. " 位") or "離線", -- GF-009-17: 「在線 2」 was cut in its 44 px cell
             Supply.FRESH_TEXT[e.fresh or "unknown"] or "未知"
     end
     local name = e.own and UI.MY_NAME or (e.member and ns.shortName(e.member.name) or "未知")
@@ -1256,7 +1256,11 @@ function UI.drawDetail()
     if detail.more and rest > 0 then
         detail.more:ClearAllPoints(); UI.detailPoint(detail.more, UI.DETAIL_X + 4, y - 2)
     end
-    UI.fitDetail(y - (rest > 0 and UI.MORE_H or 0), scrolls)
+    -- GF-009-17: with the scroll bar the window is never shorter than the bar (a
+    -- tall row, a 黑箱 line with notes, may stop the rows well above the bottom).
+    local fitBottom = y - (rest > 0 and UI.MORE_H or 0)
+    if scrolls then fitBottom = math.min(fitBottom, UI.DETAIL_BOTTOM) end
+    UI.fitDetail(fitBottom, scrolls)
 end
 
 -- GF-UI-M: the wheel over the detail moves one person at a time; it stops
