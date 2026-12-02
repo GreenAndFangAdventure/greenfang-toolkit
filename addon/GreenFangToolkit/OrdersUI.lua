@@ -671,6 +671,9 @@ local function fillRow(row, data, i)
     -- GF-006-G: someone else's order: only to look at (no button of mine).
     local list = isOther and {} or O().buttons(v, me)
     if not isOther and UI.showsCraft(v, me) and #list < #row.buttons then list[#list + 1] = "craft" end
+    -- GF-006-K: 推薦 on my 成交 row (after 已收款; ns.Recommend says when).
+    local rec = (not isOther) and ns.Recommend and ns.Recommend.rowButton(v) or nil
+    if rec and #list < #row.buttons then list[#list + 1] = "recommend" end
     UI.fillCrafterLink(row.crafterLink, isOther and v or nil, me)
     for j, b in ipairs(row.buttons) do
         local name = list[j]
@@ -680,6 +683,8 @@ local function fillRow(row, data, i)
         if b.label and b.label.SetFontObject then b.label:SetFontObject(ns.LABEL_FONT) end
         if name == "craft" then
             UI.fillCraftButton(b, v)
+        elseif name == "recommend" then
+            UI.fillRecommendButton(b, v, rec) -- GF-006-K
         elseif name then
             local spec = UI.BUTTON[name]
             local key = v.id .. "|" .. name
@@ -725,6 +730,34 @@ function UI.fillCrafterLink(b, v, me)
     end
     -- Only a name takes a click (密語); the words alone are not a button.
     b:EnableMouse(b.to ~= nil)
+    b:Show()
+end
+
+-- GF-006-K 「推薦」／「已推薦」 on my 成交 row (rec = Recommend.rowButton(v)):
+-- a press waits Recommend.UNDO seconds (the swirl; pressed again = 復原), then
+-- gives (or takes back) the 推薦. Greyed with the reason when it cannot be given.
+UI.ICON.recommend = "Interface\RaidFrame\ReadyCheck-Ready"
+local function recommendClick(self)
+    local id = self.recId
+    if not id then return end
+    self.lastPress = ns.Recommend.toggle(id)
+    UI.refresh()
+end
+function UI.fillRecommendButton(b, v, rec)
+    local R = ns.Recommend
+    local label = rec.pendingAt and R.BUTTON.undo or R.BUTTON[rec.name]
+    if rec.pendingAt then setIcon(b.tex, "undo") else setIcon(b.tex, "recommend") end
+    if b.tex.SetDesaturated then b.tex:SetDesaturated(not rec.enabled) end
+    b.tip = label
+    b.tipLines = rec.enabled and R.HINT[rec.name] or { label, R.WHY[rec.why] or "" }
+    UI.setSwirl(b, rec.pendingAt)
+    setLabel(b, label)
+    if b.label and b.label.SetFontObject then b.label:SetFontObject(rec.enabled and ns.LABEL_FONT or ns.DISABLED_FONT) end
+    b.badge:Hide()
+    b.recId = v.id
+    if b.onClick ~= recommendClick then b:SetScript("OnClick", recommendClick); b.onClick = recommendClick end
+    if b.SetEnabled then b:SetEnabled(rec.enabled) end
+    b.action = "recommend"
     b:Show()
 end
 

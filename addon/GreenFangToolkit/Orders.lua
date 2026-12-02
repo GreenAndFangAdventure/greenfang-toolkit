@@ -890,6 +890,8 @@ function Orders.maintain()
     local views = Orders.all()
     -- GF-006-I: first what this client sees of the payments (paidAt counts below).
     for _, v in pairs(views) do if v.customer == me or v.crafter == me then Orders.trackPay(v, t) end end
+    -- GF-006-K: my 成交紀錄 (before a 成交 moves to history below).
+    if ns.Recommend then ns.Recommend.observe(views) end
     -- Customer: lock guild orders to the earliest crafter.
     local list = myList("W")
     local dirty = false

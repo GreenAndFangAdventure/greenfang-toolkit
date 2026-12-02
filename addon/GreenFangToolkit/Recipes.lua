@@ -1719,6 +1719,9 @@ function Recipes.crafterTip(row)
     GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
     GameTooltip:AddLine(ns.shortName(m.name), 1, 1, 1)
     GameTooltip:AddLine(row.fee:GetText() or "", 1, 0.82, 0)
+    -- GF-006-K: 「成交 N 單（M 人）｜推薦 K」 (never used to sort the crafters).
+    local rec = ns.Recommend and m.guid and ns.Recommend.statText(m.guid) or nil
+    if rec then GameTooltip:AddLine(rec, 0.85, 0.85, 0.85) end
     GameTooltip:AddLine(Recipes.DETAIL_TEXT.pickHint .. (m.online and not m.self and "；右鍵：密語" or ""), 0.85, 0.85, 0.85, true)
     GameTooltip:Show()
 end
