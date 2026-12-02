@@ -46,11 +46,12 @@ UI.BUTTON = {
     craft = { icon = "making", tip = "製作" }, -- GF-011-B: opens the profession window (Recipes.openCraft)
     -- GF-006-F: the crafter's 提出修改 window; the customer answers a proposal in it.
     propose = { icon = "paste", tip = "修改" }, answer = { icon = "attention", tip = "看修改" },
+    paid = { icon = "gold", tip = "已收款" }, -- GF-006-I: the crafter got the money
 }
 -- Row buttons that open the 修改 window instead of acting at once.
 UI.OPENS = { propose = true, answer = true }
 -- Buttons that cancel something wait 5 seconds and can be undone (R-6.7).
-UI.DELAYED = { cancel = true, decline = true, release = true }
+UI.DELAYED = { cancel = true, decline = true, release = true, paid = true } -- GF-006-I: 已收款 waits 5 s too (復原)
 
 local function S() return ns.Share end
 local function O() return ns.Orders end
@@ -348,6 +349,21 @@ UI.showFee = showFee
 ---------------------------------------------------------------------------
 
 local ROW_HEIGHT = ns.PAGE_ROW -- GF-002-F: 36
+-- GF-006-I: the money column: the coin (free / not filled in) at FEE_X, the
+-- amount after it; an amount alone starts at FEE_X (138 px, room for
+-- 99999 gold 99 99 — the old 108 px cut anything from 10 gold); 未付款 /
+-- 已付款 in a small font under the amount. The state icon after it.
+UI.FEE_X, UI.FEE_W, UI.STATE_X = 466, 138, 610
+UI.PAY_FONT = "GameFontNormalSmall"
+UI.PAY_TEXT = { unpaid = "未付款", paid = "已付款", waiting = "待付款" }
+-- Amount (and the coin) on the row's middle, or a little up with the payment under it.
+function UI.placeFee(row, coin, withPay)
+    local x = coin and (UI.FEE_X + 24) or UI.FEE_X
+    local y = withPay and 7 or 0
+    row.fee:ClearAllPoints(); row.fee:SetPoint("LEFT", row, "LEFT", x, y)
+    row.fee:SetWidth(UI.FEE_W - (coin and 24 or 0))
+    row.coin:ClearAllPoints(); row.coin:SetPoint("LEFT", row, "LEFT", UI.FEE_X, y)
+end
 UI.ROW_WIDTH = 1030 -- GF-002-E: the wider window
 UI.CRAFTER_LINK_W = 240 -- GF-006-G: 「工匠：名字」 on someone else's order
 UI.OTHERS_GAP = 32 -- GF-006-G: 看別人的單 after 我的服務
@@ -477,11 +493,18 @@ local function newRow(i)
         ns.Theme.infoOnly(m)
         row.mats[k] = m
     end
-    row.coin = row:CreateTexture(nil, "ARTWORK"); row.coin:SetSize(20, 20); row.coin:SetPoint("LEFT", row, "LEFT", 466, 0)
+    row.coin = row:CreateTexture(nil, "ARTWORK"); row.coin:SetSize(20, 20); row.coin:SetPoint("LEFT", row, "LEFT", UI.FEE_X, 0)
+    -- GF-006-I: the amount takes the coin's place when there is no coin (an
+    -- amount has none): 138 px, room for 99999 gold 99 99; the payment under it.
     row.fee = row:CreateFontString(nil, "ARTWORK", ns.LABEL_FONT)
-    row.fee:SetPoint("LEFT", row, "LEFT", 490, 0); row.fee:SetWidth(108); row.fee:SetJustifyH("LEFT"); row.fee:SetWordWrap(false)    row.state = iconButton(row, ns.ROW_ICON, "waiting", nil)
+    row.fee:SetWidth(UI.FEE_W); row.fee:SetJustifyH("LEFT"); row.fee:SetWordWrap(false)
+    UI.placeFee(row, false, false)
+    row.pay = ns.freeText(row:CreateFontString(nil, "ARTWORK", UI.PAY_FONT))
+    row.pay:SetPoint("TOPLEFT", row, "LEFT", UI.FEE_X, -2)
+    row.pay:Hide()
+    row.state = iconButton(row, ns.ROW_ICON, "waiting", nil)
     ns.Theme.infoOnly(row.state) -- GF-UI-D2: the state (取消, 成交...) only shows a tooltip: no light
-    row.state:SetPoint("LEFT", row, "LEFT", 604, 0)
+    row.state:SetPoint("LEFT", row, "LEFT", UI.STATE_X, 0)
     row.buttons = {}
     -- GF-002-E: the buttons follow each other by their measured names.
     UI.ROW_BUTTON_X = 700
@@ -568,9 +591,11 @@ local function fillRow(row, data, i)
         local m = memberOf(other)
         if m and Icons.setClassIcon(row.cls, m.classToken) then row.cls:Show() else row.cls:Hide() end
         row.who:SetText(m and ns.shortName(m.name) or "?")
+        -- GF-006-I (the name was cut: a 6-character name and the online icon
+        -- did not fit 104 px): online = the class colour, offline = grey, as
+        -- the game's guild list; no icon after the name.
         local c = Icons.classColor(m and m.classToken)
-        row.who:SetTextColor(c[1], c[2], c[3])
-        if m and m.online then row.who:SetText(row.who:GetText() .. " " .. UI.tex("online", 16)) end
+        if m and m.online then row.who:SetTextColor(c[1], c[2], c[3]) else row.who:SetTextColor(0.5, 0.5, 0.5) end
     end
     -- GF-006-F: 密語 the other side (not on a test order or an order nobody took yet).
     if UI.whisperTarget(v, me, row.talkTo) then row.talk:Show() else row.talk:Hide() end
@@ -597,16 +622,29 @@ local function fillRow(row, data, i)
     -- Review 5-3: the fee the customer wrote; at 0 the quote only says free / not filled in.
     -- GF-006-F: an order with a 下單價格 shows it (0 = free); older orders their fee, as before.
     -- GF-006-G: an order whose price I may not see says 「不公開」 (never the amount).
+    -- GF-006-I: 未付款 / 已付款 under the amount (a price > 0, not cancelled);
+    -- someone else's order only when its price is public.
+    local payKey = O().payState(v)
+    if isOther and not v.pricePublic then payKey = nil end
     if isOther and not O().priceVisible(v, me, ns.Data.player().guid) then
         row.coin:Hide()
         row.fee:SetText(UI.TEXT.hidden)
         ns.setTextColor(row.fee, "muted")
         row.feeHidden = true
+        payKey = nil
     else
         local pay = O().priceOf(v)
         showFee(row.coin, row.fee, pay > 0 and pay or ((v.price ~= nil or v.feeQuoted ~= nil) and 0 or nil))
         if row.feeHidden then row.fee:SetTextColor(1, 1, 1); row.feeHidden = nil end
-        if v.paid then row.fee:SetText(row.fee:GetText() .. " " .. UI.tex("deal", 16)) end
+    end
+    UI.placeFee(row, row.coin:IsShown(), payKey ~= nil)
+    row.payKey = payKey
+    if payKey then
+        row.pay:SetText(UI.PAY_TEXT[payKey])
+        if payKey == "paid" then ns.setTextColor(row.pay, "good") else ns.setTextColor(row.pay, "warn") end
+        row.pay:Show()
+    else
+        row.pay:SetText(""); row.pay:Hide()
     end
     -- State icon; a crafter's close carries a small hammer, a cancel the canceller's class.
     setIcon(row.state.tex, v.state)
@@ -624,7 +662,11 @@ local function fillRow(row, data, i)
     end
     local days = math.floor((S().serverNow() - (v.since or 0)) / 86400)
     row.state.tip = UI.STATE_NAME[v.state] .. (days >= 1 and ("  " .. days .. " 天") or "")
-    setLabel(row.state, UI.STATE_NAME[v.state]) -- GF-002-D
+    -- GF-006-I: 成交 and not paid: 待付款 (it stays on the list until paid).
+    local stateName = UI.STATE_NAME[v.state]
+    if O().awaitingPay(v) and not (isOther and not v.pricePublic) then stateName = UI.PAY_TEXT.waiting end
+    row.state.tip = stateName .. (days >= 1 and ("  " .. days .. " 天") or "")
+    setLabel(row.state, stateName) -- GF-002-D
     -- Buttons this viewer may press (R-6.2).
     -- GF-006-G: someone else's order: only to look at (no button of mine).
     local list = isOther and {} or O().buttons(v, me)
@@ -658,6 +700,11 @@ local function fillRow(row, data, i)
     local shown = {}
     for _, b in ipairs(row.buttons) do if b:IsShown() then shown[#shown + 1] = b end end
     UI.flow(row, shown, UI.ROW_BUTTON_X, 0, 16, "LEFT")
+    -- GF-006-I: a button that would leave the row is not drawn (the list's
+    -- order puts the ones that matter most first).
+    for _, b in ipairs(shown) do
+        if b.flowX + UI.buttonSpan(b) > UI.ROW_WIDTH then b:Hide(); b.action = nil end
+    end
 end
 
 -- GF-006-G: the crafter of someone else's order (v), or hidden (v nil).
@@ -1813,6 +1860,9 @@ UI.PROP = {
 UI.HINT.propose = { "修改", "工匠發現價格或材料有問題時：改下單價格、改每種材料客人要自備幾個，寫一句原因送給下單人。",
     "下單人同意，委託就改成新內容；不同意就維持原內容。同一張單一次只有一個提議，送出後可以撤回。" }
 UI.HINT.answer = { "看修改", "工匠想修改這張委託：打開看原本和新的價格、材料，再按「同意」或「不同意」。" }
+-- GF-006-I
+UI.HINT.paid = { "已收款", "收到下單人的錢（郵寄或當面）時按：這張單記成已付款，下單人會收到通知。按了 5 秒內可以再按一次復原。",
+    "用交易收到足額的錢、或從信箱取出下單人寄來的金幣時，會自動記成已付款，不用按。" }
 
 local prop -- the window
 local propView -- the order it shows

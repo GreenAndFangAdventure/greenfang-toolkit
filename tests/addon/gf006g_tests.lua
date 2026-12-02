@@ -14,7 +14,7 @@ return function(T)
 
     local A, B, C, D = "0000-0000000A", "0000-0000000B", "0000-0000000C", "0000-0000000D"
     local RECIPE, ITEM, SKILL = 2660, 2862, 164
-    local WIDEST_FIT = 9 -- gold (with 99 silver 99 copper) (with 99 silver 99 copper) that fit an order row's 108 px
+    local WIDEST_FIT = 99999 -- GF-006-I: every amount the form takes (5 gold digits) fits the 138 px
 
     local function login(opts, saved)
         wow.reset(opts)
@@ -202,7 +202,8 @@ return function(T)
             w(ns, "gb.d.c", C, false, { cr = t - 9 * 86400, sa = t - 9 * 86400 }), -- stale (9 days waiting)
             w(ns, "gb.g", "*", false),
             w(ns, "gb.deal.new", C, false, { st = "d", sa = t - 86400 }),
-            w(ns, "gb.deal.old", C, false, { st = "d", sa = t - 8 * 86400 }),
+            w(ns, "gb.deal.old", C, false, { st = "d", sa = t - 8 * 86400, pd = "1" }), -- GF-006-I: paid
+            w(ns, "gb.deal.owed", C, false, { st = "d", sa = t - 8 * 86400 }), -- GF-006-I: 待付款
             w(ns, "gb.d.me", A, false),
         })
         job(ns, C, { { id = "gb.deal.new", cu = B, st = "d", ac = t - 3 * 86400, dt = t - 2 * 86400, sa = t - 2 * 86400 } })
@@ -218,7 +219,8 @@ return function(T)
             ok(row.other, row.view.id .. ": marked as someone else's")
         end
         ok(ids["gb.d.c"] and ids["gb.g"] and ids["gb.deal.new"], "open and recently closed ones")
-        ok(not ids["gb.deal.old"], "closed more than 7 days ago: gone")
+        ok(not ids["gb.deal.old"], "closed (and paid) more than 7 days ago: gone")
+        ok(ids["gb.deal.owed"], "GF-006-I: 成交 but not paid (待付款): stays")
         ok(not ids["gb.d.me"], "mine is not in others")
         eq(r[1] and r[1].view.id, "gb.d.me", "mine stays in 收到的")
         eq(O.attentionCount(), count0, "count unchanged")
@@ -425,18 +427,17 @@ return function(T)
         eq(K.hitAt((r.l + r.r) / 2, (r.t + r.b) / 2), row.crafterLink, "工匠 name takes the click")
         r = K.rectOf(row.who)
         eq(K.hitAt((r.l + r.r) / 2, (r.t + r.b) / 2), row.talk, "the customer's name takes the click (密語)")
-        -- 不公開 and the long amount fit their 108 px.
+        -- 不公開 and the long amount fit.
         ok(not rows["gb.d.c"].fee:IsTruncated(), "不公開 fits")
-        -- Amounts: every row's 108 px (the same field on my own rows, unchanged
-        -- here). Found here: from 10 gold with silver and copper the amount
-        -- is cut (mock widths; 0.16.35 the same, my own rows too). Printed as
-        -- KNOWN and left for the owner; this test fails when that changes.
+        -- Amounts: GF-006-G found that the 108 px cut anything from 10 gold
+        -- with silver and copper; GF-006-I gave the amount 138 px (the coin's
+        -- place too, when there is no coin): every amount the form takes fits.
         local fee = rows["gb.d.c.pub"].fee
         local widest
         for _, g in ipairs({ 9, 99, 999, 9999, 99999 }) do
             fee:SetText(ns.OrdersUI.money(g * 10000 + 9999))
             local px = wow.textWidth(fee:GetText(), fee._font)
-            if fee:IsTruncated() then say(string.format("     KNOWN amount %d gold 99 silver 99 copper: %d px > 108, cut to …", g, px))
+            if fee:IsTruncated() then say(string.format("     CUT amount %d gold 99 silver 99 copper: %d px > %d", g, px, fee._fixedWidth))
             else say(string.format("     fits: %d gold 99 silver 99 copper: %d px", g, px)); widest = g end
         end
         eq(widest, WIDEST_FIT, "the widest amount that fits")

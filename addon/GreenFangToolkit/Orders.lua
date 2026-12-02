@@ -28,7 +28,8 @@ Orders.CRAFTER_CLOSE = 14 * 86400     -- R-6.5
 Orders.HISTORY_MAX = 100              -- R-6.10, per character
 Orders.MAX_OPEN = 30                  -- open orders per customer (keeps W small)
 Orders.UNDO = 5                       -- R-6.7
-Orders.STALE_DAYS = { waiting = 2, making = 3, checking = 1 } -- R-6.9 (adjustable in 同步與診斷)
+Orders.UNPAID_DAYS = 2 -- GF-006-I: handed over and not paid this many days: remind both sides (each period once)
+Orders.STALE_DAYS = { waiting = 2, making = 3, checking = 1, unpaid = Orders.UNPAID_DAYS } -- R-6.9 (adjustable in 同步與診斷)
 Orders.ENCHANTING = 333
 
 local function S() return ns.Share end
@@ -451,6 +452,9 @@ function Orders.view(w, jobs, cust, web)
     end
     v.progress = math.max(v.got, v.gave)
     v.paid = (w.pd == "1") or (job and job.pd == "1") or false
+    -- GF-006-I (local, not on the wire): who said it was paid, when it was handed over.
+    v.paidBy = (job and job.pd == "1") and "crafter" or (w.pd == "1" and "customer") or nil
+    v.deliveredAt = job and job.dt or nil
 
     -- returnedAt (rt); 0.11.0 wrote only st = "r" with its time in sa.
     local returnedAt = w.rt or (w.st == "r" and w.sa) or 0
@@ -781,7 +785,9 @@ function Orders.crafter(v, action, arg)
     if v.test or Orders.isTestId(v.id) then return Orders.testCrafter(v, action, arg) end
     -- Review 3-4 / R-6.6: nothing changes after the order closed.
     local current = Orders.get(v.id)
-    if current and (current.state == "deal" or current.state == "cancel") then return false, "closed" end
+    -- GF-006-I: 已收款 still works after 成交 (paid later by mail or in person); never on a cancelled order.
+    local payLater = action == "paid" and current and current.state == "deal"
+    if current and (current.state == "deal" or current.state == "cancel") and not payLater then return false, "closed" end
     local list = myList("J")
     local e = findIn(list, v.id)
     local t = now()
@@ -817,13 +823,20 @@ end
 function Orders.buttons(v, me)
     local out = {}
     local function add(b) out[#out + 1] = b end
-    if v.state == "deal" or v.state == "cancel" then return out end
+    -- GF-006-I: an order handed over and not paid yet: the crafter's 已收款, also after 成交.
+    local payBtn = (v.state == "checking" or v.state == "deal") and Orders.payState(v) == "unpaid"
+    if v.state == "deal" then
+        if payBtn and (v.test or v.crafter == me) then add("paid") end
+        return out
+    end
+    if v.state == "cancel" then return out end
     -- GF-UI-B: a test order (to myself): both sides' buttons in one row.
     if v.test then
         if Orders.proposalFor(v, me) then add("answer") end
         if v.state == "waiting" then add("accept"); add("cancel")
         elseif v.state == "making" then add("deliver"); add("cancel")
         elseif v.state == "checking" then add("deal"); add("return"); add("cancel") end
+        if payBtn then add("paid") end
         if Orders.canPropose(v, me) then add("propose") end
         return out
     end
@@ -841,6 +854,7 @@ function Orders.buttons(v, me)
         if isCustomer then add("deal"); add("return"); add("cancel") end
         if isCrafter then
             add("release")
+            if payBtn then add("paid") end -- GF-006-I
             if v.deliveredHow and now() - (v.since or 0) >= Orders.CRAFTER_CLOSE then add("close") end
         end
     end
@@ -859,6 +873,7 @@ function Orders.press(v, button)
     elseif button == "release" then return Orders.crafter(v, "release")
     elseif button == "deliver" then return Orders.crafter(v, "delivered", "manual")
     elseif button == "close" then return Orders.crafter(v, "close")
+    elseif button == "paid" then return Orders.crafter(v, "paid") -- GF-006-I 已收款
     end
     return false, me and "button" or "no-author"
 end
@@ -873,6 +888,8 @@ function Orders.maintain()
     Orders.cleanTest()
     local t = now()
     local views = Orders.all()
+    -- GF-006-I: first what this client sees of the payments (paidAt counts below).
+    for _, v in pairs(views) do if v.customer == me or v.crafter == me then Orders.trackPay(v, t) end end
     -- Customer: lock guild orders to the earliest crafter.
     local list = myList("W")
     local dirty = false
@@ -883,7 +900,7 @@ function Orders.maintain()
             e.lk, e.lt = v.crafter, t
             dirty = true
         end
-        if v and (v.state == "deal" or v.state == "cancel") and t - (v.closedAt or t) >= Orders.KEEP_CLOSED then
+        if v and (v.state == "deal" or v.state == "cancel") and Orders.keepUntil(v) <= t then
             Orders.toHistory(v)
             dirty = true
         else
@@ -896,7 +913,7 @@ function Orders.maintain()
     local kept, changedJ = {}, false
     for _, j in ipairs(jobs) do
         local v = views[j.id]
-        local old = v and (v.state == "deal" or v.state == "cancel") and t - (v.closedAt or t) >= Orders.KEEP_CLOSED
+        local old = v and (v.state == "deal" or v.state == "cancel") and Orders.keepUntil(v) <= t
         local gone = not v and t - (j.sa or t) >= 30 * Orders.DAY
         -- Review 7-6: a guild order someone else got is not my history.
         if old and v.crafter == me then Orders.toHistory(v) end
@@ -913,6 +930,8 @@ function Orders.maintain()
     for id, at in pairs(o.unsure) do
         if not views[id] or ns.now() - (at or 0) > 600 then o.unsure[id] = nil end
     end
+    -- GF-006-I: what this client saw of the payments (gone orders are forgotten).
+    for id in pairs(o.pay) do if not views[id] then o.pay[id] = nil end end
     -- Review 1-8: records of members no longer on the roster (every client drops them alike).
     if ns.Roster.current() then
         for _, a in ipairs(led:authors()) do
@@ -929,7 +948,7 @@ end
 -- Local data: GreenFangToolkitDB.orders (history, seen, trades, unsure).
 -- GF-FIX-H: a damaged save (a list that is a string, ...) is checked once per
 -- table: the broken entry is dropped, everything else stays.
-local LOCAL_TABLES = { "history", "seen", "trades", "unsure", "reagents" }
+local LOCAL_TABLES = { "history", "seen", "trades", "unsure", "reagents", "pay" } -- GF-006-I: pay
 local checked = setmetatable({}, { __mode = "k" })
 local function scrubLocal(o)
     for key, list in pairs(o.history) do
@@ -975,6 +994,55 @@ function Orders.toHistory(v)
 end
 
 ---------------------------------------------------------------------------
+-- GF-006-I (owner 2026-12-02: 「工匠交付了 但沒有收到款怎辦? 因為目前COD有問題沒開放，
+-- 會需要對方另外郵寄或當面交費用」): the payment of an order. No new key on
+-- the wire: pd = "1" on the crafter's J (已收款, a trade or a mail with the
+-- money) or on the customer's W (COD, as before) says it was paid.
+--   payState: nil (free, cancelled), "unpaid", "paid"
+--   待付款: 成交 and not paid (a price > 0): kept on the list, never moved to
+--   history, until it is paid; then KEEP_CLOSED from when this client saw it paid.
+-- 0.16.37 and older read the same pd and move a 成交 to history after 7 days
+-- as before (they do not know 待付款).
+---------------------------------------------------------------------------
+
+function Orders.payState(v)
+    if not v or v.state == "cancel" then return nil end
+    if Orders.priceOf(v) <= 0 then return nil end
+    return v.paid and "paid" or "unpaid"
+end
+function Orders.awaitingPay(v) return v ~= nil and v.state == "deal" and Orders.payState(v) == "unpaid" end
+-- Handed over and not paid: since when (the delivery; else the 成交 or the state time).
+function Orders.payDueSince(v)
+    if Orders.payState(v) ~= "unpaid" then return nil end
+    if v.state == "deal" then return v.deliveredAt or v.closedAt end
+    if v.state == "checking" then return v.deliveredAt or v.since end
+    return nil
+end
+-- Until when a closed order stays on the list (then history).
+function Orders.keepUntil(v)
+    if Orders.awaitingPay(v) then return math.huge end
+    local base = v.closedAt or 0
+    local p = Orders.local_().pay[v.id]
+    if type(p) == "table" and p.paidAt and p.paidAt > base then base = p.paidAt end
+    return base + Orders.KEEP_CLOSED
+end
+-- What this client saw: wait = it saw the order unpaid (with a price); paidAt
+-- = when it then saw it paid. Orders already paid before this version (never
+-- seen unpaid) get no paidAt and no 「已確認收款」 notice.
+function Orders.trackPay(v, t)
+    if not v or v.test then return end
+    local st = Orders.payState(v)
+    if not st then return end
+    local pay = Orders.local_().pay
+    local p = pay[v.id]
+    if st == "unpaid" then
+        if type(p) ~= "table" then pay[v.id] = { wait = true } end
+    elseif type(p) == "table" and p.wait and not p.paidAt then
+        p.paidAt = t or now()
+    end
+end
+
+---------------------------------------------------------------------------
 -- Reminders (R-6.8, R-6.9)
 ---------------------------------------------------------------------------
 
@@ -994,6 +1062,7 @@ function Orders.staleDays()
     local mine = type(s) == "table" and type(s.orders) == "table" and s.orders.stale or nil
     local out = {}
     for k, d in pairs(Orders.STALE_DAYS) do out[k] = (type(mine) == "table" and ns.num(mine[k])) or d end
+    out.unpaid = out.unpaid or Orders.UNPAID_DAYS -- GF-006-I
     return out
 end
 
@@ -1016,6 +1085,20 @@ function Orders.attention(v, me, myGuid, t, days)
         local age = t - (v.since or t)
         if age < d then return nil end
         return math.floor(age / d)
+    end
+    -- GF-006-I: handed over, not paid for unpaid days (each period once, as stale).
+    local function unpaid()
+        if not (isCustomer or isCrafter) then return nil end
+        local since = Orders.payDueSince(v)
+        if not since then return nil end
+        local d = (days.unpaid or Orders.STALE_DAYS.unpaid) * Orders.DAY
+        if t - since < d then return nil end
+        local n = math.floor((t - since) / d)
+        return { key = v.id .. "|unpaid|" .. n, decide = false, code = "unpaid", red = true }
+    end
+    if v.state == "deal" then
+        local u = unpaid()
+        if u then return u end
     end
     if v.state == "deal" or v.state == "cancel" then
         local other = (isCustomer and v.closedBy == "crafter") or (isCrafter and v.closedBy == "customer")
@@ -1068,6 +1151,7 @@ function Orders.attention(v, me, myGuid, t, days)
         if isCrafter and now() - (v.since or t) >= Orders.CRAFTER_CLOSE then
             return { key = v.id .. "|close", decide = true, code = "close" }
         end
+        if isCrafter then return unpaid() end -- GF-006-I
     end
     return nil
 end
@@ -1109,7 +1193,7 @@ function Orders.setPricePublicDefault(on) orderSettings().pricePublic = on and t
 -- for KEEP_CLOSED after they closed (then they go, as mine go to history).
 local function othersKeeps(v, t)
     if v.test then return false end
-    if v.state == "deal" or v.state == "cancel" then return t - (v.closedAt or 0) < Orders.KEEP_CLOSED end
+    if v.state == "deal" or v.state == "cancel" then return Orders.keepUntil(v) > t end -- GF-006-I: 待付款 stays
     return true
 end
 
@@ -1497,7 +1581,8 @@ function Orders.testCrafter(v, action, arg)
     if not Orders.testOn() then return false, "unknown" end
     local current = Orders.get(v.id)
     if not current then return false, "unknown" end
-    if current.state == "deal" or current.state == "cancel" then return false, "closed" end
+    local payLater = action == "paid" and current.state == "deal" -- GF-006-I
+    if (current.state == "deal" or current.state == "cancel") and not payLater then return false, "closed" end
     local list = testStore().J
     local e = findIn(list, v.id)
     local t = now()
@@ -1649,6 +1734,11 @@ Orders.NOTIFY_TEXT = {
     ["proposal-yes"] = "%s 同意了你對委託 %s 的修改",
     ["proposal-no"] = "%s 不同意你對委託 %s 的修改：照原內容做，或退單",
     close = "委託 %s 交貨已滿 14 天，可以結案",
+    -- GF-006-I
+    ["unpaid-customer"] = "你還沒付款給 %s：委託 %s",
+    ["unpaid-crafter"] = "%s 還沒付款：委託 %s",
+    paid = "%s 確認收到委託 %s 的款項",
+    ["mail-pay"] = "%s 寄來的金幣對不上哪一張單（例如 %s）：請到委託清單按「已收款」",
 }
 -- GF-014-05: texts without a person (item name, days).
 Orders.NOTIFY_NO_NAME = { ["stale-waiting"] = true, ["stale-making"] = true, close = true }
@@ -1687,6 +1777,21 @@ function Orders.notifyEvents(v, me, myGuid, t, days)
         if v.state == "checking" and isCrafter and t - (v.since or t) >= Orders.CRAFTER_CLOSE then
             add("order_remind", "close", "close", (v.since or t) + Orders.CRAFTER_CLOSE)
         end
+        -- GF-006-I: not paid for unpaid days after the hand-over: both sides, each period once.
+        local since = Orders.payDueSince(v)
+        if since then
+            local d = (days.unpaid or Orders.STALE_DAYS.unpaid) * Orders.DAY
+            if t - since >= d then
+                local n = math.floor((t - since) / d)
+                add("order_remind", "unpaid|" .. n, isCustomer and "unpaid-customer" or "unpaid-crafter", since + n * d,
+                    isCustomer and v.crafter or v.customer)
+            end
+        end
+    end
+    -- GF-006-I: the crafter confirmed the money (once, when this client saw it go from unpaid to paid).
+    if isCustomer and v.paidBy == "crafter" then
+        local p = Orders.local_().pay[v.id]
+        if type(p) == "table" and p.paidAt then add("order_status", "paid", "paid", p.paidAt, v.crafter) end
     end
     local closed = v.state == "deal" or v.state == "cancel"
     -- GF-006-F: 提出修改 and its answer (also when it arrives after a login).
@@ -1744,6 +1849,7 @@ function Orders.notifyScan()
     local views, pushed = Orders.all(), 0
     local myGuid, t, days = ns.Data.player().guid, now(), Orders.staleDays()
     for _, v in pairs(views) do
+        if v.customer == me or v.crafter == me then Orders.trackPay(v, t) end -- GF-006-I
         for _, ev in ipairs(Orders.notifyEvents(v, me, myGuid, t, days)) do
             if Nt.once(ev.module, ev.key, ev.at) then
                 Orders.notifyStats.events = Orders.notifyStats.events + 1

@@ -54,6 +54,7 @@ H.TEXT = {
     orders_list = { "委託清單", "你下的單和別人交給你的單都在這裡；每一列右邊是能做的下一步。工匠可以按「修改」提出改價格或材料，下單人按「看修改」回覆；點對方的名字（後面有對話圖示）是「密語」。" },
     orders_others = { "別人的單", "勾起來，清單最下面多列出其他會友之間的委託，只能看、不能操作；點名字可以密語下單人或工匠。沒公開金額的單寫「不公開」，只有下單人、工匠和會做這個配方的人看得到金額。" },
     orders_history = { "歷史", "看已經結束的委託。" },
+    orders_pay = { "付款", "金額下面寫未付款或已付款；工匠收到錢按「已收款」（交易收到足額、或取出下單人寄的金幣會自動記）。成交但還沒付款的單寫「待付款」，付款前不會移到歷史。" },
     orders_paste = { "匯入", "貼上網站產生的匯入碼，把網站上的訂單帶進來。" },
     -- 委託業務｜工匠配方
     recipes_search = { "搜尋", "打配方、物品或工匠的名字，只列出符合的；打人名會列出他會做的配方。" },
@@ -275,6 +276,13 @@ H.register("orders", {
         return out
     end },
     { key = "orders_list", get = function() return ns.OrdersUI.scrollFrame() end },
+    { key = "orders_pay", get = function()
+        local out = {}
+        for _, r in ipairs(ns.OrdersUI.rowFrames()) do
+            if r:IsShown() and r.pay and r.pay:IsShown() then out[#out + 1] = r.pay end
+        end
+        return out
+    end },
     { key = "orders_others", get = function() return withLabel(ns.OrdersUI.othersCheck) end },
     { key = "orders_paste", get = function() return withLabel(ns.OrdersUI.pasteButton) end },
     { key = "orders_history", get = function() return withLabel(ns.OrdersUI.historyButton) end },
