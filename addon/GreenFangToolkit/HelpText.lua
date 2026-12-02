@@ -62,7 +62,10 @@ H.TEXT = {
     recipes_active = { "接單中", "只看有工匠開放接單的配方。" },
     recipes_fee = { "工錢", "依工錢篩選，例如只看免費的。" },
     recipes_crafter = { "工匠", "只看某位工匠會做的配方，在線的排前面；選了再按「下單」會直接指定他。" },
-    recipes_list = { "配方清單", "公會裡有人會做的配方、誰會做、工錢多少；按列上的「下單」開始下單（在搜尋按 Enter＝第一列下單）。" },
+    recipes_list = { "配方清單", "公會裡有人會做的配方、第一位會做的人（等 N 人＝共幾人）、工錢；點一列在右邊看細節，按列上的「下單」直接下單（在搜尋按 Enter＝第一列下單）。" },
+    recipes_detail = { "細節", "點左邊一列，這裡顯示那個配方的材料（背包有幾個）、遊戲的說明；滑鼠移到成品或材料的圖示上看物品說明。" },
+    recipes_people = { "會做的人", "會做這個配方的全部會友，接單中、在線的排前面，後面是各自的工錢；點一位＝指定他，右鍵可以密語。" },
+    recipes_order = { "下單", "開始下單：有點選工匠就指定他，沒選就和列上的「下單」一樣。自己的配方這裡是「我的工錢」。" },
     -- 下單
     form_item = { "成品", "這張單要做的東西；滑鼠移上去看物品說明。" },
     form_qty = { "數量", "要做幾份；一次做出好幾個的配方，一格就是一次的數量。" },
@@ -283,7 +286,10 @@ H.register("recipes", {
     { key = "recipes_active", get = function() return withLabel(ns.Recipes.activeCheck) end },
     { key = "recipes_fee", get = function() return ns.Recipes.feeChoice end },
     { key = "recipes_crafter", get = function() return ns.Recipes.crafterChoice end },
-    { key = "recipes_list", area = function() return panel("recipes"), 20, -118, 1040, 536 end },
+    { key = "recipes_list", area = function() return panel("recipes"), 20, -118, ns.Recipes.ROW_WIDTH + 20, 536 end },
+    { key = "recipes_detail", get = function() local d = ns.Recipes.detail; return d and { d.icon, d.name, d.matHead, d.mats, d.descHead, d.descScroll, d.hint } end },
+    { key = "recipes_people", get = function() local d = ns.Recipes.detail; return d and { d.whoHead, d.crafters } end },
+    { key = "recipes_order", get = function() local d = ns.Recipes.detail; return d and d.order end },
 })
 
 H.POPUP[ns.OrdersUI.PROPOSE_NAME] = "proposal"

@@ -2621,7 +2621,8 @@ test("D10 recipe index: who makes what, online first, search, one member", funct
     eq(ns.Recipes.name(99999), "配方 #99999", "unknown name")
     eq(ns.Recipes.agoText(t), "3 天前", "age")
     eq(ns.Recipes.crafterText({ { name = "甲-x" }, { name = "乙-x" }, { name = "丙-x" }, { name = "丁-x" } }),
-        "甲、乙、丙 +1", "crafter text")
+        "甲 等 4 人", "crafter text (GF-006-H: the first and 等 N 人)")
+    eq(ns.Recipes.crafterText({ { name = "甲-x" } }), "甲", "one crafter: the name alone")
 end)
 
 test("D10 recipe page: tabs per profession, rows, filter by member, empty text", function()
@@ -4032,18 +4033,17 @@ test("D20 recipe clicks: mine opens, others pinned, Shift links, right-click whi
     local mine, theirs = rowOf(2152), rowOf(2153)
     ok(mine and theirs, "rows")
     eq(ns.Recipes.actions, nil, "no hover buttons any more")
-    -- Click.
-    eq(ns.Recipes.click(mine, "LeftButton"), "open", "my recipe: opened in my profession window")
-    eq(calls[#calls], "open:2152", "OpenRecipe")
-    eq(ns.Recipes.click(theirs, "LeftButton"), "detail", "someone else's: pinned")
-    eq(pinned, "enchant:2153", "pinned link")
-    C_TradeSkillUI.OpenRecipe = function() error("blocked") end
-    pinned = nil
-    eq(ns.Recipes.click(mine, "LeftButton"), "detail", "open fails: pinned instead")
-    eq(pinned, "enchant:2152", "pinned link")
+    -- Click. GF-006-H (owner 0.16.36): a click selects the row and the detail
+    -- pane shows it; nothing pops up and my profession window is not opened.
+    local before = #calls
+    eq(ns.Recipes.click(mine, "LeftButton"), "select", "my recipe: selected")
+    eq(#calls, before, "the profession window not opened by a click")
+    eq(pinned, nil, "nothing pinned")
+    eq(ns.Recipes.click(theirs, "LeftButton"), "select", "someone else's: selected")
+    eq(pinned, nil, "nothing pinned")
+    eq(ns.Recipes.selection.id, 2153, "the pane shows it")
     wow.enterCombat()
-    pinned = nil
-    eq(ns.Recipes.click(mine, "LeftButton"), "detail", "in combat: pinned, never opened")
+    eq(ns.Recipes.click(mine, "LeftButton"), "select", "in combat: selected too")
     wow.leaveCombat()
     shift = true
     eq(ns.Recipes.click(theirs, "LeftButton"), "link", "Shift-click")
@@ -4070,10 +4070,7 @@ test("D20 recipe clicks: mine opens, others pinned, Shift links, right-click whi
     ok(table.concat(mineItems, "|"):find("我的工錢", 1, true), "fee item on my recipe")
     ns.Framework.closeMenu()
     -- The row stays shown while hovered and after the cursor leaves (0.9.4 hid it).
-    theirs._scripts.OnEnter(theirs)
-    ok(theirs:IsShown(), "shown while hovered")
-    theirs._scripts.OnLeave(theirs)
-    ok(theirs:IsShown(), "still shown after the cursor leaves")
+    ok(theirs:IsShown(), "shown (GF-006-H: no hover script on the row any more)")
     ns.Recipes.refresh()
     ok(rowOf(2153), "still shown after a redraw")
     eq(theirs.name:GetText() ~= "", true, "text kept")
@@ -4220,20 +4217,13 @@ test("D21 recipe page: 專業 = 烹飪 lists only cooking, also from members on 
     eq(table.concat(opts, ","), "急救,烹飪", "no mining entry made from mixed-in recipes")
 end)
 
-test("D21 tooltips: recipe tooltip next to the row's name; roster icon tooltip over the icon", function()
+test("D21 tooltips: no tooltip on a recipe row (GF-006-H: the detail pane); roster icon tooltip over the icon", function()
     local ns = shareLogin({ tradeSkill = leatherWindow(), player = crafter() })
     wow.fire("TRADE_SKILL_SHOW")
     ns.Recipes.show(nil, 165)
     local row
     for _, r in ipairs(ns.Recipes.rowFrames()) do if r:IsShown() then row = r; break end end
-    row._scripts.OnEnter(row)
-    eq(GameTooltip._anchor, "ANCHOR_NONE", "not the default (screen corner) anchor")
-    local pt = GameTooltip._points[1]
-    -- GF-UI-P: every list row's tooltip comes from Widgets.rowTip (next to the mouse, beside
-    -- the row); the mock has no row edges, so it takes its plain place right under the row.
-    local want = ns.Widgets.tipPlace(row)
-    eq(pt[1] .. ">" .. pt[3], want.point .. ">" .. want.relPoint, "Widgets.rowTip's place")
-    eq(pt[2], row, "on the hovered row")
+    eq(row._scripts.OnEnter, nil, "GF-006-H: no big tooltip over the rows below")
     sendFrom(ns, PEER, peerData())
     ns.Framework.open("roster")
     local peer = rowFor(ns, PEER)
@@ -5006,6 +4996,11 @@ assert(loadfile(ROOT .. "/tests/addon/gftestl_tests.lua"))()({ test = test, eq =
 -- 不公開 for everyone else), old clients, layout and speed (tests/addon/gf006g_tests.lua).
 assert(loadfile(ROOT .. "/tests/addon/gf006g_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
     ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
+-- GF-006-H: 工匠配方 as a list and a fixed detail pane (no row tooltip, no
+-- pinned recipe window); 等 N 人, every crafter in the pane (tests/addon/gf006h_tests.lua).
+assert(loadfile(ROOT .. "/tests/addon/gf006h_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
+    ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint, shareLogin = shareLogin, shareFrom = shareFrom,
+    rMsg = rMsg, PEER = PEER, A_PEER = A_PEER, A_THIRD = A_THIRD })
 -- GF-UI-AA: 同步與診斷's 問題回報 and its copy-the-link window (needs
 -- GFTESTL_KIT, so after gftestl_tests.lua; tests/addon/gfuiaa_tests.lua).
 assert(loadfile(ROOT .. "/tests/addon/gfuiaa_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,

@@ -927,7 +927,9 @@ return function(T)
             { name = "測試丙-測試伺服器", guid = "Player-" .. C, online = false } }
         ns.Orders.sortCrafters(list, SKILL)
         local text = ns.Recipes.crafterText(list, SKILL)
-        ok(text:find("^|T") and text:find("測試丙", 1, true) < text:find("測試乙", 1, true), "hammer + first: " .. text)
+        -- GF-006-H: the first crafter (taking orders first) and 等 N 人.
+        ok(text:find("^|T") and text:find("測試丙", 1, true) and text:find("等 2 人", 1, true), "hammer + first + 等 2 人: " .. text)
+        ok(not text:find("測試乙", 1, true), "the second one is in the detail pane, not on the row")
         local members = ns.Roster.current().members
         local only = ns.UI.filterMembers(members, "", { active = true })
         eq(#only, 1, "one active member"); eq(only[1].guid, "Player-" .. C, "測試丙")
