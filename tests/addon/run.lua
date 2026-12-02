@@ -156,7 +156,7 @@ test("fresh install creates schema v2 defaults", function()
     local db = GreenFangToolkitDB
     eq(db.schema, "gf.toolkit", "schema")
     eq(db.schemaVersion, 2, "schemaVersion")
-    eq(db.addonVersion, "0.16.39", "addonVersion")
+    eq(db.addonVersion, "0.16.40", "addonVersion")
     eq(db.sync.enabled, true, "sync.enabled default")
     eq(db.sync.noticeShown, false, "noticeShown before login")
     eq(#db.sync.outbox, 0, "outbox empty")
@@ -182,7 +182,7 @@ test("TOC declares the agreed names and loads every file", function()
     ok(toc:find("## Interface: 16001", 1, true), "Interface")
     ok(toc:find("## Title: 綠皮冒險工具箱", 1, true), "Title")
     ok(toc:find("## Author: 綠皮與獠牙冒險事務所", 1, true), "Author")
-    ok(toc:find("## Version: 0.16.39", 1, true), "Version")
+    ok(toc:find("## Version: 0.16.40", 1, true), "Version")
     ok(toc:find("## SavedVariables: GreenFangToolkitDB\r?\n"), "SavedVariables")
     local listed = {}
     for line in toc:gmatch("[^\r\n]+") do
@@ -454,7 +454,7 @@ test("unknown fields in an existing v2 table are preserved", function()
         sync = { enabled = false, noticeShown = true, outbox = {} },
     } })
     eq(GreenFangToolkitDB.futureModule.keep, true, "unknown field kept")
-    eq(GreenFangToolkitDB.addonVersion, "0.16.39", "addonVersion updated")
+    eq(GreenFangToolkitDB.addonVersion, "0.16.40", "addonVersion updated")
     eq(GreenFangToolkitDB.sync.enabled, true, "old off ignored (D-015)")
 end)
 
@@ -504,7 +504,7 @@ test("TSV/JSON export keep the v0.3.1 format", function()
     local s = ns.Roster.current()
     local json = ns.Export.jsonParts(s)
     eq(#json, 1, "one part")
-    ok(json[1]:find('^{"schema":"gfguildroster.report","schemaVersion":1,"addonVersion":"0.16.39"'), "json header")
+    ok(json[1]:find('^{"schema":"gfguildroster.report","schemaVersion":1,"addonVersion":"0.16.40"'), "json header")
     ok(json[1]:find('"part":1,"partCount":1', 1, true), "parts")
     ok(json[1]:find('"onlineAtCapture":true', 1, true), "member online in manual export")
     ok(not json[1]:find('"guid":', 1, true), "no guid in v1 export")
@@ -2705,7 +2705,7 @@ test("D10 diag window: sections, sharing stats, export moved here, /gftk sync st
     ok(has(all, "GF Sync 只是補充來源"), "site note")
     ok(has(all, "記錄 ") and has(all, "這次登入：送出"), "sharing statistics")
     ok(has(all, "掃描時間："), "roster scan")
-    ok(has(all, "工具箱 0.16.39"), "version")
+    ok(has(all, "工具箱 0.16.40"), "version")
     wow.click(ns.Diag.exportJSONButton)
     ok(_G.GreenFangToolkit_ExportWindow and _G.GreenFangToolkit_ExportWindow:IsShown(), "export from the window")
     GreenFangToolkitDB.settings.minimapAngle = 10
@@ -3589,13 +3589,36 @@ test("D14 performance: 1,000 members, every record as messages, pages, index, lo
     c0 = os.clock()
     ns.Framework.open("recipes")
     local recipeOpenMs = (os.clock() - c0) * 1000
+    -- GF-TEST-N: the index frames' time with GC collected and stopped (a GC
+    -- step of the big setup is not the index's cost); only a loose backstop.
+    collectgarbage("collect"); collectgarbage("stop")
     c0 = os.clock()
     wow.advance(1)
     local indexMs = (os.clock() - c0) * 1000
+    collectgarbage("restart")
     local steps = ns.Recipes.steps
     ok(not ns.Recipes.isBuilding(), "index finished")
     local entries = 0
     for _, p in pairs(ns.Recipes.index()) do for _, who in pairs(p.recipes) do entries = entries + #who end end
+    -- GF-TEST-N: "each index frame stays under a frame", counted. The same
+    -- build again (a roster change after REBUILD_GAP), with the Lua VM
+    -- instructions of every frame counted (tests/addon/perf_helpers.lua): the
+    -- same on every machine. A frame that does too much (a bigger step, more
+    -- work per entry) goes over the budget; the time stays only a backstop.
+    local Perf = dofile(ROOT .. "/tests/addon/perf_helpers.lua")
+    wow.advance(ns.Recipes.REBUILD_GAP + 1)
+    ns.Roster.version = ns.Roster.version + 1
+    local before = ns.Recipes.steps
+    local frameInstr = Perf.instructionsBy(function() return math.max(ns.Recipes.steps, before + 1) end, function()
+        ns.Recipes.indexSoon()
+        wow.advance(1)
+    end)
+    ok(not ns.Recipes.isBuilding(), "index rebuilt")
+    -- The first frame also orders the 1,000 members (startBuild); the others
+    -- only add entries.
+    local frames, firstInstr, maxInstr = ns.Recipes.steps - before, frameInstr[before + 1] or 0, 0
+    for k, n in pairs(frameInstr) do if k > before + 1 then maxInstr = math.max(maxInstr, n) end end
+    eq(frames, steps, "the rebuild takes as many frames as the first build")
     -- Logout: member.share for everyone, recipe names, character.self.
     c0 = os.clock()
     wow.logout()
@@ -3646,13 +3669,16 @@ test("D14 performance: 1,000 members, every record as messages, pages, index, lo
         logoutMs = logoutMs, secondMs = secondMs, shares = shares, logouts = logouts, quietMs = quietMs,
         svKB = #sv / 1024, shareKB = #shareOnly / 1024, outboxKB = #outboxOnly / 1024,
         peakValues = peak.values, peakKB = peak.kb, peakAt = peak.at, steadyValues = steady.values,
-        steadyKB = steady.kb, cacheValues = cacheValues,
+        steadyKB = steady.kb, cacheValues = cacheValues, frameFirstInstr = firstInstr, frameMaxInstr = maxInstr,
+        entriesPerFrame = entries / math.max(1, frames),
     }
     local P = GF_PERF1000
     io.write(string.format("     PERF1000: %d messages, %.3f ms each; %d records (cap %d); shared data +%.0f KB Lua memory\n",
         P.received, P.perMsgMs, P.records, S.maxRecords(), P.dataKB))
     io.write(string.format("     PERF1000: roster page %.0f ms, scroll %.1f ms; recipe page opens in %.0f ms, index %d entries in %d frames, %.0f ms in all (%.1f ms per frame)\n",
         P.rosterMs, P.scrollMs, P.recipeOpenMs, P.entries, P.steps, P.indexMs, P.stepMs))
+    io.write(string.format("     PERF1000: index frames counted: first frame %d VM instructions (orders the members), every other at most %d; %.0f entries per frame\n",
+        P.frameFirstInstr, P.frameMaxInstr, P.entriesPerFrame))
     io.write(string.format("     PERF1000: first logout %.0f ms (%d member.share), next %.0f ms; every recipe list sent after %d logouts; quiet logout %.0f ms; SavedVariables %.0f KB (share %.0f KB, outbox %.0f KB)\n",
         P.logoutMs, P.shares, P.secondMs, P.logouts, P.quietMs, P.svKB, P.shareKB, P.outboxKB))
     io.write(string.format("     PERF1000: whole SavedVariables at peak (logout %d) %.0f KB, %d Lua values; after every list was sent %.0f KB, %d values (share cache %d)\n",
@@ -3662,7 +3688,17 @@ test("D14 performance: 1,000 members, every record as messages, pages, index, lo
     ok(#entriesOf("member.share") <= 1200, "within GF Sync's 1,200 member.share")
     ok(P.perMsgMs < 2, "a message stays well under a frame")
     ok(P.rosterMs < 100 and P.recipeOpenMs < 100, "pages open without a hitch")
-    ok(P.stepMs < 16, "each index frame stays under a frame (16 ms)")
+    -- GF-TEST-N: counted (the main check), then the time (a loose backstop,
+    -- GC stopped). Budgets measured at GF-TEST-N (Recipes.STEP = 8000): the
+    -- first frame 315,900 VM instructions, every other 83,300-83,800, 8,100
+    -- entries per frame. A change that makes a frame do more for a good reason:
+    -- raise the budget with the reason in the commit.
+    ok(P.frameFirstInstr <= 500000, string.format("the first index frame does a bounded amount of work: %d VM instructions <= 500000",
+        P.frameFirstInstr))
+    ok(P.frameMaxInstr <= 125000, string.format("every other index frame does a bounded amount of work: %d VM instructions <= 125000",
+        P.frameMaxInstr))
+    ok(P.entriesPerFrame <= 9000, string.format("about Recipes.STEP entries per frame: %.0f <= 9000", P.entriesPerFrame))
+    ok(P.stepMs < 16, string.format("each index frame stays under a frame: %.1f ms < 16 ms (GC stopped)", P.stepMs))
     eq(P.shares, N - 1, "a member.share for every member")
     ok(P.svKB < 8192, "SavedVariables stay reasonable: " .. P.svKB)
 end)
@@ -5028,6 +5064,10 @@ assert(loadfile(ROOT .. "/tests/addon/gfuiaa_tests.lua"))()({ test = test, eq = 
 -- GF-UI-AB: 流程 cards on 委託訂單, 調貨看板 and 臨時黑箱 (needs GFTESTL_KIT,
 -- so after gftestl_tests.lua; tests/addon/gfuiab_tests.lua).
 assert(loadfile(ROOT .. "/tests/addon/gfuiab_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
+    ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
+-- GF-UI-AC: 說明 and 流程 follow GF-019-B (付款) and GF-006-K (推薦); 同步與診斷's
+-- 推薦 line (needs GFTESTL_KIT, so after gftestl_tests.lua; tests/addon/gfuiac_tests.lua).
+assert(loadfile(ROOT .. "/tests/addon/gfuiac_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
     ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
 -- GF-018-E: the guild bank's gold log kept longer (month strings, monthly totals,
 -- coverage), the notice before detail goes, 月份, 匯出 in parts; old saves both
