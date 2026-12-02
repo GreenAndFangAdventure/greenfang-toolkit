@@ -379,25 +379,44 @@ return function(T)
         settle()
         return ns
     end
-    local function perScan(fn, rounds)
-        fn()
-        local clock = os.clock()
-        local pushed = 0
-        for _ = 1, rounds do pushed = pushed + fn() end
-        return (os.clock() - clock) * 1000 / rounds, pushed
-    end
+    -- What one idle scan costs with the new kinds on, counted instead of timed
+    -- (GF-TEST-N, the same measuring as GF-014-04: tests/addon/perf_helpers.lua).
+    -- The old check (20 scans timed, < 5 ms) ran 1.8-2.4 ms at 300 records on
+    -- the CI runner (0.6-0.8 ms here), with the same GC exposure as GF-014-04.
+    -- Now: no rebuild, nothing pushed, one notifyEvents per record per scan;
+    -- VM instructions per record under a budget and no more at 300 than at 100;
+    -- wall clock only as a loose backstop (GC stopped, fastest of 5, < 20 ms).
+    local idleCost = dofile((GF_ROOT or ".") .. "/tests/addon/perf_helpers.lua").idleCost
+    -- Budgets in VM instructions per record per scan (measured at GF-TEST-N:
+    -- Orders 580-590, Adventure 106-111). A new kind of notice may raise the
+    -- cost a little: raise the budget with the reason in the commit.
+    local BUDGET = { Orders = 1000, Adventure = 220 }
 
-    test("gf01405 one scan with nothing new, the new kinds on: 100 and 300 records under 5 ms (printed)", function()
+    test("gf01405 one scan with nothing new, the new kinds on: 100 and 300 records, counted (printed)", function()
+        local cost = {}
         for _, n in ipairs({ 100, 300 }) do
             local ns = bigGuild(n)
             local guild = #of(ns, "order_guild")
             ok(guild > 0, "guild orders I can make were seen: " .. guild)
-            local oMs, oPushed = perScan(ns.Orders.notifyScan, 20)
-            local aMs, aPushed = perScan(ns.Adventure.notifyScan, 20)
-            eq(oPushed + aPushed, 0, "nothing new: nothing pushed")
-            T.realPrint(string.format("     GF-014-05 idle scan, %d records: Orders.notifyScan %.2f ms, Adv.notifyScan %.2f ms", n, oMs, aMs))
-            ok(oMs < 5, string.format("Orders.notifyScan at %d: %.2f ms < 5 ms", n, oMs))
-            ok(aMs < 5, string.format("Adv.notifyScan at %d: %.2f ms < 5 ms", n, aMs))
+            cost[n] = {}
+            for _, name in ipairs({ "Orders", "Adventure" }) do
+                local c = idleCost(ns, ns[name], n, 10)
+                cost[n][name] = c
+                eq(c.pushed, 0, name .. " at " .. n .. ": nothing new, nothing pushed")
+                eq(c.spy.push, 0, name .. " at " .. n .. ": Notify.push never called")
+                eq(c.spy.view, 0, name .. " at " .. n .. ": views not rebuilt (cache kept)")
+                eq(c.spy.events, n * 10, name .. " at " .. n .. ": one notifyEvents per record per scan")
+                ok(c.perRecord <= BUDGET[name], string.format("%s at %d: %.0f VM instructions per record <= %d",
+                    name, n, c.perRecord, BUDGET[name]))
+                ok(c.ms < 20, string.format("%s at %d: %.2f ms per scan < 20 ms (GC stopped, fastest of 5)", name, n, c.ms))
+            end
+            T.realPrint(string.format("     GF-014-05 idle scan, %d records: Orders.notifyScan %.2f ms, %.0f instr/record; Adv.notifyScan %.2f ms, %.0f instr/record",
+                n, cost[n].Orders.ms, cost[n].Orders.perRecord, cost[n].Adventure.ms, cost[n].Adventure.perRecord))
+        end
+        for _, name in ipairs({ "Orders", "Adventure" }) do
+            local small, big = cost[100][name].perRecord, cost[300][name].perRecord
+            ok(big <= small * 1.25, string.format("%s: %.0f instr/record at 300 <= 1.25 x %.0f at 100 (grows with the records, not faster)",
+                name, big, small))
         end
     end)
 
