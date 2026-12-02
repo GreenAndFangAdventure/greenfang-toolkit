@@ -246,10 +246,14 @@ return function(T)
         eq(ns.Recipes.state.guid, nil, "every member's recipes")
         local row = orderRow(ns)
         ok(row, "a row with 下單")
+        -- GF-006-H: the row's tooltip is the basic one (no crafters, no how-to
+        -- lines but 「點一下在右邊看細節」); a click shows the detail pane with its 下單.
         row._scripts.OnEnter(row)
-        ok(has(tipText(), ns.Recipes.ORDER_HINT), "the row says how to order")
-        ok(has(tipText(), "工錢"), "and what the fee icon means")
+        ok(has(tipText(), ns.Recipes.ROW_TIP_HINT), "the row says a click shows the details")
+        ok(not has(tipText(), ns.Recipes.ORDER_HINT), "no how-to-order line")
         row._scripts.OnLeave(row)
+        row._scripts.OnClick(row, "LeftButton")
+        ok(ns.Recipes.detail.order:IsShown(), "the detail pane has 下單")
         row.order._scripts.OnClick(row.order)
         local form = _G[O.POPUP_NAME]
         ok(form and form:IsShown(), "the order form")

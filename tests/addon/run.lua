@@ -156,7 +156,7 @@ test("fresh install creates schema v2 defaults", function()
     local db = GreenFangToolkitDB
     eq(db.schema, "gf.toolkit", "schema")
     eq(db.schemaVersion, 2, "schemaVersion")
-    eq(db.addonVersion, "0.16.36", "addonVersion")
+    eq(db.addonVersion, "0.16.37", "addonVersion")
     eq(db.sync.enabled, true, "sync.enabled default")
     eq(db.sync.noticeShown, false, "noticeShown before login")
     eq(#db.sync.outbox, 0, "outbox empty")
@@ -182,7 +182,7 @@ test("TOC declares the agreed names and loads every file", function()
     ok(toc:find("## Interface: 16001", 1, true), "Interface")
     ok(toc:find("## Title: 綠皮冒險工具箱", 1, true), "Title")
     ok(toc:find("## Author: 綠皮與獠牙冒險事務所", 1, true), "Author")
-    ok(toc:find("## Version: 0.16.36", 1, true), "Version")
+    ok(toc:find("## Version: 0.16.37", 1, true), "Version")
     ok(toc:find("## SavedVariables: GreenFangToolkitDB\r?\n"), "SavedVariables")
     local listed = {}
     for line in toc:gmatch("[^\r\n]+") do
@@ -454,7 +454,7 @@ test("unknown fields in an existing v2 table are preserved", function()
         sync = { enabled = false, noticeShown = true, outbox = {} },
     } })
     eq(GreenFangToolkitDB.futureModule.keep, true, "unknown field kept")
-    eq(GreenFangToolkitDB.addonVersion, "0.16.36", "addonVersion updated")
+    eq(GreenFangToolkitDB.addonVersion, "0.16.37", "addonVersion updated")
     eq(GreenFangToolkitDB.sync.enabled, true, "old off ignored (D-015)")
 end)
 
@@ -504,7 +504,7 @@ test("TSV/JSON export keep the v0.3.1 format", function()
     local s = ns.Roster.current()
     local json = ns.Export.jsonParts(s)
     eq(#json, 1, "one part")
-    ok(json[1]:find('^{"schema":"gfguildroster.report","schemaVersion":1,"addonVersion":"0.16.36"'), "json header")
+    ok(json[1]:find('^{"schema":"gfguildroster.report","schemaVersion":1,"addonVersion":"0.16.37"'), "json header")
     ok(json[1]:find('"part":1,"partCount":1', 1, true), "parts")
     ok(json[1]:find('"onlineAtCapture":true', 1, true), "member online in manual export")
     ok(not json[1]:find('"guid":', 1, true), "no guid in v1 export")
@@ -2621,7 +2621,8 @@ test("D10 recipe index: who makes what, online first, search, one member", funct
     eq(ns.Recipes.name(99999), "配方 #99999", "unknown name")
     eq(ns.Recipes.agoText(t), "3 天前", "age")
     eq(ns.Recipes.crafterText({ { name = "甲-x" }, { name = "乙-x" }, { name = "丙-x" }, { name = "丁-x" } }),
-        "甲、乙、丙 +1", "crafter text")
+        "甲 等 4 人", "crafter text (GF-006-H: the first and 等 N 人)")
+    eq(ns.Recipes.crafterText({ { name = "甲-x" } }), "甲", "one crafter: the name alone")
 end)
 
 test("D10 recipe page: tabs per profession, rows, filter by member, empty text", function()
@@ -2704,7 +2705,7 @@ test("D10 diag window: sections, sharing stats, export moved here, /gftk sync st
     ok(has(all, "GF Sync 只是補充來源"), "site note")
     ok(has(all, "記錄 ") and has(all, "這次登入：送出"), "sharing statistics")
     ok(has(all, "掃描時間："), "roster scan")
-    ok(has(all, "工具箱 0.16.36"), "version")
+    ok(has(all, "工具箱 0.16.37"), "version")
     wow.click(ns.Diag.exportJSONButton)
     ok(_G.GreenFangToolkit_ExportWindow and _G.GreenFangToolkit_ExportWindow:IsShown(), "export from the window")
     GreenFangToolkitDB.settings.minimapAngle = 10
@@ -4032,18 +4033,17 @@ test("D20 recipe clicks: mine opens, others pinned, Shift links, right-click whi
     local mine, theirs = rowOf(2152), rowOf(2153)
     ok(mine and theirs, "rows")
     eq(ns.Recipes.actions, nil, "no hover buttons any more")
-    -- Click.
-    eq(ns.Recipes.click(mine, "LeftButton"), "open", "my recipe: opened in my profession window")
-    eq(calls[#calls], "open:2152", "OpenRecipe")
-    eq(ns.Recipes.click(theirs, "LeftButton"), "detail", "someone else's: pinned")
-    eq(pinned, "enchant:2153", "pinned link")
-    C_TradeSkillUI.OpenRecipe = function() error("blocked") end
-    pinned = nil
-    eq(ns.Recipes.click(mine, "LeftButton"), "detail", "open fails: pinned instead")
-    eq(pinned, "enchant:2152", "pinned link")
+    -- Click. GF-006-H (owner 0.16.36): a click selects the row and the detail
+    -- pane shows it; nothing pops up and my profession window is not opened.
+    local before = #calls
+    eq(ns.Recipes.click(mine, "LeftButton"), "select", "my recipe: selected")
+    eq(#calls, before, "the profession window not opened by a click")
+    eq(pinned, nil, "nothing pinned")
+    eq(ns.Recipes.click(theirs, "LeftButton"), "select", "someone else's: selected")
+    eq(pinned, nil, "nothing pinned")
+    eq(ns.Recipes.selection.id, 2153, "the pane shows it")
     wow.enterCombat()
-    pinned = nil
-    eq(ns.Recipes.click(mine, "LeftButton"), "detail", "in combat: pinned, never opened")
+    eq(ns.Recipes.click(mine, "LeftButton"), "select", "in combat: selected too")
     wow.leaveCombat()
     shift = true
     eq(ns.Recipes.click(theirs, "LeftButton"), "link", "Shift-click")
@@ -4070,10 +4070,7 @@ test("D20 recipe clicks: mine opens, others pinned, Shift links, right-click whi
     ok(table.concat(mineItems, "|"):find("我的工錢", 1, true), "fee item on my recipe")
     ns.Framework.closeMenu()
     -- The row stays shown while hovered and after the cursor leaves (0.9.4 hid it).
-    theirs._scripts.OnEnter(theirs)
-    ok(theirs:IsShown(), "shown while hovered")
-    theirs._scripts.OnLeave(theirs)
-    ok(theirs:IsShown(), "still shown after the cursor leaves")
+    ok(theirs:IsShown(), "shown (GF-006-H: no hover script on the row any more)")
     ns.Recipes.refresh()
     ok(rowOf(2153), "still shown after a redraw")
     eq(theirs.name:GetText() ~= "", true, "text kept")
@@ -4220,7 +4217,7 @@ test("D21 recipe page: 專業 = 烹飪 lists only cooking, also from members on 
     eq(table.concat(opts, ","), "急救,烹飪", "no mining entry made from mixed-in recipes")
 end)
 
-test("D21 tooltips: recipe tooltip next to the row's name; roster icon tooltip over the icon", function()
+test("D21 tooltips: a recipe row's basic tooltip (GF-006-H: beside the window; no edges in the mock: beside the row); roster icon tooltip over the icon", function()
     local ns = shareLogin({ tradeSkill = leatherWindow(), player = crafter() })
     wow.fire("TRADE_SKILL_SHOW")
     ns.Recipes.show(nil, 165)
@@ -4228,9 +4225,8 @@ test("D21 tooltips: recipe tooltip next to the row's name; roster icon tooltip o
     for _, r in ipairs(ns.Recipes.rowFrames()) do if r:IsShown() then row = r; break end end
     row._scripts.OnEnter(row)
     eq(GameTooltip._anchor, "ANCHOR_NONE", "not the default (screen corner) anchor")
+    eq(row.tipSide, "row", "the mock has no window edges: beside the row")
     local pt = GameTooltip._points[1]
-    -- GF-UI-P: every list row's tooltip comes from Widgets.rowTip (next to the mouse, beside
-    -- the row); the mock has no row edges, so it takes its plain place right under the row.
     local want = ns.Widgets.tipPlace(row)
     eq(pt[1] .. ">" .. pt[3], want.point .. ">" .. want.relPoint, "Widgets.rowTip's place")
     eq(pt[2], row, "on the hovered row")
@@ -5006,9 +5002,22 @@ assert(loadfile(ROOT .. "/tests/addon/gftestl_tests.lua"))()({ test = test, eq =
 -- 不公開 for everyone else), old clients, layout and speed (tests/addon/gf006g_tests.lua).
 assert(loadfile(ROOT .. "/tests/addon/gf006g_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
     ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
+-- GF-012-E: 臨時黑箱 申領 退回 (撤回核准) and 沒收到; 0.16.36's decoders fed the
+-- new values; layout by GFTESTL_KIT, so after gftestl_tests.lua (tests/addon/gf012e_tests.lua).
+assert(loadfile(ROOT .. "/tests/addon/gf012e_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
+    ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
+-- GF-006-H: 工匠配方 as a list and a fixed detail pane (no row tooltip, no
+-- pinned recipe window); 等 N 人, every crafter in the pane (tests/addon/gf006h_tests.lua).
+assert(loadfile(ROOT .. "/tests/addon/gf006h_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
+    ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint, shareLogin = shareLogin, shareFrom = shareFrom,
+    rMsg = rMsg, PEER = PEER, A_PEER = A_PEER, A_THIRD = A_THIRD })
 -- GF-UI-AA: 同步與診斷's 問題回報 and its copy-the-link window (needs
 -- GFTESTL_KIT, so after gftestl_tests.lua; tests/addon/gfuiaa_tests.lua).
 assert(loadfile(ROOT .. "/tests/addon/gfuiaa_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
+    ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
+-- GF-UI-AB: 流程 cards on 委託訂單, 調貨看板 and 臨時黑箱 (needs GFTESTL_KIT,
+-- so after gftestl_tests.lua; tests/addon/gfuiab_tests.lua).
+assert(loadfile(ROOT .. "/tests/addon/gfuiab_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
     ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
 ---------------------------------------------------------------------------
 

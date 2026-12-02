@@ -906,6 +906,7 @@ end
 
 ns.Framework.register({
     id = "orders",
+    flow = "orders", -- GF-UI-AB: 流程 in the sub-tab row (FlowText.lua)
     title = "訂單",
     order = 13,
     available = function() return ns.guildState() == "target" end,
@@ -1176,6 +1177,8 @@ end
 
 -- Orders.onCustom stored a list a member sent: the open window waiting for it fills in.
 function UI.reagentsArrived(recipe)
+    -- GF-006-H: the 工匠配方 detail pane showing that recipe fills in too.
+    if ns.Recipes and ns.Recipes.reagentsArrived then ns.Recipes.reagentsArrived(recipe) end
     if not (draft and draft.recipe == recipe and not draft.reagents) then return false end
     UI.fillReagents(draft, P().cachedReagents(recipe))
     if popup and popup:IsShown() then UI.drawPopup() end

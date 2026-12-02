@@ -17,6 +17,7 @@ H.TEXT = {
     nav = { "主入口", "左邊六個主入口，按一下換到那一類業務；最下面的「事務設定」打開同步與診斷。" },
     subtabs = { "分頁", "同一個入口底下的幾頁，金色的是現在這一頁。" },
     version = { "版本", "目前裝的工具箱版本；字的顏色就是同步狀態（綠色＝正常記錄中），滑鼠移上去看說明，按一下打開「同步與診斷」。" },
+    flow = { "流程", "委託訂單、調貨看板、臨時黑箱才有：一張卡列出每一步誰要按什麼；標【手動】的要有人按或自己做，標【自動】的是工具箱自己做。" }, -- GF-UI-AB
     bell = { "業務通知", "別人對你的委託、冒險單或臨時黑箱申領有動作時記在這裡；旁邊的數字是還沒看的則數。" },
 
     -- 職工檔案
@@ -61,8 +62,11 @@ H.TEXT = {
     recipes_online = { "只看在線", "只列出現在有人在線上能做的配方。" },
     recipes_active = { "接單中", "只看有工匠開放接單的配方。" },
     recipes_fee = { "工錢", "依工錢篩選，例如只看免費的。" },
-    recipes_crafter = { "工匠", "只看某位工匠會做的配方，在線的排前面；選了再按「下單」會直接指定他。" },
-    recipes_list = { "配方清單", "公會裡有人會做的配方、誰會做、工錢多少；按列上的「下單」開始下單（在搜尋按 Enter＝第一列下單）。" },
+    recipes_crafter = { "工匠", "只看某位工匠會做的配方；接單中（前面有錘子）和在線的排前面，人多時用滾輪捲動，或在搜尋打名字比較快。選了再按「下單」會直接指定他。" },
+    recipes_list = { "配方清單", "公會裡有人會做的配方、第一位會做的人（等 N 人＝共幾人）、工錢；滑鼠移上去在視窗旁邊看配方的基本說明，點一列在右邊看細節。按列上的「下單」直接下單（在搜尋按 Enter＝第一列下單）。" },
+    recipes_detail = { "細節", "點左邊一列，這裡顯示那個配方的材料（背包有幾個）、遊戲的說明；滑鼠移到成品或材料的圖示上看物品說明。" },
+    recipes_people = { "會做的人", "會做這個配方的全部會友，接單中、在線的排前面，後面是各自的工錢；點一位＝指定他，右鍵可以密語。" },
+    recipes_order = { "下單", "開始下單：有點選工匠就指定他，沒選就和列上的「下單」一樣。自己的配方這裡是「我的工錢」。" },
     -- 下單
     form_item = { "成品", "這張單要做的東西；滑鼠移上去看物品說明。" },
     form_qty = { "數量", "要做幾份；一次做出好幾個的配方，一格就是一次的數量。" },
@@ -100,8 +104,8 @@ H.TEXT = {
     bank_holder = { "保管人", "只看某一位保管人身上的東西。" },
     bank_online = { "只看在線", "只看現在在線上的保管人，比較快拿得到。" },
     bank_stock = { "庫存清單", "臨時黑箱裡的物品；每列右邊「聯絡」找保管人，「申領」填單請保管人給你。" },
-    bank_todo = { "要我處理的", "別人申領你保管的東西，在這裡同意或拒絕。" },
-    bank_mine = { "我的申領", "你送出的申領和目前的狀態。" },
+    bank_todo = { "要我處理的", "別人申領你保管的東西，在這裡同意或拒絕；已核准、還沒交付的可以按「退回」並寫原因，預留的數量會放回去。" },
+    bank_mine = { "我的申領", "你送出的申領和目前的狀態；保管人按了已交付但你沒拿到，可以按「沒收到」請他再交付。按「已收到」以後就不能退了。" },
     bank_guide = { "現在卡在哪一步", "臨時黑箱要三步別人才看得到：會長指定保管人、保管人勾範圍、保管人按「同意分享」。這裡寫現在做到哪一步，輪到你做時旁邊有按鈕，分享中按「停止分享」就停。" },
     bank_status = { "我的身分", "你在臨時黑箱的身分（會長、保管人或一般職工）和能做的事。" },
     bank_keepers = { "保管人名單", "會長指定的保管人；臨時黑箱的存貨就是他們身上的公產。" },
@@ -209,6 +213,7 @@ H.register("frame", {
         return out
     end },
     { key = "version", get = function() return F.infoButton() end },
+    { key = "flow", get = function() return F.flowButton() end }, -- GF-UI-AB (nil on the other pages)
     { key = "bell", get = function() return ns.NotifyUI and ns.NotifyUI.button() end },
 })
 
@@ -283,7 +288,10 @@ H.register("recipes", {
     { key = "recipes_active", get = function() return withLabel(ns.Recipes.activeCheck) end },
     { key = "recipes_fee", get = function() return ns.Recipes.feeChoice end },
     { key = "recipes_crafter", get = function() return ns.Recipes.crafterChoice end },
-    { key = "recipes_list", area = function() return panel("recipes"), 20, -118, 1040, 536 end },
+    { key = "recipes_list", area = function() return panel("recipes"), 20, -118, ns.Recipes.ROW_WIDTH + 20, 536 end },
+    { key = "recipes_detail", get = function() local d = ns.Recipes.detail; return d and { d.icon, d.name, d.matHead, d.mats, d.descHead, d.descScroll, d.hint } end },
+    { key = "recipes_people", get = function() local d = ns.Recipes.detail; return d and { d.whoHead, d.crafters } end },
+    { key = "recipes_order", get = function() local d = ns.Recipes.detail; return d and d.order end },
 })
 
 H.POPUP[ns.OrdersUI.PROPOSE_NAME] = "proposal"

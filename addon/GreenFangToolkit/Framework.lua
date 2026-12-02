@@ -510,6 +510,8 @@ local function placeInfo()
     local sync = F.SHOW_SYNC_STATUS
     if sync and not b.sig then return nil end
     local room = F.PANEL_WIDTH - F.INFO_RIGHT - (window.subTabsRight or 0) - F.INFO_GAP
+    -- GF-UI-AB: with 流程 in the row, the text keeps to the room right of it.
+    if window.flow and window.flow:IsShown() then room = math.min(room, F.FLOW_INFO_W) end
     local v = F.versionText()
     local text = ""
     local tries = { v }
@@ -577,6 +579,63 @@ function F.refreshInfo()
 end
 function F.infoButton() return window and window.info or nil end
 
+---------------------------------------------------------------------------
+-- GF-UI-AB (owner 2026-12-02): 「流程」, one button in the sub-tab row, at the
+-- same place on every page that has one (a def with flow = a FlowText key:
+-- 製作委託, 綠皮調貨所, 臨時黑箱): right of the sub-tabs, left of the
+-- version (FLOW_INFO_W kept for it). The page's own rows stay as they were;
+-- 說明 (the title line) frames the parts, 流程 tells the steps. A press opens
+-- the card under it (FlowText.toggle), a second press or ESC closes it;
+-- another page or the window closing closes it too.
+---------------------------------------------------------------------------
+
+F.FLOW_ICON = "quest"
+F.FLOW_INFO_W = 96 -- the version's room, right of 流程
+F.FLOW_GAP = 12
+
+local function flowButton()
+    if window.flow then return window.flow end
+    local FT = ns.FlowText
+    local b = ns.OrdersUI.textButton(window.subBar, ns.GameIcons.markup(F.FLOW_ICON, 20) .. " " .. FT.BUTTON_TEXT,
+        function(self) if self.flowKey then ns.FlowText.toggle(self.flowKey, self) end end)
+    b:SetPoint("TOPRIGHT", window.subBar, "TOPRIGHT", -(F.INFO_RIGHT + F.FLOW_INFO_W + F.FLOW_GAP), 0)
+    b.tip = FT.BUTTON_TIP
+    b:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_BOTTOMLEFT")
+        GameTooltip:AddLine(ns.FlowText.BUTTON_TEXT, 1, 1, 1)
+        GameTooltip:AddLine(self.tip, 0.85, 0.85, 0.85, true)
+        GameTooltip:Show()
+    end)
+    b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    b:Hide()
+    window.flow = b
+    window:HookScript("OnHide", function() if ns.FlowText then ns.FlowText.closeAll() end end)
+    return b
+end
+
+-- Show 流程 for the open page (or hide it); a card of another page closes.
+local function placeFlow()
+    local def = currentId and byId[currentId]
+    local key = def and def.flow
+    local FT = ns.FlowText
+    if not (key and FT and FT.TITLE[key] and ns.OrdersUI) then
+        if window.flow then window.flow.flowKey = nil; window.flow:Hide() end
+        if FT then FT.closeAll() end
+        return nil
+    end
+    local b = flowButton()
+    b.flowKey = key
+    b:Show()
+    FT.closeAll(key)
+    return b
+end
+F.placeFlow = placeFlow
+-- The 流程 button when it is shown (說明 frames it), else nil.
+function F.flowButton()
+    local b = window and window.flow
+    return b and b:IsShown() and b or nil
+end
+
 -- The sub-tab row: one tab per page of the open entry; the open page is the
 -- chosen one (gold) and cannot be pressed (it does not light up either).
 local function rebuildSubTabs(key)
@@ -606,6 +665,7 @@ local function rebuildSubTabs(key)
         b:Show()
     end
     window.subTabsRight = x - 8 -- GF-UI-L: the version text keeps clear of the tabs
+    placeFlow() -- GF-UI-AB (before the version: it keeps the room right of 流程)
     placeInfo()
     return pages
 end

@@ -1201,6 +1201,9 @@ local function whoText(v, list)
 end
 local function subText(v)
     if v.state == "rejected" and v.decision and v.decision.reason ~= "" then return "拒絕原因：" .. v.decision.reason end
+    -- GF-012-E: 「the reason」 (the state column says 已退回; a 15-character
+    -- reason with a prefix would be cut on a 4-digit row).
+    if v.state == "withdrawn" and v.withdraw and v.withdraw.reason ~= "" then return "「" .. v.withdraw.reason .. "」" end
     if (v.note or "") ~= "" then return "備註：" .. v.note end
     return nil
 end
@@ -1219,12 +1222,13 @@ local function drawList(key, rows)
             r.set(v.itemID, v.qty, { stripe = L.offset + i, sub = subText(v) })
             r.who:SetText(whoText(v, key))
             r.purpose:SetText(R().PURPOSE_NAME[v.purpose] or "")
-            r.state:SetText(R().STATE_NAME[v.state] or v.state)
+            r.state:SetText(R().stateText(v))
             local col = R().CLOSED[v.state] and ns.COLOR.disabled or { 1, 1, 1 }
             r.state:SetTextColor(col[1], col[2], col[3])
             r.ago:SetText(ns.Recipes.agoText(v.at or v.created))
             local acts = R().actions(v)
-            -- Two buttons at most (核准 + 拒絕, or one): the last one is at the right end.
+            -- Two buttons at most (核准 + 拒絕, 退回 + 已交付, 已收到 + 沒收到, or
+            -- one): the last one is at the right end.
             local b = { r.b1, r.b2 }
             local first = #acts >= 2 and 1 or 2
             for j, btn in ipairs(b) do
@@ -1279,12 +1283,20 @@ function UI.reqSay(result)
     return result
 end
 
--- A row's button. 拒絕 asks for a reason (may be empty); 已交付 and 取消 ask first.
+-- A row's button. 拒絕 and 退回 ask for a reason (may be empty) in a window
+-- that says what happens; 已交付, 沒收到 and 取消 ask first.
+UI.NOT_RECEIVED_ASK = "確定沒收到 %s 嗎？會提醒保管人 %s 再交付"
 function UI.reqAction(v, act)
     local Rq = R()
     if act == "approve" then return UI.reqSay(Rq.approve(v.key)) end
     if act == "received" then return UI.reqSay(Rq.received(v.key)) end
     if act == "reject" then return UI.openReason(v) end
+    if act == "withdraw" then return UI.openReason(v, "withdraw") end
+    if act == "notreceived" then
+        W().confirm(string.format(UI.NOT_RECEIVED_ASK, Rq.itemText(v), Rq.nameOf(v.keeper)),
+            function() UI.reqSay(Rq.notReceived(v.key)) end)
+        return "confirm"
+    end
     if act == "deliver" then
         W().confirm(string.format("確定已經把 %s 交給 %s 了嗎？", Rq.itemText(v), Rq.nameOf(v.req)),
             function() UI.reqSay(Rq.deliver(v.key)) end)
@@ -1438,16 +1450,21 @@ end
 
 ---------------------------------------------------------------------------
 -- GF-012-D: 拒絕's reason (one popup, reused; the reason may be empty).
+-- GF-012-E: the same window for 退回 (mode "withdraw"), saying what happens.
 ---------------------------------------------------------------------------
 
 UI.REASON_NAME = "GreenFangToolkit_BankReason"
+UI.REASON_MODE = {
+    reject = { title = "拒絕申領", yes = "拒絕", tell = nil },
+    withdraw = { title = "退回申領", yes = "退回", tell = "退回後預留的數量放回可申領，這筆申領結束" },
+}
 
-function UI.openReason(v)
+function UI.openReason(v, mode)
     if ns.inCombat() or not v then return nil end
     local f = UI.reason
     if not f then
         local O = ns.OrdersUI
-        f = ns.popupWindow(UI.REASON_NAME, 520, 210)
+        f = ns.popupWindow(UI.REASON_NAME, 520, 236)
         f:SetPoint("CENTER", 0, 80)
         f:EnableMouse(true)
         ns.exclusivePopup(f)
@@ -1464,10 +1481,16 @@ function UI.openReason(v)
         f.hint = ns.freeText(f:CreateFontString(nil, "ARTWORK", ns.DISABLED_FONT))
         f.hint:SetPoint("TOPLEFT", f, "TOPLEFT", X, -128)
         f.hint:SetText("可以不填")
+        f.tell = ns.freeText(f:CreateFontString(nil, "ARTWORK", ns.DISABLED_FONT))
+        f.tell:SetPoint("TOPLEFT", f, "TOPLEFT", O.FIELD_X, -156)
+        f.tell:SetWidth(470); f.tell:SetJustifyH("LEFT")
+        if f.tell.SetWordWrap then f.tell:SetWordWrap(false) end
         f.yes = O.textButton(f, "拒絕", function()
             local key = f.key
             f:Hide()
-            if key then UI.reqSay(R().reject(key, f.box:GetText())) end
+            if not key then return end
+            if f.mode == "withdraw" then UI.reqSay(R().withdraw(key, f.box:GetText()))
+            else UI.reqSay(R().reject(key, f.box:GetText())) end
         end, 90)
         f.yes:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -20, 16)
         f.no = O.textButton(f, "取消", function() f:Hide() end, 90)
@@ -1476,6 +1499,11 @@ function UI.openReason(v)
         UI.reason = f
     end
     f.key = v.key
+    f.mode = mode == "withdraw" and "withdraw" or "reject"
+    local M = UI.REASON_MODE[f.mode]
+    if f.TitleText then f.TitleText:SetText(M.title) end
+    f.yes:SetText(M.yes)
+    f.tell:SetText(M.tell or "")
     f.what:SetText(R().itemText(v) .. "（申請人 " .. R().nameOf(v.req) .. "）")
     f.box:SetText("")
     f:Show()
@@ -1499,6 +1527,7 @@ function UI.stockChanged() if panel and panel:IsShown() then UI.refresh() end en
 
 ns.Framework.register({
     id = UI.ID,
+    flow = "bank", -- GF-UI-AB: 流程 in the sub-tab row (FlowText.lua)
     title = "臨時黑箱",
     short = "黑箱",
     subTitle = "臨時黑箱",

@@ -606,18 +606,20 @@ function Recipes.rowsFor(index, skills, query, onlyGuid, opts)
     return out
 end
 
--- "測試甲、測試乙 +2" (online first, at most 3 names). GF-006-B (R-4.2): a
--- gold hammer in front of crafters who are taking orders.
+-- GF-006-H (owner 0.16.36: three names did not fit, the third became 「、…」):
+-- the first crafter (taking orders and online first: the list is sorted so)
+-- and 「等 N 人」 (N = everyone, the first included); one crafter: the name
+-- alone. The whole list is in the detail pane. GF-006-B (R-4.2): a gold
+-- hammer in front of a crafter who is taking orders.
 function Recipes.crafterText(list, skill)
-    local names = {}
-    for i = 1, math.min(3, #list) do
-        local hammer = ns.Orders and skill and ns.Orders.isActive(list[i].guid, skill)
-        names[i] = (hammer and (ns.OrdersUI.tex("hammer", 16) .. " ") or "") .. ns.shortName(list[i].name)
-    end
-    local text = table.concat(names, "、")
-    if #list > 3 then text = text .. " +" .. (#list - 3) end
+    local first = list and list[1]
+    if not first then return "" end
+    local hammer = ns.Orders and skill and ns.Orders.isActive(first.guid, skill)
+    local text = (hammer and (ns.OrdersUI.tex("hammer", 16) .. " ") or "") .. ns.shortName(first.name)
+    if #list > 1 then text = text .. string.format(Recipes.MORE_TEXT, #list) end
     return text
 end
+Recipes.MORE_TEXT = " 等 %d 人"
 
 -- Online crafters other than this character (online first already).
 function Recipes.onlineCrafters(list)
@@ -891,9 +893,11 @@ function Recipes.whisperItems(data)
     return items
 end
 
--- A click on a row (GF-001-D20): Shift = link in chat; my own recipe =
--- open it in my profession window, else (or when that does not work) the
--- recipe pinned; right button = whisper menu.
+-- A click on a row (GF-001-D20): Shift = link in chat; right button = the
+-- menu (下單, 尋找圖紙, whispers). GF-006-H (owner 0.16.36: the pinned recipe
+-- window covered the list): a plain click selects the row and the detail
+-- pane on the right shows it; nothing pops up (my own recipe opens from the
+-- pane's 「製作」 instead of on the click).
 function Recipes.click(row, button)
     local data = row and row.data
     if not data then return "none" end
@@ -909,16 +913,32 @@ function Recipes.click(row, button)
     if type(IsShiftKeyDown) == "function" and IsShiftKeyDown() then
         return Recipes.insertLink(data.id) and "link" or "none"
     end
-    if data.mine and Recipes.openOwn(data.id) then return "open" end
-    return Recipes.showDetail(data.id, row) and "detail" or "none"
+    Recipes.select(data)
+    return "select"
 end
 
-Recipes.ROW_WIDTH = 1030 -- GF-002-E: the wider window
+-- GF-006-H (owner 0.16.36): the list on the left, a fixed detail pane on
+-- the right (no pop-ups). Page 1100 px: list rows 686 px from x 20 (the
+-- scroll bar after them), the pane 330 px from x 746 to 1076.
+Recipes.ROW_WIDTH = 686
+Recipes.DETAIL_X, Recipes.DETAIL_W = 746, 330
 local function newRow(i)
     local row = CreateFrame("Button", nil, content)
     row:SetSize(Recipes.ROW_WIDTH, ROW_HEIGHT)
     row.bg = row:CreateTexture(nil, "BACKGROUND")
     row.bg:SetAllPoints()
+    -- GF-006-H: the chosen row: the warm fill and a brass bar on its left (as
+    -- the game's trade skill window keeps one highlight on the chosen row).
+    row.selFill = row:CreateTexture(nil, "BACKGROUND", nil, 1)
+    row.selFill:SetAllPoints()
+    ns.Theme.color(row.selFill, ns.Theme.C.selFill)
+    row.selFill:Hide()
+    row.selBar = row:CreateTexture(nil, "BORDER")
+    row.selBar:SetPoint("TOPLEFT", row, "TOPLEFT", 0, 0)
+    row.selBar:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", 0, 0)
+    row.selBar:SetWidth(3)
+    ns.Theme.color(row.selBar, ns.Theme.C.selLine)
+    row.selBar:Hide()
     -- Hover: a light highlight under the text; the row stays readable.
     if row.SetHighlightTexture then
         row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
@@ -928,12 +948,12 @@ local function newRow(i)
     row.icon:SetPoint("LEFT", row, "LEFT", 6, 0)
     row.name = row:CreateFontString(nil, "ARTWORK", ns.LABEL_FONT)
     row.name:SetPoint("LEFT", row, "LEFT", 40, 0)
-    row.name:SetWidth(300)
+    row.name:SetWidth(Recipes.COL_WHO - 40 - 8) -- GF-006-H: a long name ends in 「…」; the pane has it whole
     row.name:SetJustifyH("LEFT")
     row.name:SetWordWrap(false)
     row.who = row:CreateFontString(nil, "ARTWORK", ns.LABEL_FONT)
     row.who:SetPoint("LEFT", row, "LEFT", Recipes.COL_WHO, 0)
-    row.who:SetWidth(Recipes.COL_FEE - Recipes.COL_WHO - 12)
+    row.who:SetWidth(Recipes.COL_FEE - Recipes.COL_WHO - 8)
     row.who:SetJustifyH("LEFT")
     row.who:SetWordWrap(false)
     -- GF-002-E: 工錢 (the crafter's quote, R-4.4) and a visible 下單 / 我的工錢 button.
@@ -941,9 +961,9 @@ local function newRow(i)
     row.feeTex:SetPoint("LEFT", row, "LEFT", Recipes.COL_FEE, 0)
     row.fee = ns.freeText(row:CreateFontString(nil, "ARTWORK", ns.LABEL_FONT))
     row.fee:SetPoint("LEFT", row, "LEFT", Recipes.COL_FEE + 22, 0)
-    row.fee:SetWidth(Recipes.COL_BUTTON - Recipes.COL_FEE - 22 - 12) -- GF-UI-C: never under 下單
+    row.fee:SetWidth(Recipes.COL_BUTTON - Recipes.COL_FEE - 22 - 8) -- GF-UI-C: never under 下單
     row.fee:SetJustifyH("LEFT")
-    row.order = ns.OrdersUI.textButton(row, "我的工錢", function(self) Recipes.pressOrder(self:GetParent() or self.row) end, 104)
+    row.order = ns.OrdersUI.textButton(row, "我的工錢", function(self) Recipes.pressOrder(self:GetParent() or self.row) end, nil, Recipes.ORDER_W)
     row.order.row = row
     row.order:SetPoint("LEFT", row, "LEFT", Recipes.COL_BUTTON, 0)
     -- GF-009-10: 「尋找圖紙」 (a recipe-item icon after 下單), only when it applies.
@@ -970,36 +990,94 @@ local function newRow(i)
     row.pattern:Hide()
     row:EnableMouse(true)
     if row.RegisterForClicks then row:RegisterForClicks("LeftButtonUp", "RightButtonUp") end
-    row:SetScript("OnEnter", function(self)
-        local data = self.data
-        if not data then return end
-        ns.Widgets.rowTip(self) -- GF-UI-P: next to the mouse, beside the row (was next to the name)
-        local shown = false
-        if type(GameTooltip.SetSpellByID) == "function" then
-            shown = pcall(GameTooltip.SetSpellByID, GameTooltip, data.id)
-        end
-        if not shown then GameTooltip:AddLine(data.name) end
-        GameTooltip:AddLine(" ")
-        GameTooltip:AddLine("會做的人", 1, 0.82, 0)
-        for _, m in ipairs(data.crafters) do
-            local c = m.online and { 0.4, 1, 0.4 } or { 0.8, 0.8, 0.8 }
-            GameTooltip:AddLine(ns.shortName(m.name), c[1], c[2], c[3])
-        end
-        -- GF-UI-S: what the 選配方 window's tooltip said (the fee icons, the hammer, how to order).
-        for _, line in ipairs(Recipes.orderTipLines(data)) do GameTooltip:AddLine(line[1], line[2], line[3], line[4], true) end
-        if self.pattern and self.pattern:IsShown() then
-            GameTooltip:AddLine(" ")
-            GameTooltip:AddLine("右鍵或圖紙鈕：" .. ns.RecipeLink.LABEL, 1, 0.82, 0)
-        end
-        GameTooltip:Show()
-    end)
+    -- GF-006-H (owner 2026-12-02: 「滑鼠移動到配方上還是可以有基本子視窗，只是點選
+    -- 適用細節窗來看」): a basic tooltip (the game's recipe text: name,
+    -- materials, the item) outside the toolkit window, beside the row's height,
+    -- so it covers no row, no 下單 and not the detail pane. The crafters, fees
+    -- and how-to lines are in the pane, not here.
+    row:SetScript("OnEnter", function(self) Recipes.showRowTip(self) end)
     row:SetScript("OnLeave", function() GameTooltip:Hide() end)
     row:SetScript("OnClick", function(self, button) Recipes.click(self, button) end)
     rowWidgets[i] = row
     return row
 end
-Recipes.COL_WHO, Recipes.COL_FEE, Recipes.COL_BUTTON = 350, 720, 900
-Recipes.COL_PATTERN, Recipes.PATTERN_SIZE = 1006, 22 -- GF-009-10: after 下單 (900 + 104), inside ROW_WIDTH
+-- GF-006-H: icon 6 | name 40 (150) | 會做的人 198 (196: a hammer, a 6-character
+-- name and 「等 NN 人」) | 工錢 402 (coin 18 + 148, as before) | 下單 580 (80:
+-- 「我的工錢」 fits) | 尋找圖紙 664 (22) = 686.
+Recipes.COL_WHO, Recipes.COL_FEE, Recipes.COL_BUTTON = 198, 402, 580
+Recipes.ORDER_W = 80
+Recipes.COL_PATTERN, Recipes.PATTERN_SIZE = 664, 22 -- GF-009-10: after 下單 (580 + 80 + 4), inside ROW_WIDTH
+
+-- GF-006-H: the row's basic tooltip. Lines: the game's own (GameTooltip:
+-- SetSpellByID: the recipe's name, materials and the item, as the old
+-- tooltip began), else the name and the materials the toolkit knows; then
+-- one line 「點一下在右邊看細節」. No crafters, no fees, no how-to lines.
+Recipes.ROW_TIP_HINT = "點一下在右邊看細節"
+Recipes.TIP_GAP = 6
+function Recipes.showRowTip(row)
+    local data = row and row.data
+    if not data then return nil end
+    GameTooltip:SetOwner(row, "ANCHOR_NONE")
+    local shown = false
+    if type(GameTooltip.SetSpellByID) == "function" then shown = pcall(GameTooltip.SetSpellByID, GameTooltip, data.id) end
+    -- The client knew nothing yet (no line): the toolkit's own lines instead.
+    if shown and type(GameTooltip.NumLines) == "function" then
+        local okn, n = pcall(GameTooltip.NumLines, GameTooltip)
+        if not (okn and ns.num(n) and n > 0) then shown = false end
+    end
+    if not shown then
+        GameTooltip:AddLine(data.name, 1, 1, 1)
+        local r = ns.Prices and ns.Prices.cachedReagents(data.id) -- never asks the guild on a hover
+        for _, x in ipairs(r and r.list or {}) do
+            GameTooltip:AddLine((ns.OrdersUI.itemName(x.id) or ("#" .. x.id)) .. "  " .. x.n, 0.85, 0.85, 0.85)
+        end
+    end
+    GameTooltip:AddLine(Recipes.ROW_TIP_HINT, 1, 0.82, 0)
+    GameTooltip:Show()
+    row.tipSide = Recipes.placeRowTip(row, GameTooltip)
+    return row.tipSide
+end
+
+-- Where: left of the toolkit window when the screen has room there, else
+-- right of it, at the row's height (the tooltip's middle on the row's middle;
+-- kept on the screen). Only when neither side has room (the window as wide
+-- as the screen): beside the row as every other list (Widgets.rowTip).
+-- Returns "left", "right" or "row".
+local function numOf(o, m)
+    local f = o and o[m]
+    if type(f) ~= "function" then return nil end
+    local okv, v = pcall(f, o)
+    return okv and ns.num(v) or nil
+end
+function Recipes.placeRowTip(row, tip)
+    tip = tip or GameTooltip
+    local win = _G[ns.Framework.WINDOW_NAME]
+    local wl, wr = numOf(win, "GetLeft"), numOf(win, "GetRight")
+    local rt, rb = numOf(row, "GetTop"), numOf(row, "GetBottom")
+    local sw = numOf(UIParent, "GetWidth")
+    local ws, us = numOf(win, "GetEffectiveScale") or 1, numOf(UIParent, "GetEffectiveScale") or 1
+    local rs, ts = numOf(row, "GetEffectiveScale") or ws, numOf(tip, "GetEffectiveScale") or us
+    local tw = numOf(tip, "GetWidth") or 0
+    if tip.SetClampedToScreen then tip:SetClampedToScreen(true) end
+    tip:ClearAllPoints()
+    if wl and wr and rt and rb and sw and ws > 0 and us > 0 and ts > 0 then
+        local gap = Recipes.TIP_GAP
+        local need = (tw + gap) * ts / us              -- the tooltip in UIParent units
+        local left, right = wl * ws / us, sw - wr * ws / us
+        local y = (rt + rb) / 2 * rs / ts              -- the row's middle, in the tooltip's units
+        if left >= need then
+            tip:SetPoint("RIGHT", UIParent, "BOTTOMLEFT", wl * ws / ts - gap, y)
+            return "left"
+        elseif right >= need then
+            tip:SetPoint("LEFT", UIParent, "BOTTOMLEFT", wr * ws / ts + gap, y)
+            return "right"
+        end
+    end
+    -- Widgets.rowTip's place (not rowTip itself: its SetOwner would clear the lines).
+    local p = ns.Widgets.tipPlace(row, tip)
+    tip:SetPoint(p.point, row, p.relPoint, p.x, p.y)
+    return "row"
+end
 
 -- The row button: 下單 when someone else can make it, else 我的工錢 for my own recipe.
 -- GF-UI-B: in the order test mode (同步與診斷 → 測試) my own recipe can be ordered too.
@@ -1029,6 +1107,9 @@ Recipes.ORDER_HINT = "按右邊的「下單」：開始下單"
 -- people: the one picked in 工匠, else the only crafter (not me) a name search
 -- found. nil = the order popup chooses as before.
 function Recipes.pickedCrafter(data)
+    -- GF-006-H: the crafter chosen in the detail pane, for that recipe.
+    local pick = Recipes.detailPick(data)
+    if pick then return pick end
     if current.guid and current.guid ~= ns.Data.player().guid then
         for _, m in ipairs((data and data.crafters) or {}) do
             if m.guid == current.guid then return Share.authorOf(m.guid) end
@@ -1132,27 +1213,39 @@ end
 -- there), online first, then by name. Cached on the index table.
 Recipes.CRAFTER_ALL = "全部"
 local crafterOpts = setmetatable({}, { __mode = "k" })
+-- GF-006-H (owner 2026-12-02: 「如果配方很多人都會，篩選器是否需要調整?」):
+-- the ones taking orders (any profession, a hammer in front) and online come
+-- first: taking orders and online, taking orders, online, the rest; then by
+-- name. The list itself shows W.DROP_ROWS lines and scrolls (wheel, up / down),
+-- kept on the screen, however many members. Cached on the index and the
+-- order ledger's version (taking orders changes without a new index).
 function Recipes.crafterOptions(index)
     if not index then return { { value = nil, text = Recipes.CRAFTER_ALL } } end
+    local O = ns.Orders
+    local lv = O and O.ledger and O.ledger.version or 0
     local cached = crafterOpts[index]
-    if cached then return cached end
+    if cached and cached.lv == lv then return cached.list end
     local seen, list = {}, {}
     for _, p in pairs(index) do
         for _, m in ipairs(p.crafters or {}) do
             if m.guid and not seen[m.guid] then
                 seen[m.guid] = true
-                list[#list + 1] = { value = m.guid, text = ns.shortName(m.name), online = m.online == true,
+                local active = O and O.isActiveAny(m.guid) or false
+                list[#list + 1] = { value = m.guid, online = m.online == true, active = active,
+                    text = (active and (ns.OrdersUI.tex("hammer", 16) .. " ") or "") .. ns.shortName(m.name),
                     key = Recipes.crafterKey(m.name) }
             end
         end
     end
+    local function rank(it) return (it.active and 0 or 2) + (it.online and 0 or 1) end
     table.sort(list, function(a, b)
-        if a.online ~= b.online then return a.online end
+        local ra, rb = rank(a), rank(b)
+        if ra ~= rb then return ra < rb end
         if a.key ~= b.key then return a.key < b.key end
         return a.value < b.value
     end)
     table.insert(list, 1, { value = nil, text = Recipes.CRAFTER_ALL })
-    crafterOpts[index] = list
+    crafterOpts[index] = { lv = lv, list = list }
     return list
 end
 
@@ -1205,6 +1298,9 @@ function Recipes.layoutRows()
                 local pattern = RL and RL.canFind(data, ctx) or nil
                 row.pattern.itemID = pattern
                 if pattern then row.pattern:Show() else row.pattern:Hide() end
+                local chosen = Recipes.isSelected(data)
+                if chosen then row.selFill:Show(); row.selBar:Show() else row.selFill:Hide(); row.selBar:Hide() end
+                if row.LockHighlight then if chosen then row:LockHighlight() else row:UnlockHighlight() end end
                 row:Show()
             else
                 row:Hide(); row.data = nil
@@ -1213,6 +1309,7 @@ function Recipes.layoutRows()
     end
 end
 function Recipes.rowFrames() return rowWidgets end
+function Recipes.scrollFrame() return scroll end -- GF-006-H (tests: scroll to a row)
 -- All rows of the current list (offline tests).
 function Recipes.shownRows() return shownRows end
 
@@ -1242,6 +1339,7 @@ function Recipes.refresh()
         shownRows = {}
         content:SetHeight(1)
         Recipes.layoutRows()
+        Recipes.syncDetail()
         setEmpty(Recipes.BUILDING_TEXT)
         filterLine:SetText("")
         clearFilter:Hide()
@@ -1315,6 +1413,7 @@ function Recipes.refresh()
     end
     filterLine:SetText(#chosen > 0 and string.format("%d 個配方", #rows) or "")
     clearFilter:Hide()
+    Recipes.syncDetail()
 end
 
 Recipes.SEARCH_DELAY = 0.15
@@ -1362,6 +1461,387 @@ local FILTER_Y2 = FILTER_Y - 38
 -- further (room for 4 characters); check boxes at the column's x.
 Recipes.COLS, Recipes.CONTROL_DX = { 22, 272, 522, 772 }, 80
 Recipes.CRAFTER_W = 130
+
+---------------------------------------------------------------------------
+-- GF-006-H (owner 0.16.36: 「讓右邊有一個細節窗 點選時，不在用子視窗，而是為有
+-- 定的細節顯示在細節窗 那邊也可以顯示所有會做的工匠，因為人數可能很多」): the
+-- detail pane, fixed on the right of the list (not a pop-up). A click on a
+-- row shows that recipe: icon and name, profession, materials (count and how
+-- many are in my bags), the game's text of the recipe, every crafter (online
+-- and taking orders first, each with their fee; a click picks one), and
+-- 「下單」 (to the crafter picked, else as the row's 「下單」). The item's own
+-- tooltip only on the product and material icons in the pane.
+-- As the game's trade skill window and Skillet-Classic: one chosen row, a
+-- detail part beside it, the materials with what I have.
+---------------------------------------------------------------------------
+
+Recipes.DETAIL_Y, Recipes.DETAIL_H = -118, 538 -- 680 px page: from under the filters to 24 px above the bottom
+Recipes.DETAIL_ROW_H = 26
+Recipes.DETAIL_MATS, Recipes.DETAIL_CRAFTERS = 4, 5 -- rows in view; more scroll
+Recipes.DETAIL_TEXT = {
+    hint = "點左邊的配方看細節",
+    mats = "材料（背包／需要）", desc = "說明", who = "會做的人（%d）",
+    bag = "%d/%d", need = "需 %d", matsUnknown = "還不知道要哪些材料：已向線上會友詢問",
+    noDesc = "遊戲沒有給這個配方的說明",
+    picked = "下單給：%s", pickHint = "點一位工匠＝指定他；再點一次取消",
+}
+local detail -- the pane
+-- The chosen recipe (id + skill: the same recipe can be in two professions'
+-- lists), its row data, the crafter picked (GUID) and the two scroll offsets.
+local sel = { matOffset = 0, crafterOffset = 0 }
+Recipes.selection = sel
+
+function Recipes.isSelected(data)
+    return data ~= nil and sel.id ~= nil and sel.id == data.id and sel.skill == data.skill
+end
+
+function Recipes.select(data)
+    if not data then
+        sel.id, sel.skill, sel.data, sel.pick = nil, nil, nil, nil
+    else
+        if not Recipes.isSelected(data) then sel.pick, sel.matOffset, sel.crafterOffset = nil, 0, 0 end
+        sel.id, sel.skill, sel.data = data.id, data.skill, data
+    end
+    Recipes.layoutRows()
+    Recipes.fillDetail()
+    return sel.data
+end
+
+-- The author to order from when this row is the chosen one and a crafter is
+-- picked in the pane (myself only in the order test mode).
+function Recipes.detailPick(data)
+    if not (data and sel.pick and Recipes.isSelected(data)) then return nil end
+    for _, m in ipairs(data.crafters or {}) do
+        if m.guid == sel.pick then
+            if m.self and not (ns.Orders and ns.Orders.testOn()) then return nil end
+            return Share.authorOf(m.guid)
+        end
+    end
+    return nil
+end
+
+-- After a redraw of the list: the chosen recipe's new row data, or nothing
+-- when a filter or the search took it out (the pane empties).
+function Recipes.syncDetail()
+    if sel.id then
+        local found
+        for _, d in ipairs(shownRows) do
+            if d.id == sel.id and d.skill == sel.skill then found = d; break end
+        end
+        if not found then
+            sel.id, sel.skill, sel.data, sel.pick = nil, nil, nil, nil
+        else
+            sel.data = found
+            if sel.pick then
+                local still = false
+                for _, m in ipairs(found.crafters) do if m.guid == sel.pick then still = true; break end end
+                if not still then sel.pick = nil end
+            end
+        end
+    end
+    Recipes.fillDetail()
+end
+
+-- The game's text of a recipe (what the old row tooltip showed under the
+-- name): the tooltip data when the client has it, else the spell's
+-- description; "" when neither (asked again next time).
+local descCache = {}
+function Recipes.description(id)
+    if not id then return "" end
+    if descCache[id] then return descCache[id] end
+    local lines = {}
+    local TI = rawget(_G, "C_TooltipInfo")
+    if type(TI) == "table" and type(TI.GetSpellByID) == "function" then
+        local okTip, info = pcall(TI.GetSpellByID, id)
+        if okTip and type(info) == "table" and type(info.lines) == "table" then
+            for i, l in ipairs(info.lines) do
+                local t = type(l) == "table" and l.leftText
+                if i > 1 and type(t) == "string" and t ~= "" then lines[#lines + 1] = t end
+            end
+        end
+    end
+    if #lines == 0 then
+        local f = (type(C_Spell) == "table" and C_Spell.GetSpellDescription) or rawget(_G, "GetSpellDescription")
+        local d = type(f) == "function" and ns.call(f, id) or nil
+        if type(d) == "string" and d ~= "" then lines[1] = d end
+    end
+    local text = table.concat(lines, "\n")
+    if text ~= "" then descCache[id] = text end
+    return text
+end
+
+-- Orders.onCustom stored a material list a member sent (OrdersUI.reagentsArrived).
+function Recipes.reagentsArrived(recipe)
+    if detail and sel.data and sel.id == recipe then Recipes.fillDetail(); return true end
+    return false
+end
+
+local function itemTip(owner, itemID, spellID)
+    GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
+    local shown = false
+    if itemID and type(GameTooltip.SetItemByID) == "function" then shown = pcall(GameTooltip.SetItemByID, GameTooltip, itemID) end
+    if not shown and spellID and type(GameTooltip.SetSpellByID) == "function" then shown = pcall(GameTooltip.SetSpellByID, GameTooltip, spellID) end
+    if not shown then GameTooltip:AddLine(owner.fullName or ("#" .. tostring(itemID or spellID or "?"))) end
+    GameTooltip:Show()
+end
+
+local function detailText(f, font, x, y, w, wrap)
+    local fs = f:CreateFontString(nil, "ARTWORK", font or ns.LABEL_FONT)
+    fs:SetPoint("TOPLEFT", f, "TOPLEFT", x, y)
+    if w then fs:SetWidth(w) end
+    fs:SetJustifyH("LEFT")
+    if not wrap then ns.freeText(fs) end
+    return fs
+end
+
+function Recipes.buildDetail(p)
+    local f = CreateFrame("Frame", nil, p)
+    f:SetPoint("TOPLEFT", p, "TOPLEFT", Recipes.DETAIL_X, Recipes.DETAIL_Y)
+    f:SetSize(Recipes.DETAIL_W, Recipes.DETAIL_H)
+    f.gfEdges = ns.Theme.border(f, ns.Theme.C.line, "BORDER")
+    local X, IW, RH = 10, Recipes.DETAIL_W - 20, Recipes.DETAIL_ROW_H
+    local TX = Recipes.DETAIL_TEXT
+    local ROW_W = IW - 14 -- rows; their scroll bar after them
+    f.parts = {}
+    local function part(w) f.parts[#f.parts + 1] = w; return w end
+    f.hint = f:CreateFontString(nil, "ARTWORK", ns.DISABLED_FONT)
+    f.hint:SetPoint("TOP", f, "TOP", 0, -220)
+    f.hint:SetText(TX.hint)
+    -- Icon (the product's own tooltip; Shift-click: the recipe in chat), name, profession.
+    f.icon = part(CreateFrame("Button", nil, f))
+    f.icon:SetSize(32, 32)
+    f.icon:SetPoint("TOPLEFT", f, "TOPLEFT", X, -10)
+    f.icon.tex = f.icon:CreateTexture(nil, "ARTWORK")
+    f.icon.tex:SetAllPoints()
+    f.icon:SetScript("OnEnter", function(self) itemTip(self, self.itemID, self.spellID) end)
+    f.icon:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    f.icon:SetScript("OnClick", function(self)
+        if self.spellID and type(IsShiftKeyDown) == "function" and IsShiftKeyDown() then Recipes.insertLink(self.spellID) end
+    end)
+    f.name = part(detailText(f, ns.LABEL_FONT, X + 40, -8, IW - 40, true))
+    if f.name.SetMaxLines then f.name:SetMaxLines(2) end
+    f.prof = part(detailText(f, ns.DISABLED_FONT, X + 40, -48, IW - 40))
+    -- 材料: icon (its tooltip), the name, 「背包/需要」 (red when short; as the
+    -- game's trade skill window: have / need). The count never shares the
+    -- name's width, so a long name ending in 「…」 keeps it.
+    f.matHead = part(detailText(f, ns.FIELD_FONT, X, -76))
+    f.matHead:SetText(TX.mats)
+    f.mats = {}
+    for k = 1, Recipes.DETAIL_MATS do
+        local r = CreateFrame("Frame", nil, f)
+        r:SetSize(ROW_W, RH - 2)
+        r:SetPoint("TOPLEFT", f, "TOPLEFT", X, -98 - (k - 1) * RH)
+        r.icon = CreateFrame("Button", nil, r)
+        r.icon:SetSize(22, 22)
+        r.icon:SetPoint("LEFT", r, "LEFT", 0, 0)
+        r.icon.tex = r.icon:CreateTexture(nil, "ARTWORK")
+        r.icon.tex:SetAllPoints()
+        r.icon:SetScript("OnEnter", function(self) itemTip(self, self.itemID) end)
+        r.icon:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        r.name = detailText(r, ns.LABEL_FONT, 28, -3, ROW_W - 28 - 76)
+        r.count = detailText(r, ns.LABEL_FONT, ROW_W - 72, -3, 72)
+        r.count:SetJustifyH("RIGHT")
+        f.mats[k] = r
+    end
+    f.matBar = ns.Widgets.scrollBar(f, Recipes.DETAIL_MATS * RH - 2, function(o) sel.matOffset = o; Recipes.fillDetail() end)
+    f.matBar:SetPoint("TOPLEFT", f, "TOPLEFT", X + ROW_W + 2, -98)
+    part(f.matBar)
+    f.matEmpty = detailText(f, ns.DISABLED_FONT, X, -100, ROW_W, true)
+    -- 說明: the game's text, wrapped, in a scroll frame of its own.
+    f.descHead = part(detailText(f, ns.FIELD_FONT, X, -208))
+    f.descHead:SetText(TX.desc)
+    f.descScroll = part(ns.createFrame("ScrollFrame", nil, f, "UIPanelScrollFrameTemplate"))
+    f.descScroll:SetPoint("TOPLEFT", f, "TOPLEFT", X, -230)
+    f.descScroll:SetSize(IW - 26, 62)
+    f.descChild = CreateFrame("Frame", nil, f.descScroll)
+    f.descChild:SetSize(IW - 26, 62)
+    f.descScroll:SetScrollChild(f.descChild)
+    f.desc = detailText(f.descChild, ns.LABEL_FONT, 0, 0, IW - 26, true)
+    -- 會做的人: every crafter, a row each (picked: the chosen-row fill).
+    f.whoHead = part(detailText(f, ns.FIELD_FONT, X, -302))
+    f.crafters = {}
+    for k = 1, Recipes.DETAIL_CRAFTERS do
+        local r = CreateFrame("Button", nil, f)
+        r:SetSize(ROW_W, RH - 2)
+        r:SetPoint("TOPLEFT", f, "TOPLEFT", X, -324 - (k - 1) * RH)
+        r.selFill = r:CreateTexture(nil, "BACKGROUND")
+        r.selFill:SetAllPoints()
+        ns.Theme.color(r.selFill, ns.Theme.C.selFill)
+        r.selFill:Hide()
+        if r.SetHighlightTexture then r:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD") end
+        r.hammer = r:CreateTexture(nil, "ARTWORK")
+        r.hammer:SetSize(16, 16)
+        r.hammer:SetPoint("LEFT", r, "LEFT", 2, 0)
+        r.name = detailText(r, ns.LABEL_FONT, 22, -3, 124)
+        r.fee = detailText(r, ns.LABEL_FONT, 150, -3, ROW_W - 150)
+        if r.RegisterForClicks then r:RegisterForClicks("LeftButtonUp", "RightButtonUp") end
+        r:SetScript("OnClick", function(self, button) Recipes.pickCrafter(self.member, button, self) end)
+        -- A short tooltip on the right of the window (never over the list): the
+        -- whole name and fee when a long one ends in 「…」, and what a click does.
+        r:SetScript("OnEnter", function(self) Recipes.crafterTip(self) end)
+        r:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        f.crafters[k] = r
+    end
+    f.crafterBar = ns.Widgets.scrollBar(f, Recipes.DETAIL_CRAFTERS * RH - 2, function(o) sel.crafterOffset = o; Recipes.fillDetail() end)
+    f.crafterBar:SetPoint("TOPLEFT", f, "TOPLEFT", X + ROW_W + 2, -324)
+    part(f.crafterBar)
+    -- The wheel over the rows scrolls them too.
+    local function wheel(w, bar)
+        if w.EnableMouseWheel then w:EnableMouseWheel(true) end
+        w:SetScript("OnMouseWheel", function(_, delta) bar.scrollBy(-(tonumber(delta) or 0)) end)
+    end
+    for _, r in ipairs(f.mats) do wheel(r, f.matBar) end
+    for _, r in ipairs(f.crafters) do wheel(r, f.crafterBar) end
+    f.pickLine = part(detailText(f, ns.DISABLED_FONT, X, -(Recipes.DETAIL_H - 62), IW))
+    -- Buttons: 尋找圖紙 (when it applies), 製作 (my own recipe), 下單 / 我的工錢.
+    f.order = part(ns.OrdersUI.textButton(f, "下單", function() Recipes.orderFromDetail() end, nil, Recipes.ORDER_W))
+    f.order:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -X, 10)
+    f.craft = part(ns.OrdersUI.textButton(f, Recipes.CRAFT_LABEL, function()
+        if sel.data then Recipes.openCraft(sel.data.skill, sel.data.id) end
+    end))
+    f.craft:SetPoint("RIGHT", f.order, "LEFT", -8, 0)
+    local RL = ns.RecipeLink
+    f.pattern = part(ns.OrdersUI.textButton(f, RL and RL.LABEL or "尋找圖紙", function()
+        if sel.data and ns.RecipeLink then ns.RecipeLink.find(sel.data) end
+    end))
+    f.pattern:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", X, 10)
+    -- An item's name arrived (Widgets asked the client): the materials again.
+    ns.Widgets.onItemAnswer(function() if detail and sel.data and ns.Framework.isModuleShown("recipes") then Recipes.fillDetail() end end)
+    detail = f
+    Recipes.detail = f
+    Recipes.fillDetail()
+    return f
+end
+
+function Recipes.crafterTip(row)
+    local m = row and row.member
+    if not m then return end
+    GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
+    GameTooltip:AddLine(ns.shortName(m.name), 1, 1, 1)
+    GameTooltip:AddLine(row.fee:GetText() or "", 1, 0.82, 0)
+    GameTooltip:AddLine(Recipes.DETAIL_TEXT.pickHint .. (m.online and not m.self and "；右鍵：密語" or ""), 0.85, 0.85, 0.85, true)
+    GameTooltip:Show()
+end
+
+-- Click on a crafter in the pane: pick (again: unpick); right button: 密語.
+function Recipes.pickCrafter(m, button, owner)
+    if not (m and sel.data) then return nil end
+    if button == "RightButton" then
+        if m.online and not m.self then
+            return ns.showMenu(owner, { { text = "密語 " .. ns.shortName(m.name), fn = function() Recipes.whisper(sel.data, m) end } }) and "menu" or nil
+        end
+        return nil
+    end
+    sel.pick = sel.pick ~= m.guid and m.guid or nil
+    Recipes.fillDetail()
+    return sel.pick
+end
+
+-- 下單 in the pane: the row's 下單 for the chosen recipe (the picked crafter
+-- comes in by Recipes.pickedCrafter).
+function Recipes.orderFromDetail()
+    if not sel.data then return nil end
+    return Recipes.pressOrder({ data = sel.data })
+end
+
+function Recipes.fillDetail()
+    local f = detail
+    if not f then return end
+    local data = sel.data
+    if not data then
+        for _, w in ipairs(f.parts) do w:Hide() end
+        for _, r in ipairs(f.mats) do r:Hide() end
+        for _, r in ipairs(f.crafters) do r:Hide() end
+        f.matEmpty:Hide()
+        f.hint:Show()
+        return
+    end
+    f.hint:Hide()
+    for _, w in ipairs(f.parts) do w:Show() end
+    local TX = Recipes.DETAIL_TEXT
+    Recipes.setIcon(f.icon.tex, data.id, data.skill)
+    f.icon.spellID = data.id
+    f.name:SetText(data.name)
+    f.prof:SetText(professionName(data.skill) or "")
+    -- Materials (the order form's list: cache, own schematic, or asked).
+    local P = ns.Prices
+    local r = P and P.reagents(data.id) or nil
+    f.icon.itemID = r and r.output or nil
+    f.icon.fullName = data.name
+    local list = r and r.list or {}
+    local n = Recipes.DETAIL_MATS
+    sel.matOffset = math.max(0, math.min(sel.matOffset or 0, math.max(0, #list - n)))
+    for k = 1, n do
+        local row, x = f.mats[k], list[sel.matOffset + k]
+        if x then
+            local name = ns.OrdersUI.itemName(x.id) or ("#" .. x.id)
+            ns.Icons.set(row.icon.tex, ns.Widgets.itemInfo(x.id).icon or "Interface\\Icons\\INV_Misc_QuestionMark")
+            row.icon.itemID, row.icon.fullName = x.id, name
+            row.name:SetText(name)
+            local have = ns.Delivery and ns.Delivery.countOf(x.id) or nil
+            row.count:SetText(have and string.format(TX.bag, have, x.n) or string.format(TX.need, x.n))
+            if have and have < x.n then ns.setTextColor(row.count, "bad") else ns.setTextColor(row.count, "muted") end
+            row:Show()
+        else
+            row:Hide()
+        end
+    end
+    f.matBar.sync(sel.matOffset, #list, n)
+    -- Not known yet: the words, and no scroll bar beside them.
+    if r then f.matEmpty:SetText(""); f.matEmpty:Hide(); f.matBar:Show()
+    else f.matEmpty:SetText(TX.matsUnknown); f.matEmpty:Show(); f.matBar:Hide() end
+    -- The game's text.
+    local desc = Recipes.description(data.id)
+    f.desc:SetText(desc ~= "" and desc or TX.noDesc)
+    if desc == "" then ns.setTextColor(f.desc, "muted") else f.desc:SetTextColor(1, 1, 1) end
+    local h = ns.num((f.desc.GetStringHeight and f.desc:GetStringHeight())) or 0
+    if h <= 0 then
+        local lines, w = 0, ns.num((f.descChild:GetWidth())) or 284
+        for line in ((desc ~= "" and desc or TX.noDesc) .. "\n"):gmatch("(.-)\n") do
+            lines = lines + math.max(1, math.ceil(ns.labelWidth(line) / math.max(1, w)))
+        end
+        h = lines * 19
+    end
+    f.descChild:SetHeight(math.max(62, h))
+    if f.descScroll.SetVerticalScroll then f.descScroll:SetVerticalScroll(0) end
+    -- Every crafter (rows() sorted them: taking orders and online first).
+    local people = data.crafters or {}
+    f.whoHead:SetText(string.format(TX.who, #people))
+    local c = Recipes.DETAIL_CRAFTERS
+    sel.crafterOffset = math.max(0, math.min(sel.crafterOffset or 0, math.max(0, #people - c)))
+    for k = 1, c do
+        local row, m = f.crafters[k], people[sel.crafterOffset + k]
+        row.member = m
+        if m then
+            local active = ns.Orders and ns.Orders.isActive(m.guid, data.skill)
+            if active then ns.OrdersUI.setIcon(row.hammer, "hammer") else row.hammer:Hide() end
+            row.name:SetText(ns.shortName(m.name) .. (m.online and (" " .. ns.OrdersUI.tex("online", 16)) or ""))
+            if m.online then row.name:SetTextColor(0.4, 1, 0.4) else row.name:SetTextColor(0.8, 0.8, 0.8) end
+            local fee, withMats = nil, nil
+            if ns.Orders then fee, withMats = ns.Orders.feeFor(m.guid, data.skill, data.id) end
+            row.fee:SetText(ns.OrdersUI.feeText(fee, withMats == true))
+            if sel.pick == m.guid then row.selFill:Show() else row.selFill:Hide() end
+            row:Show()
+        else
+            row:Hide()
+        end
+    end
+    f.crafterBar.sync(sel.crafterOffset, #people, c)
+    local picked
+    for _, m in ipairs(people) do if m.guid == sel.pick then picked = m; break end end
+    f.pickLine:SetText(picked and string.format(TX.picked, ns.shortName(picked.name)) or TX.pickHint)
+    -- Buttons.
+    local action = Recipes.rowAction(data)
+    if action then
+        f.order:SetText(action == "order" and "下單" or "我的工錢")
+        f.order:Show()
+    else
+        f.order:Hide()
+    end
+    if data.mine then f.craft:Show() else f.craft:Hide() end
+    local RL = ns.RecipeLink
+    if RL and RL.canFind(data) then f.pattern:Show() else f.pattern:Hide() end
+end
 
 local function build(p)
     local C, DX = Recipes.COLS, Recipes.CONTROL_DX
@@ -1433,24 +1913,26 @@ local function build(p)
     Recipes.openButton:HookScript("OnLeave", function() GameTooltip:Hide() end)
     Recipes.openButton:Hide()
     local HEAD_Y = -122
-    for _, h in ipairs({ { "配方", 52 }, { "會做的人", 20 + Recipes.COL_WHO }, { "工錢", 20 + Recipes.COL_FEE } }) do
+    for _, h in ipairs({ { "配方", 60 }, { "會做的人", 20 + Recipes.COL_WHO }, { "工錢", 20 + Recipes.COL_FEE } }) do
         local fs = ns.freeText(p:CreateFontString(nil, "ARTWORK", ns.FIELD_FONT))
         fs:SetPoint("TOPLEFT", p, "TOPLEFT", h[2], HEAD_Y)
         fs:SetText(h[1])
     end
     scroll = ns.createFrame("ScrollFrame", nil, p, "UIPanelScrollFrameTemplate")
     scroll:SetPoint("TOPLEFT", 20, -144)
-    scroll:SetPoint("BOTTOMRIGHT", -40, 24)
+    -- GF-006-H: the list ends at 20 + ROW_WIDTH; its scroll bar sits after it, before the pane.
+    scroll:SetPoint("BOTTOMRIGHT", p, "BOTTOMLEFT", 20 + Recipes.ROW_WIDTH, 24)
     content = CreateFrame("Frame", nil, scroll)
     content:SetSize(Recipes.ROW_WIDTH, 1)
     scroll:SetScrollChild(content)
     scroll:HookScript("OnVerticalScroll", function() Recipes.layoutRows() end)
     Recipes.emptyIcon = p:CreateTexture(nil, "ARTWORK")
     Recipes.emptyIcon:SetSize(48, 48)
-    Recipes.emptyIcon:SetPoint("TOP", p, "TOP", 0, -170)
+    Recipes.emptyIcon:SetPoint("TOP", p, "TOPLEFT", 20 + Recipes.ROW_WIDTH / 2, -170) -- GF-006-H: the list's middle
     Recipes.emptyIcon:Hide()
     emptyLine = p:CreateFontString(nil, "ARTWORK", ns.TITLE_FONT)
-    emptyLine:SetPoint("TOP", p, "TOP", 0, -226)
+    emptyLine:SetPoint("TOP", p, "TOPLEFT", 20 + Recipes.ROW_WIDTH / 2, -226)
+    Recipes.buildDetail(p)
     panel = p -- last: refresh() needs every widget above
 end
 
