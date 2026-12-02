@@ -5016,6 +5016,11 @@ assert(loadfile(ROOT .. "/tests/addon/gf006h_tests.lua"))()({ test = test, eq = 
 -- (tests/addon/gf006i_tests.lua).
 assert(loadfile(ROOT .. "/tests/addon/gf006i_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
     ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
+-- GF-006-K: 推薦 after 成交 (the CR group: both 成交紀錄 must list the order),
+-- 不參加評價, 主分身, old clients, screens by GFTESTL_KIT (so after
+-- gftestl_tests.lua), the cost at 300 members (tests/addon/gf006k_tests.lua).
+assert(loadfile(ROOT .. "/tests/addon/gf006k_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
+    ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
 -- GF-UI-AA: 同步與診斷's 問題回報 and its copy-the-link window (needs
 -- GFTESTL_KIT, so after gftestl_tests.lua; tests/addon/gfuiaa_tests.lua).
 assert(loadfile(ROOT .. "/tests/addon/gfuiaa_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,

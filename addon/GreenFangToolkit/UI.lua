@@ -566,7 +566,8 @@ local function buildCard()
     f.zone = cardText(f, ns.LABEL_FONT)
     f.note = cardText(f, ns.LABEL_FONT)
     f.officerNote = cardText(f, ns.LABEL_FONT)
-    for _, fs in ipairs({ f.zone, f.note, f.officerNote }) do
+    f.recText = cardText(f, ns.LABEL_FONT) -- GF-006-K: 推薦　成交 N 單（M 人）｜推薦 K
+    for _, fs in ipairs({ f.zone, f.note, f.officerNote, f.recText }) do
         if fs.SetWordWrap then fs:SetWordWrap(true) end
     end
     f.mainIcon = f:CreateTexture(nil, "ARTWORK")
@@ -660,6 +661,8 @@ function UI.fillRosterCard(row)
     if ns.GuildAdmin and m.name then note, officer = ns.GuildAdmin.notes(m.name) end
     f.note:SetText(str(note) ~= "" and ("公會註記　" .. str(note)) or "")
     f.officerNote:SetText((UI.officerVisible and str(officer) ~= "") and ("幹部註記　" .. str(officer)) or "")
+    local rec = ns.Recommend and m.guid and ns.Recommend.statText(m.guid) or nil
+    f.recText:SetText(rec and (ns.Recommend.TEXT.label .. "　" .. rec) or "")
     -- 職責
     local roleTexts = {}
     local p = ns.Profile and ns.Profile.roles(m.guid) or nil
@@ -677,11 +680,12 @@ function UI.fillRosterCard(row)
     local profW = C.nameX + nameW + C.colGap + C.skillW + C.colGap + C.recipeW + C.pad
     local w = math.max(C.minW, profW, ns.measure(f.name) + 2 * C.pad, ns.measure(f.facts) + 2 * C.pad,
         math.min(C.maxW, ns.measure(f.rank) + 2 * C.pad), math.min(C.maxW, ns.measure(f.zone) + 2 * C.pad),
-        math.min(C.maxW, ns.measure(f.note) + 2 * C.pad), math.min(C.maxW, ns.measure(f.officerNote) + 2 * C.pad))
+        math.min(C.maxW, ns.measure(f.note) + 2 * C.pad), math.min(C.maxW, ns.measure(f.officerNote) + 2 * C.pad),
+        math.min(C.maxW, ns.measure(f.recText) + 2 * C.pad))
     w = math.min(w, math.max(C.maxW, profW))
     f:SetWidth(w)
     local inner = w - 2 * C.pad
-    for _, fs in ipairs({ f.rank, f.zone, f.note, f.officerNote }) do
+    for _, fs in ipairs({ f.rank, f.zone, f.note, f.officerNote, f.recText }) do
         fs:SetWidth(inner)
         place(fs, x, y)
         if str(fs:GetText()) ~= "" then
@@ -810,7 +814,7 @@ function UI.rosterCardText()
     if not (card and card:IsShown()) then return "" end
     local out = {}
     local function add(fs) local t = fs and fs:IsShown() ~= false and str(fs:GetText()) or ""; if t ~= "" then out[#out + 1] = t end end
-    add(card.name); add(card.facts); add(card.rank); add(card.mainText)
+    add(card.name); add(card.facts); add(card.rank); add(card.recText); add(card.mainText)
     local can = {}
     for i = 1, 3 do if card.canText[i]:IsShown() then can[#can + 1] = str(card.canText[i]:GetText()) end end
     if card.canLabel:IsShown() then out[#out + 1] = "可支援 " .. table.concat(can, "、") .. (str(card.age:GetText()) ~= "" and ("　" .. card.age:GetText()) or "") end

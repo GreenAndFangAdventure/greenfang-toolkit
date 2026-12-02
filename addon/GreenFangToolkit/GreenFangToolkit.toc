@@ -72,3 +72,4 @@ Camp.lua
 CampMap.lua
 CampUI.lua
 Alts.lua
+Recommend.lua
