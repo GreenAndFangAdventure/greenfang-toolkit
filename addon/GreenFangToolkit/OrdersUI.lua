@@ -51,7 +51,8 @@ UI.BUTTON = {
 -- Row buttons that open the 修改 window instead of acting at once.
 UI.OPENS = { propose = true, answer = true }
 -- Buttons that cancel something wait 5 seconds and can be undone (R-6.7).
-UI.DELAYED = { cancel = true, decline = true, release = true, paid = true } -- GF-006-I: 已收款 waits 5 s too (復原)
+UI.DELAYED = { cancel = true, decline = true, release = true, paid = true, -- GF-006-I: 已收款 waits 5 s too (復原)
+    deliver = true, deal = true } -- GF-019-B (D-022): 已交付 and 成交 too
 
 local function S() return ns.Share end
 local function O() return ns.Orders end
@@ -499,9 +500,11 @@ local function newRow(i)
     row.fee = row:CreateFontString(nil, "ARTWORK", ns.LABEL_FONT)
     row.fee:SetWidth(UI.FEE_W); row.fee:SetJustifyH("LEFT"); row.fee:SetWordWrap(false)
     UI.placeFee(row, false, false)
-    row.pay = ns.freeText(row:CreateFontString(nil, "ARTWORK", UI.PAY_FONT))
-    row.pay:SetPoint("TOPLEFT", row, "LEFT", UI.FEE_X, -2)
-    row.pay:Hide()
+    -- GF-019-B: the words sit on a small button: the crafter's click is
+    -- 已收款 (未付款) or 改回未付款 (已付款); for anyone else they are only words.
+    row.payBtn = UI.newPayButton(row)
+    row.pay = row.payBtn.text
+    row.payBtn:Hide()
     row.state = iconButton(row, ns.ROW_ICON, "waiting", nil)
     ns.Theme.infoOnly(row.state) -- GF-UI-D2: the state (取消, 成交...) only shows a tooltip: no light
     row.state:SetPoint("LEFT", row, "LEFT", UI.STATE_X, 0)
@@ -534,6 +537,79 @@ local function newRow(i)
     return row
 end
 
+---------------------------------------------------------------------------
+-- GF-019-B (owner 2026-12-02, D-022): the payment words take the crafter's
+-- click. 未付款 → 已收款 (製作中 too; waits 5 s, 復原 as the 已收款 button);
+-- 已付款 → asks first, then 改回未付款 (the customer gets a notice). A thin
+-- line under the words and the row light on the mouse say it is a button.
+---------------------------------------------------------------------------
+UI.PAY_W, UI.PAY_H = 56, 16
+UI.PAY_UNDO = "復原"
+UI.UNPAY_ASK = "把委託 %s 改回未付款？下單人會收到通知"
+function UI.newPayButton(row)
+    local b = CreateFrame("Button", nil, row)
+    b.row = row
+    b:SetSize(UI.PAY_W, UI.PAY_H)
+    b:SetPoint("TOPLEFT", row, "LEFT", UI.FEE_X, -1)
+    b.text = ns.freeText(b:CreateFontString(nil, "ARTWORK", UI.PAY_FONT))
+    b.text:SetPoint("LEFT", b, "LEFT", 0, 0)
+    b.text:SetJustifyH("LEFT")
+    b.line = b:CreateTexture(nil, "ARTWORK") -- the underline: a link to click
+    b.line:SetHeight(1)
+    b.line:SetPoint("BOTTOMLEFT", b, "BOTTOMLEFT", 0, 1)
+    b.line:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -8, 1)
+    b.line:Hide() -- its colour: the words' (UI.fillPayButton)
+    b.gfHover = b:CreateTexture(nil, "HIGHLIGHT")
+    b.gfHover:SetAllPoints(b)
+    Icons.set(b.gfHover, "Interface\\QuestFrame\\UI-QuestTitleHighlight")
+    if b.gfHover.SetBlendMode then b.gfHover:SetBlendMode("ADD") end
+    b:SetScript("OnEnter", function(self) if self.payAction then UI.hint(self, self.hintLines) end end)
+    b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    b:SetScript("OnClick", function(self) return UI.payClick(self.row) end)
+    b:EnableMouse(false)
+    return b
+end
+-- action: Orders.payAction(v, me) ("paid", "unpaid" or nil = only words).
+function UI.fillPayButton(row, v, action)
+    local b = row.payBtn
+    if not row.pay:IsShown() then
+        b.payAction = nil; b:EnableMouse(false); b.line:Hide(); b:Hide()
+        return
+    end
+    b.payAction = action
+    local waiting = action == "paid" and pendingPress[v.id .. "|paid"] ~= nil
+    if waiting then
+        row.pay:SetText(UI.PAY_UNDO)
+        ns.setTextColor(row.pay, "warn")
+        b.hintLines = UI.HINT.payUndo
+    else
+        b.hintLines = action == "paid" and UI.HINT.payPaid or (action == "unpaid" and UI.HINT.payBack) or nil
+    end
+    b:EnableMouse(action ~= nil)
+    if action then
+        local c = ns.COLOR[O().payState(v) == "paid" and not waiting and "good" or "warn"]
+        if b.line.SetColorTexture then b.line:SetColorTexture(c[1], c[2], c[3], 0.8) end
+        b.line:Show()
+    else
+        b.line:Hide()
+    end
+    b:Show()
+end
+-- The click on the words (the crafter's own order).
+function UI.payClick(row)
+    local v = row and row.view
+    local action = v and O().payAction(v, S().selfAuthor())
+    if action == "paid" then return press(row, "paid") end -- 5 s, a second click undoes it
+    if action == "unpaid" then
+        ns.Widgets.confirm(string.format(UI.UNPAY_ASK, O().notifyItemName(v)), function()
+            O().press(v, "unpaid")
+            UI.refresh()
+        end)
+        return "confirm"
+    end
+    return nil
+end
+
 -- The swirl on a row button: started at `at` (UI.clock), O().UNDO seconds long.
 function UI.setSwirl(b, at)
     local cd = b.cd
@@ -557,6 +633,7 @@ local function fillRow(row, data, i)
         row.crafterLink:Hide()
         for _, m in ipairs(row.mats) do m:Hide() end
         for _, b in ipairs(row.buttons) do b:Hide() end
+        row.payBtn:Hide() -- GF-019-B
         row.head:SetText(data.header)
         row.head:Show()
         row.view = nil
@@ -646,6 +723,7 @@ local function fillRow(row, data, i)
     else
         row.pay:SetText(""); row.pay:Hide()
     end
+    UI.fillPayButton(row, v, (not isOther) and O().payAction(v, me) or nil) -- GF-019-B
     -- State icon; a crafter's close carries a small hammer, a cancel the canceller's class.
     setIcon(row.state.tex, v.state)
     row.state.badge:Hide()
@@ -671,6 +749,9 @@ local function fillRow(row, data, i)
     -- GF-006-G: someone else's order: only to look at (no button of mine).
     local list = isOther and {} or O().buttons(v, me)
     if not isOther and UI.showsCraft(v, me) and #list < #row.buttons then list[#list + 1] = "craft" end
+    -- GF-006-K: 推薦 on my 成交 row (after 已收款; ns.Recommend says when).
+    local rec = (not isOther) and ns.Recommend and ns.Recommend.rowButton(v) or nil
+    if rec and #list < #row.buttons then list[#list + 1] = "recommend" end
     UI.fillCrafterLink(row.crafterLink, isOther and v or nil, me)
     for j, b in ipairs(row.buttons) do
         local name = list[j]
@@ -680,6 +761,8 @@ local function fillRow(row, data, i)
         if b.label and b.label.SetFontObject then b.label:SetFontObject(ns.LABEL_FONT) end
         if name == "craft" then
             UI.fillCraftButton(b, v)
+        elseif name == "recommend" then
+            UI.fillRecommendButton(b, v, rec) -- GF-006-K
         elseif name then
             local spec = UI.BUTTON[name]
             local key = v.id .. "|" .. name
@@ -725,6 +808,34 @@ function UI.fillCrafterLink(b, v, me)
     end
     -- Only a name takes a click (密語); the words alone are not a button.
     b:EnableMouse(b.to ~= nil)
+    b:Show()
+end
+
+-- GF-006-K 「推薦」／「已推薦」 on my 成交 row (rec = Recommend.rowButton(v)):
+-- a press waits Recommend.UNDO seconds (the swirl; pressed again = 復原), then
+-- gives (or takes back) the 推薦. Greyed with the reason when it cannot be given.
+UI.ICON.recommend = "Interface\\RaidFrame\\ReadyCheck-Ready"
+local function recommendClick(self)
+    local id = self.recId
+    if not id then return end
+    self.lastPress = ns.Recommend.toggle(id)
+    UI.refresh()
+end
+function UI.fillRecommendButton(b, v, rec)
+    local R = ns.Recommend
+    local label = rec.pendingAt and R.BUTTON.undo or R.BUTTON[rec.name]
+    if rec.pendingAt then setIcon(b.tex, "undo") else setIcon(b.tex, "recommend") end
+    if b.tex.SetDesaturated then b.tex:SetDesaturated(not rec.enabled) end
+    b.tip = label
+    b.tipLines = rec.enabled and R.HINT[rec.name] or { label, R.WHY[rec.why] or "" }
+    UI.setSwirl(b, rec.pendingAt)
+    setLabel(b, label)
+    if b.label and b.label.SetFontObject then b.label:SetFontObject(rec.enabled and ns.LABEL_FONT or ns.DISABLED_FONT) end
+    b.badge:Hide()
+    b.recId = v.id
+    if b.onClick ~= recommendClick then b:SetScript("OnClick", recommendClick); b.onClick = recommendClick end
+    if b.SetEnabled then b:SetEnabled(rec.enabled) end
+    b.action = "recommend"
     b:Show()
 end
 
@@ -1863,6 +1974,15 @@ UI.HINT.answer = { "看修改", "工匠想修改這張委託：打開看原本�
 -- GF-006-I
 UI.HINT.paid = { "已收款", "收到下單人的錢（郵寄或當面）時按：這張單記成已付款，下單人會收到通知。按了 5 秒內可以再按一次復原。",
     "用交易收到足額的錢、或從信箱取出下單人寄來的金幣時，會自動記成已付款，不用按。" }
+-- GF-019-B: the payment words (UI.fillPayButton); 已交付 and 成交 wait 5 s.
+UI.HINT.payPaid = { "記成已收款", "收到下單人的錢（郵寄或當面）時按這裡：這張單記成已付款，下單人會收到通知。製作中先收了錢也可以按。",
+    "按了 5 秒內可以再按一次復原。" }
+UI.HINT.payBack = { "改回未付款", "記錯了（按錯，或自動記帳記到這張單）時按這裡：先問一次，確定後改回未付款，下單人會收到通知。",
+    "只能改你自己記的已收款。錢的事要你們自己在遊戲裡處理，工具箱只改紀錄。" }
+UI.HINT.payUndo = { "復原", "5 秒內再按一次：不記已收款。" }
+UI.HINT.deliver = { "已交付", "東西交給下單人了（交易或郵寄）卻沒有自動變時按：這張單變成待交付，等下單人確認。",
+    "按了 5 秒內可以再按一次復原。" }
+UI.HINT.deal = { "成交", "東西收到、沒問題時按：這張單結束。成交後就不能改，按了 5 秒內可以再按一次復原。" }
 
 local prop -- the window
 local propView -- the order it shows

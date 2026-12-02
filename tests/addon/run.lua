@@ -156,7 +156,7 @@ test("fresh install creates schema v2 defaults", function()
     local db = GreenFangToolkitDB
     eq(db.schema, "gf.toolkit", "schema")
     eq(db.schemaVersion, 2, "schemaVersion")
-    eq(db.addonVersion, "0.16.38", "addonVersion")
+    eq(db.addonVersion, "0.16.39", "addonVersion")
     eq(db.sync.enabled, true, "sync.enabled default")
     eq(db.sync.noticeShown, false, "noticeShown before login")
     eq(#db.sync.outbox, 0, "outbox empty")
@@ -182,7 +182,7 @@ test("TOC declares the agreed names and loads every file", function()
     ok(toc:find("## Interface: 16001", 1, true), "Interface")
     ok(toc:find("## Title: 綠皮冒險工具箱", 1, true), "Title")
     ok(toc:find("## Author: 綠皮與獠牙冒險事務所", 1, true), "Author")
-    ok(toc:find("## Version: 0.16.38", 1, true), "Version")
+    ok(toc:find("## Version: 0.16.39", 1, true), "Version")
     ok(toc:find("## SavedVariables: GreenFangToolkitDB\r?\n"), "SavedVariables")
     local listed = {}
     for line in toc:gmatch("[^\r\n]+") do
@@ -454,7 +454,7 @@ test("unknown fields in an existing v2 table are preserved", function()
         sync = { enabled = false, noticeShown = true, outbox = {} },
     } })
     eq(GreenFangToolkitDB.futureModule.keep, true, "unknown field kept")
-    eq(GreenFangToolkitDB.addonVersion, "0.16.38", "addonVersion updated")
+    eq(GreenFangToolkitDB.addonVersion, "0.16.39", "addonVersion updated")
     eq(GreenFangToolkitDB.sync.enabled, true, "old off ignored (D-015)")
 end)
 
@@ -504,7 +504,7 @@ test("TSV/JSON export keep the v0.3.1 format", function()
     local s = ns.Roster.current()
     local json = ns.Export.jsonParts(s)
     eq(#json, 1, "one part")
-    ok(json[1]:find('^{"schema":"gfguildroster.report","schemaVersion":1,"addonVersion":"0.16.38"'), "json header")
+    ok(json[1]:find('^{"schema":"gfguildroster.report","schemaVersion":1,"addonVersion":"0.16.39"'), "json header")
     ok(json[1]:find('"part":1,"partCount":1', 1, true), "parts")
     ok(json[1]:find('"onlineAtCapture":true', 1, true), "member online in manual export")
     ok(not json[1]:find('"guid":', 1, true), "no guid in v1 export")
@@ -2705,7 +2705,7 @@ test("D10 diag window: sections, sharing stats, export moved here, /gftk sync st
     ok(has(all, "GF Sync 只是補充來源"), "site note")
     ok(has(all, "記錄 ") and has(all, "這次登入：送出"), "sharing statistics")
     ok(has(all, "掃描時間："), "roster scan")
-    ok(has(all, "工具箱 0.16.38"), "version")
+    ok(has(all, "工具箱 0.16.39"), "version")
     wow.click(ns.Diag.exportJSONButton)
     ok(_G.GreenFangToolkit_ExportWindow and _G.GreenFangToolkit_ExportWindow:IsShown(), "export from the window")
     GreenFangToolkitDB.settings.minimapAngle = 10
@@ -5016,6 +5016,11 @@ assert(loadfile(ROOT .. "/tests/addon/gf006h_tests.lua"))()({ test = test, eq = 
 -- (tests/addon/gf006i_tests.lua).
 assert(loadfile(ROOT .. "/tests/addon/gf006i_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
     ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
+-- GF-006-K: 推薦 after 成交 (the CR group: both 成交紀錄 must list the order),
+-- 不參加評價, 主分身, old clients, screens by GFTESTL_KIT (so after
+-- gftestl_tests.lua), the cost at 300 members (tests/addon/gf006k_tests.lua).
+assert(loadfile(ROOT .. "/tests/addon/gf006k_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
+    ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
 -- GF-UI-AA: 同步與診斷's 問題回報 and its copy-the-link window (needs
 -- GFTESTL_KIT, so after gftestl_tests.lua; tests/addon/gfuiaa_tests.lua).
 assert(loadfile(ROOT .. "/tests/addon/gfuiaa_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
@@ -5030,6 +5035,12 @@ assert(loadfile(ROOT .. "/tests/addon/gfuiab_tests.lua"))()({ test = test, eq = 
 -- gftestl_tests.lua (tests/addon/gf018e_tests.lua).
 assert(loadfile(ROOT .. "/tests/addon/gf018e_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
     ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint, ROOT = ROOT, bigRoster = bigRoster, luaValues = luaValues })
+-- GF-019-B: 委託's payment words take the crafter's click (已收款 also on
+-- 製作中, 改回未付款 after asking), 已交付 / 成交 wait 5 s, ask first on 冒險單
+-- 移除, 黑箱 已收到, 撤銷保管人 / 審核幹部; layout by GFTESTL_KIT, so after
+-- gftestl_tests.lua (tests/addon/gf019b_tests.lua).
+assert(loadfile(ROOT .. "/tests/addon/gf019b_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
+    ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
 ---------------------------------------------------------------------------
 
 local passed = 0

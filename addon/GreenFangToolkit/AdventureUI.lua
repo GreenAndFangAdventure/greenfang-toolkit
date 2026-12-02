@@ -813,7 +813,9 @@ function UI.press(v, button, owner)
     elseif button == "approve" then r = Adv.leader(v.id, "approve", v.pending[1] and v.pending[1].a)
     elseif button == "form" then r = Adv.form(v.id)
     elseif button == "done" then r = Adv.leader(v.id, "done")
-    elseif button == "remove" then r = Adv.leader(v.id, "cancel", "manual")
+    elseif button == "remove" then
+        -- GF-019-B (D-022): 移除 ends the whole ticket: asks first.
+        return UI.askRemove(v) and "confirm" or "none"
     elseif button == "back" then r = Adv.leader(v.id, "back")
     elseif button == "reopen" and not Adv.local_().reopen[v.id] then
         -- GF-002-I (R-17.5): the same contents, a new time: the ticket window opens on it.
@@ -1590,6 +1592,14 @@ end
 function UI.askDelete(v)
     return ns.Widgets.confirm(tex("no", 18) .. " 刪除：" .. plainDest(v), function()
         A().deleteTicket(v.id)
+        UI.refresh()
+    end)
+end
+-- GF-019-B: 移除 (cancel the ticket) after a confirmation; the workers are told.
+UI.REMOVE_ASK = " 移除冒險單：%s？報名的人會看到已取消，之後只能重開成新的一張"
+function UI.askRemove(v)
+    return ns.Widgets.confirm(tex("no", 18) .. string.format(UI.REMOVE_ASK, plainDest(v)), function()
+        A().leader(v.id, "cancel", "manual")
         UI.refresh()
     end)
 end

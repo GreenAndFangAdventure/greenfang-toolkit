@@ -52,7 +52,10 @@ function T.lines(key)
         -- GF-006-I: the payment (COD is off: the customer mails the gold or pays in person).
         m("付款：下單的人郵寄金幣或當面交給工匠。")
         a("工匠交易收到足額，或取出下單的人寄的金幣：自動記成已付款。")
-        m("其他方式收到錢：工匠按" .. b("paid") .. "，下單的人會收到通知。")
+        -- GF-019-B: the payment words take the crafter's click (製作中 too); 改回未付款.
+        m("收到錢：工匠按" .. b("paid") .. "或清單上的「" .. U.PAY_TEXT.unpaid .. "」字。")
+        m("記錯了：工匠按清單上的「" .. U.PAY_TEXT.paid .. "」，確認後改回" .. U.PAY_TEXT.unpaid .. "。")
+        m("5 秒內可復原：" .. b("deliver") .. b("deal") .. b("cancel") .. b("release") .. b("paid"))
         head("clock", "自動提醒與整理")
         a(S.waiting .. " " .. stale.waiting .. " 天沒人接單：提醒下單的人。")
         a(S.making .. " " .. stale.making .. " 天還沒交付：提醒雙方。")

@@ -20,8 +20,9 @@ ProfileUI.X, ProfileUI.W = 600, 470
 ProfileUI.ROLE_ICON = 32
 ProfileUI.ROLE_STEP = 108          -- icon + 4 + a 2-3 character name + gap
 -- GF-010-D: 主分身 under 天賦; 我的業務 and 個人需求 move down 38 px.
-ProfileUI.Y = { head = -40, main = -76, can = -120, share = -162, talent = -200, alt = -238, bizHead = -282, biz = -314, needs = -594 }
-ProfileUI.BIZ_ROWS, ProfileUI.BIZ_ROW = 7, 36
+-- GF-006-K: 推薦 under 主分身; 我的業務 moves down 38 px and shows 6 rows (+N for more).
+ProfileUI.Y = { head = -40, main = -76, can = -120, share = -162, talent = -200, alt = -238, rec = -276, bizHead = -320, biz = -352, needs = -594 }
+ProfileUI.BIZ_ROWS, ProfileUI.BIZ_ROW = 6, 36
 ProfileUI.CARD_NAME = "GreenFangToolkit_ProfileCard"
 ProfileUI.CARD_W, ProfileUI.CARD_H = 460, 340 -- GF-011-B: +40 for 天賦
 ProfileUI.GAME = { t = "role_t", h = "role_h", d = "role_d" }
@@ -179,6 +180,16 @@ function ProfileUI.build(p)
         if ns.Alts and not ns.inCombat() then ns.Alts.openWindow() end
     end, 96)
     controls.altSet:SetPoint("TOPLEFT", p, "TOPLEFT", X + 350, Y.alt)
+    -- GF-006-K: 推薦 (my 成交 N 單（M 人）｜推薦 K, or 不參加評價); 「明細」 opens the 推薦 window.
+    controls.recLabel = fieldLabel(p, "推薦", X, Y.rec - 6)
+    controls.recText = ns.freeText(p:CreateFontString(nil, "ARTWORK", ns.LABEL_FONT))
+    controls.recText:SetPoint("TOPLEFT", p, "TOPLEFT", X + 70, Y.rec - 6)
+    if controls.recText.SetWidth then controls.recText:SetWidth(270) end
+    if controls.recText.SetWordWrap then controls.recText:SetWordWrap(false) end
+    controls.recOpen = ns.OrdersUI.textButton(p, "明細", function()
+        if ns.Recommend then ns.Recommend.openWindow() end
+    end, 96)
+    controls.recOpen:SetPoint("TOPLEFT", p, "TOPLEFT", X + 350, Y.rec)
     controls.bizHead = header(p, "我的業務", X, Y.bizHead)
     controls.rows = {}
     for i = 1, ProfileUI.BIZ_ROWS do controls.rows[i] = bizRow(p, i) end
@@ -233,6 +244,7 @@ function ProfileUI.refresh()
     controls.share.set(own ~= nil and own.share == true)
     ProfileUI.refreshOwnTalents()
     ProfileUI.refreshAlts()
+    ProfileUI.refreshRecommend()
     -- 我的業務
     local items = Pr.myBusiness()
     for i, row in ipairs(controls.rows) do
@@ -300,6 +312,15 @@ function ProfileUI.refreshAlts()
     controls.altSet:SetEnabled(not combat and A.own() ~= nil)
     controls.altSet.tip = combat and ProfileUI.ALT_COMBAT_TIP or nil
     A.notify()
+end
+
+-- GF-006-K: the own page's 推薦 line and 「明細」.
+function ProfileUI.refreshRecommend()
+    if not controls.recText then return end
+    local R = ns.Recommend
+    if not R then controls.recText:SetText(""); controls.recOpen:Hide(); return end
+    controls.recText:SetText(R.mineText())
+    controls.recOpen:SetEnabled(R.own() ~= nil)
 end
 
 -- GF-011-B: the card's 天賦 line and 「天賦樹」 (greyed when it cannot open:

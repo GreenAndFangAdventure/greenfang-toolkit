@@ -773,6 +773,43 @@ return function(T)
         if wow.forever then eq(GetItemInfo, nil, "no global GetItemInfo under the Forever profile") end
     end)
 
+    test("GF-006-K fix, texture paths in quoted strings write every backslash twice (\"Interface\\\\...\"): Lua 5.1 turns \\R into R", function()
+        -- A quoted "Interface\RaidFrame\..." loads as "InterfaceRaidFrame..." (a blank
+        -- texture, no error). Only "..." / '...' strings count: comments and [[...]] keep
+        -- a single backslash as it is.
+        local function badIn(raw)
+            local line, hits = raw:gsub("%-%-.*$", ""), {}
+            for _, q in ipairs({ '"([^"]*)"', "'([^']*)'" }) do
+                for s in line:gmatch(q) do
+                    local i = s:find("Interface\\", 1, true)
+                    while i do
+                        if s:sub(i + 10, i + 10) ~= "\\" then hits[#hits + 1] = s end
+                        i = s:find("Interface\\", i + 1, true)
+                    end
+                end
+            end
+            return #hits > 0
+        end
+        ok(badIn('x = "Interface\\RaidFrame\\ReadyCheck-Ready"'), "the check sees a single backslash")
+        ok(not badIn('x = "Interface\\\\RaidFrame\\\\ReadyCheck-Ready"'), "and passes a doubled one")
+        ok(not badIn('-- icon (Interface\\Icons) cropped'), "and skips comments")
+        local files = {}
+        for line in readAll(TOC_FILE):gmatch("[^\r\n]+") do
+            if line:match("^[%w_]+%.lua$") then files[#files + 1] = { line, ADDON_DIR .. "/" .. line } end
+        end
+        files[#files + 1] = { "Dev/CatalogScan.lua", ROOT_DIR .. "/addon/GreenFangToolkit_Dev/CatalogScan.lua" }
+        ok(#files > 40, "the TOC lists the AddOn files")
+        local bad = {}
+        for _, f in ipairs(files) do
+            local n = 0
+            for raw in ((readAll(f[2]) or "") .. "\n"):gmatch("([^\n]*)\n") do
+                n = n + 1
+                if badIn(raw) then bad[#bad + 1] = f[1] .. ":" .. n end
+            end
+        end
+        eq(table.concat(bad, ", "), "", "single-backslash texture paths")
+    end)
+
     ---------------------------------------------------------------------------
     -- GF-009-14
     ---------------------------------------------------------------------------
