@@ -455,15 +455,51 @@ return function(T)
         settle()
         return ns, #mine
     end
-    local function perScan(fn, rounds)
-        fn() -- what is new goes now; the rounds below find nothing new
-        local clock = os.clock()
-        local pushed = 0
-        for _ = 1, rounds do pushed = pushed + fn() end
-        return (os.clock() - clock) * 1000 / rounds, pushed
+    -- What one idle scan costs, counted instead of timed (GF-TEST-M). The old
+    -- check (20 scans timed with os.clock, < 5 ms) failed on the CI runner
+    -- (5.1-5.9 ms at 300 records, 0.3-0.8 ms here) when a garbage-collection
+    -- step of the 300-record setup landed inside the timed loop. Now:
+    --   1. spies: no rebuild of the views, nothing pushed, one notifyEvents per
+    --      record per scan (nothing new means no extra pass);
+    --   2. Lua VM instructions per record per scan (debug.sethook count hook):
+    --      the same on every machine, under a budget, and no more at 300 than
+    --      at 100 records (a pass per record inside the loop shows up here);
+    --   3. wall clock only as a loose backstop: GC collected and stopped, the
+    --      fastest of 5 batches, < 20 ms.
+    local HOOK_STEP = 100
+    local function idleCost(ns, mod, n, rounds)
+        local pushed = mod.notifyScan() -- what is new goes now; the rounds below find nothing new
+        local spy = { view = 0, events = 0, push = 0 }
+        local view, events, push = mod.view, mod.notifyEvents, ns.Notify.push
+        mod.view = function(...) spy.view = spy.view + 1; return view(...) end
+        mod.notifyEvents = function(...) spy.events = spy.events + 1; return events(...) end
+        ns.Notify.push = function(...) spy.push = spy.push + 1; return push(...) end
+        pushed = 0
+        for _ = 1, rounds do pushed = pushed + mod.notifyScan() end
+        mod.view, mod.notifyEvents, ns.Notify.push = view, events, push
+        local ticks = 0
+        debug.sethook(function() ticks = ticks + 1 end, "", HOOK_STEP)
+        for _ = 1, rounds do mod.notifyScan() end
+        debug.sethook()
+        local perRecord = ticks * HOOK_STEP / rounds / n
+        collectgarbage("collect"); collectgarbage("stop")
+        local best = math.huge
+        for _ = 1, 5 do
+            local c = os.clock()
+            for _ = 1, 4 do mod.notifyScan() end
+            best = math.min(best, (os.clock() - c) * 1000 / 4)
+        end
+        collectgarbage("restart")
+        return { pushed = pushed, spy = spy, perRecord = perRecord, ms = best }
     end
+    -- Budgets in VM instructions per record per scan with nothing new (measured
+    -- at GF-TEST-M: Orders 352-362, Adventure 91-99). A new kind of
+    -- notice may raise the cost a little: raise the budget with the reason in
+    -- the commit. A rebuild or a pass over all records per record goes far over.
+    local BUDGET = { Orders = 600, Adventure = 200 }
 
     test("GF-014-04 one scan with nothing new: Orders / Adventure at 100 and 300 records (printed)", function()
+        local cost = {}
         for _, n in ipairs({ 100, 300 }) do
             local ns, signed = bigGuild(n)
             local nOrders, nTickets = 0, 0
@@ -471,13 +507,25 @@ return function(T)
             for _ in pairs(ns.Adventure.all()) do nTickets = nTickets + 1 end
             eq(nOrders, n, n .. " orders in the ledger")
             eq(nTickets, n, n .. " tickets in the ledger")
-            local oMs, oPushed = perScan(ns.Orders.notifyScan, 20)
-            local aMs, aPushed = perScan(ns.Adventure.notifyScan, 20)
-            eq(oPushed + aPushed, 0, "nothing new: nothing pushed")
-            T.realPrint(string.format("     GF-014-04 idle scan, %d records: Orders.notifyScan %.2f ms, Adv.notifyScan %.2f ms (I signed up for %d)",
-                n, oMs, aMs, signed))
-            ok(oMs < 5, string.format("Orders.notifyScan at %d: %.2f ms < 5 ms", n, oMs))
-            ok(aMs < 5, string.format("Adv.notifyScan at %d: %.2f ms < 5 ms", n, aMs))
+            cost[n] = {}
+            for _, name in ipairs({ "Orders", "Adventure" }) do
+                local c = idleCost(ns, ns[name], n, 10)
+                cost[n][name] = c
+                eq(c.pushed, 0, name .. " at " .. n .. ": nothing new, nothing pushed")
+                eq(c.spy.push, 0, name .. " at " .. n .. ": Notify.push never called")
+                eq(c.spy.view, 0, name .. " at " .. n .. ": views not rebuilt (cache kept)")
+                eq(c.spy.events, n * 10, name .. " at " .. n .. ": one notifyEvents per record per scan")
+                ok(c.perRecord <= BUDGET[name], string.format("%s at %d: %.0f VM instructions per record <= %d",
+                    name, n, c.perRecord, BUDGET[name]))
+                ok(c.ms < 20, string.format("%s at %d: %.2f ms per scan < 20 ms (GC stopped, fastest of 5)", name, n, c.ms))
+            end
+            T.realPrint(string.format("     GF-014-04 idle scan, %d records: Orders.notifyScan %.2f ms, %.0f instr/record; Adv.notifyScan %.2f ms, %.0f instr/record (I signed up for %d)",
+                n, cost[n].Orders.ms, cost[n].Orders.perRecord, cost[n].Adventure.ms, cost[n].Adventure.perRecord, signed))
+        end
+        for _, name in ipairs({ "Orders", "Adventure" }) do
+            local small, big = cost[100][name].perRecord, cost[300][name].perRecord
+            ok(big <= small * 1.25, string.format("%s: %.0f instr/record at 300 <= 1.25 x %.0f at 100 (grows with the records, not faster)",
+                name, big, small))
         end
     end)
 end
