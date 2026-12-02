@@ -363,6 +363,8 @@ return function(T)
         eq(c.rows[1].name:GetText(), "測試丙", "appointed row")
         eq(c.rows[1].revoke.disabled, false, "撤銷 on")
         wow.click(c.rows[1].revoke)
+        eq(c.rows[1].state:GetText(), "有效", "GF-019-B: asks first")
+        wow.click(ns.Widgets.confirmFrame().yes)
         eq(c.rows[1].state:GetText(), "已撤銷", "revoked")
         -- A custodian (me, appointed by myself as master).
         ns.Bank.appoint("測試甲", "b")

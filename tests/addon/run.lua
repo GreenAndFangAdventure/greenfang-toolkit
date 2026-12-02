@@ -5030,6 +5030,12 @@ assert(loadfile(ROOT .. "/tests/addon/gfuiab_tests.lua"))()({ test = test, eq = 
 -- gftestl_tests.lua (tests/addon/gf018e_tests.lua).
 assert(loadfile(ROOT .. "/tests/addon/gf018e_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
     ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint, ROOT = ROOT, bigRoster = bigRoster, luaValues = luaValues })
+-- GF-019-B: 委託's payment words take the crafter's click (已收款 also on
+-- 製作中, 改回未付款 after asking), 已交付 / 成交 wait 5 s, ask first on 冒險單
+-- 移除, 黑箱 已收到, 撤銷保管人 / 審核幹部; layout by GFTESTL_KIT, so after
+-- gftestl_tests.lua (tests/addon/gf019b_tests.lua).
+assert(loadfile(ROOT .. "/tests/addon/gf019b_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
+    ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
 ---------------------------------------------------------------------------
 
 local passed = 0
