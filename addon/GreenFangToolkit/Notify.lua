@@ -67,6 +67,8 @@ N.MODULES = {
     { key = "adv_leader", text = "我的冒險單待處理", tip = "我開的冒險單快開打還沒定案、成員遞補，或候補的職工單過期離開" },
     { key = "bank_keeper", text = "臨時黑箱保管人", tip = "會長指定我為保管人，或撤銷我的保管人資格" },
     { key = "bank_request", text = "臨時黑箱申領", tip = "有申領等我核准或交付，或我的申領被核准、拒絕、數量不足、已交付" }, -- GF-012-D
+    -- GF-018-E: "bank_money" (once a month, before 公會銀行 detail goes) is not listed yet:
+    -- unlisted modules notify (switch on); a switch needs the dev preview's words first.
 }
 N.MODULE_TEXT = {}
 N.DEFAULT_OFF = {} -- GF-014-05: modules that start switched off (default = false)

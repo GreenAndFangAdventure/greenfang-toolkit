@@ -118,7 +118,11 @@ H.TEXT = {
     gb_sums = { "近期合計", "最近 7 天、30 天的存入和支出合計。" },
     gb_filter = { "全部、存入、支出", "只看存入或只看支出的紀錄。" },
     gb_search = { "角色名", "打角色名，只看這個人的紀錄。" },
-    gb_list = { "進出紀錄", "公會銀行的存入與支出，最新的在上面。" },
+    gb_list = { "進出紀錄", "公會銀行的存入與支出，最新的在上面。兩次讀取中間沒人打開銀行的時段會標「可能有漏」。" },
+    -- GF-018-E
+    gb_month = { "月份", "選「近期紀錄」看最近的明細；選某個月看那個月的全部明細與合計。太舊的月份只剩每月合計（每人每種收支幾次、共多少）。" },
+    gb_export = { "匯出", "選 TSV 或 JSON 和範圍（本月、近三個月、全部明細、每月合計），按「開始匯出」後複製出來自己保存。資料存在這台電腦，明細約 400 天後只留每月合計。" },
+    gb_warn = { "清除提醒", "有月份的明細下個月會只剩每月合計時，這裡和業務通知會提醒一次；要留明細請先匯出。" },
 
     -- 冒險業務｜業務大廳
     adv_new = { "＋冒險單", "開一張團，找人一起打地城或做任務。" },
@@ -385,6 +389,9 @@ H.register("bank", {
     { key = "gb_filter", get = function() return ns.GuildBankUI.c.filters end },
     { key = "gb_search", get = function() local c = ns.GuildBankUI.c; return { c.searchLabel, c.search } end },
     { key = "gb_list", get = function() local c = ns.GuildBankUI.c; return { c.heads, c.rows } end },
+    { key = "gb_month", get = function() local c = ns.GuildBankUI.c; return { c.monthLabel, c.monthDrop } end }, -- GF-018-E
+    { key = "gb_export", get = function() return ns.GuildBankUI.c.export end },
+    { key = "gb_warn", get = function() local c = ns.GuildBankUI.c; return (c.warn and c.warn:GetText() ~= "") and c.warn or nil end },
 })
 
 ---------------------------------------------------------------------------

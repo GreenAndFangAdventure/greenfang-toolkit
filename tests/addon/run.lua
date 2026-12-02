@@ -5019,6 +5019,12 @@ assert(loadfile(ROOT .. "/tests/addon/gfuiaa_tests.lua"))()({ test = test, eq = 
 -- so after gftestl_tests.lua; tests/addon/gfuiab_tests.lua).
 assert(loadfile(ROOT .. "/tests/addon/gfuiab_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
     ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
+-- GF-018-E: the guild bank's gold log kept longer (month strings, monthly totals,
+-- coverage), the notice before detail goes, 月份, 匯出 in parts; old saves both
+-- ways; a 1,000-member year measured; layout by GFTESTL_KIT, so after
+-- gftestl_tests.lua (tests/addon/gf018e_tests.lua).
+assert(loadfile(ROOT .. "/tests/addon/gf018e_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
+    ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint, ROOT = ROOT, bigRoster = bigRoster, luaValues = luaValues })
 ---------------------------------------------------------------------------
 
 local passed = 0

@@ -22,6 +22,9 @@ local matching = {}
 local rosterControls = {} -- disabled when the roster is not available
 local exportEdit, exportInfo, partLabel, prevPart, nextPart
 local exportParts, exportPartIndex, exportFormat = {}, 1, ""
+-- GF-018-E: the export window is shared (名冊, 公會銀行): what the info line,
+-- the instruction and the title say comes with the parts (UI.showExport).
+local exportInfoFn, exportInstruction
 local sortHeaders = {}
 local manualScan = false
 
@@ -2094,13 +2097,17 @@ function UI.isShown() return ns.Framework.isModuleShown("roster") end
 -- Export window
 ---------------------------------------------------------------------------
 
+local function rosterInfo()
+    local s = ns.Roster.current()
+    return string.format("%s｜公會：%s｜掃描：%s（本機）",
+        exportFormat == "json" and "JSON（供網站匯入）" or "TSV（供試算表使用）",
+        str(s and s.guild), Export.timestampText(s))
+end
+
 local function refreshExport()
     if not exportWindow then return end
-    local s = ns.Roster.current()
     local part = exportParts[exportPartIndex] or ""
-    exportInfo:SetText(string.format("%s｜公會：%s｜掃描：%s（本機）",
-        exportFormat == "json" and "JSON（供網站匯入）" or "TSV（供試算表使用）",
-        str(s and s.guild), Export.timestampText(s)))
+    exportInfo:SetText(str((exportInfoFn or rosterInfo)()))
     partLabel:SetText(string.format("第 %d / %d 段（每段均需個別複製）", exportPartIndex, #exportParts))
     prevPart:SetEnabled(exportPartIndex > 1)
     nextPart:SetEnabled(exportPartIndex < #exportParts)
@@ -2131,7 +2138,8 @@ local function createExport()
     instruction:SetPoint("TOPLEFT", 20, -58)
     instruction:SetWidth(870)
     instruction:SetJustifyH("LEFT")
-    instruction:SetText("點「全選內容」，按 Ctrl+C 複製；JSON 每段都是有效 JSON，網站匯入時按 part 合併。")
+    instruction:SetText(UI.EXPORT_INSTRUCTION)
+    exportInstruction = instruction
     button(f, "全選內容", 120, 26, 20, -79, function()
         exportEdit:SetFocus()
         exportEdit:HighlightText()
@@ -2163,15 +2171,32 @@ local function createExport()
     f:Hide()
 end
 
+UI.EXPORT_TITLE = "綠皮冒險工具箱｜報告匯出"
+UI.EXPORT_INSTRUCTION = "點「全選內容」，按 Ctrl+C 複製；JSON 每段都是有效 JSON，網站匯入時按 part 合併。"
+
+-- GF-018-E: show parts in the export window. o = { parts, format, info
+-- (string or function), title, instruction }; left out = the roster's words.
+function UI.showExport(o)
+    o = o or {}
+    exportFormat = o.format == "json" and "json" or "tsv"
+    exportParts = o.parts or {}
+    exportPartIndex = 1
+    local info = o.info
+    exportInfoFn = type(info) == "function" and info or (info ~= nil and function() return info end) or nil
+    createExport()
+    if exportWindow.TitleText then exportWindow.TitleText:SetText(o.title or UI.EXPORT_TITLE) end
+    exportInstruction:SetText(o.instruction or UI.EXPORT_INSTRUCTION)
+    refreshExport()
+    exportWindow:Show()
+    return exportWindow
+end
+function UI.exportState() return { parts = exportParts, index = exportPartIndex, format = exportFormat } end
+
 function UI.startExport(format)
     local unavailable = UI.unavailableText()
     if unavailable then ns.say(unavailable); return end
     local s = ns.Roster.current()
     if not s then ns.say("尚無名冊；先按「更新名冊」取得公會資料。"); return end
-    exportFormat = format == "json" and "json" or "tsv"
-    exportParts = exportFormat == "json" and Export.jsonParts(s) or Export.tsvParts(s)
-    exportPartIndex = 1
-    createExport()
-    refreshExport()
-    exportWindow:Show()
+    local fmt = format == "json" and "json" or "tsv"
+    UI.showExport({ format = fmt, parts = fmt == "json" and Export.jsonParts(s) or Export.tsvParts(s) })
 end
