@@ -601,7 +601,8 @@ return function(T)
         UI.select(idx)
         local dr = UI.detailRowList()[1]
         eq(dr.name:GetText(), UI.STOCK_NAME, "detail line")
-        ok(dr.src:GetText():find("黑箱", 1, true), "條件 says 黑箱")
+        -- GF-009-17: the others' 黑箱 line has 申領 where 條件 said 黑箱 (my own line keeps the word, below).
+        ok(dr.ask and dr.ask:IsShown() and dr.src:GetText() == "", "申領 in 條件's place")
         wow.click(dr.contact)
         local menu = ns.BankUI.contactMenu()
         ok(menu.isOpen(), "the menu")
@@ -614,6 +615,7 @@ return function(T)
         -- GF-009-16: my custody is the next line, 聯絡 grey.
         eq(UI.detailRowList()[2].name:GetText(), UI.STOCK_OWN_NAME, "my own custody line")
         eq(UI.detailRowList()[2].contact.disabled, true, "聯絡 grey")
+        ok(UI.detailRowList()[2].src:GetText():find("黑箱", 1, true), "my own line: 條件 says 黑箱")
         -- Filter (GF-009-16: 種類 黑箱 in the filter row; was the 黑箱 drop-down).
         ok(UI.kindDrop:IsShown(), "filter on 調貨看板")
         UI.kindDrop.choose("stock")

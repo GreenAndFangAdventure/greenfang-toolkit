@@ -104,7 +104,9 @@ H.TEXT = {
     supply_kind = { "種類", "只看徵求、供應或臨時黑箱存貨。" },
     supply_scope = { "範圍", "只看你缺的、你可能有多的，或和你有關的。" },
     supply_group = { "收集組", "只看某一組收集規則（例如某個任務線）要的物品。" },
-    supply_list = { "物品清單", "每一列寫出誰徵求、誰供應、臨時黑箱有幾個可申領、交易條件；點一列會在工具箱右邊開「細項」小視窗，列出每一位和「聯絡」，你自己的刊登可以在那裡修改、續期或結束。" },
+    supply_detail_contact = { "聯絡", "密語這一位；臨時黑箱那一列會先讓你選要找哪位保管人。" },
+    supply_detail_ask = { "申領", "向臨時黑箱的保管人申請這個物品（和臨時黑箱頁的「申領」一樣），按鈕灰的時候滑鼠移上去會寫原因。送出後到「臨時黑箱」的「申領」看進度，還沒交付前可以按「取消」。" },
+    supply_list = { "物品清單", "每一列寫出誰徵求、誰供應、臨時黑箱有幾個可申領、交易條件；點一列會在工具箱右邊開「細項」小視窗，列出每一位和「聯絡」，你自己的刊登可以在那裡修改、續期或結束；臨時黑箱那一列下面會寫出保管人寫的備註、可申領幾個、誰保管。" },
     supply_detail = { "誰有誰要", "選到的物品有哪些職工徵求或供應、在不在線；你自己的刊登可以在這裡修改、續期或結束。" },
     -- 物資調度｜臨時黑箱
     bank_views = { "臨時黑箱分頁", "庫存看臨時黑箱裡有什麼；申領處理領取申請；保管人與分享設定管理誰保管；公會銀行看存款與進出。" },
@@ -394,6 +396,21 @@ H.register("supply", {
         return panel(U.ID), U.LIST_X, U.HEAD_Y, U.listWidth(), U.HEAD_Y - U.TOP + U.ROWS * U.ROW_H
     end },
     -- GF-UI-V: no right column any more (supply_detail is the 細項 window's words, in supply_list).
+})
+
+-- GF-009-17: 調貨看板's 細項 window has its own 「說明」: 聯絡 and (on the others'
+-- 臨時黑箱 line) 申領.
+H.POPUP[ns.SupplyUI.DETAIL_NAME] = "supplydetail"
+local function detailButtons(key)
+    local out = {}
+    for _, r in ipairs(ns.SupplyUI.detailRowList()) do
+        if r:IsShown() and r[key] and r[key]:IsShown() then out[#out + 1] = r[key] end
+    end
+    return out
+end
+H.register("supplydetail", {
+    { key = "supply_detail_contact", get = function() return detailButtons("contact") end },
+    { key = "supply_detail_ask", get = function() return detailButtons("ask") end },
 })
 
 local function bankC() return ns.BankUI.controls end

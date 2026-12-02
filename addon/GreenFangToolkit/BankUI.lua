@@ -504,9 +504,8 @@ function UI.stockRow(p, i)
     r.contact:SetPoint("RIGHT", r, "RIGHT", -6, 0)
     r.contact:SetScript("OnClick", function(self) if self.item then UI.contact(self, self.item) end end)
     -- GF-012-D: 申領 next to 聯絡 (the small form; the custodian picked like 聯絡).
-    r.ask = ns.Theme.button(r, "申領", 72, ns.BUTTON_H)
+    r.ask = UI.askButton(r) -- GF-009-17: the same button as on 調貨看板's 細項
     r.ask:SetPoint("RIGHT", r, "RIGHT", -UI.STOCK_COL.ask, 0)
-    r.ask:SetScript("OnClick", function(self) if self.item then UI.openRequest(self.item) end end)
     -- GF-001-D18: 備註 (only on rows where I am one of the custodians).
     r.noteBtn = ns.Theme.button(r, UI.NOTE_BUTTON, UI.NOTE_ROOM - 8, ns.BUTTON_H)
     r.noteBtn:SetPoint("RIGHT", r, "RIGHT", -(UI.STOCK_COL.who + 8), 0)
@@ -860,8 +859,7 @@ function UI.drawStock()
             r.contact.item = item
             local e = K().contactEntry(item)
             setEnabled(r.contact, e ~= nil and ns.Supply.canContact(e))
-            r.ask.item = item
-            setEnabled(r.ask, avail ~= nil and UI.requestChoiceCount(item) > 0)
+            UI.setAsk(r.ask, item) -- GF-009-17: one rule for here and 調貨看板
         else
             r.stockItem, r.contact.item, r.ask.item, r.noteBtn.item = nil, nil, nil, nil
             r:Hide()
@@ -1358,6 +1356,66 @@ function UI.requestChoiceCount(item)
     return n
 end
 
+-- GF-009-17 (owner 2026-12-03: 調貨看板's 細項 has 申領 too): whether 申領 may be
+-- pressed for a stock row, and why not (its tooltip). The one rule for the
+-- stock page and 調貨看板; the form and BankRequests.create still check again.
+UI.ASK_TIP = "申領：向保管人申請這個物品（選保管人、數量、用途）"
+UI.ASK_WHY = {
+    list = "保管人名單還沒確認，暫時不能申領",
+    none = "目前沒有可申領的數量（都已被預留，或保管人沒分享）",
+    self = "只有你自己保管這個物品，不能向自己申領",
+    member = "有這個物品的保管人已不在公會名冊，不能申領",
+    keeper = "沒有可以申領的保管人",
+    full = "你等待中的申領已經有 %d 筆，請先等舊的處理完或取消",
+}
+function UI.requestState(item)
+    local Rq = R()
+    if not (item and Rq) then return false, nil end
+    if B().current().state ~= "ok" then return false, "list" end
+    if (tonumber(Rq.itemAvailable(item)) or 0) <= 0 then return false, "none" end
+    if UI.requestChoiceCount(item) == 0 then
+        -- (usable = not me, in the roster, 可申領 > 0: see UI.requestChoices)
+        local choices, others = UI.requestChoices(item), false
+        for _, ch in ipairs(choices) do if not ch.own then others = true end end
+        if not others then return false, "self" end
+        for _, ch in ipairs(choices) do
+            if not ch.own and ch.avail > 0 then return false, "member" end -- not usable: not in the roster
+        end
+        return false, "keeper"
+    end
+    if Rq.openCount() >= Rq.MAX_OPEN then return false, "full" end
+    return true, nil
+end
+function UI.askWhyText(why)
+    local t = why and UI.ASK_WHY[why]
+    if why == "full" then t = string.format(t, R().MAX_OPEN) end
+    return t
+end
+-- The 申領 button (the stock page's rows, 調貨看板's 細項): opens the form for
+-- its item; greyed with the reason in its tooltip. b.done (optional) is told
+-- the result after 送出 (調貨看板 says where to follow it).
+function UI.askButton(parent)
+    local b = ns.Theme.button(parent, "申領", 72, ns.BUTTON_H)
+    b:SetScript("OnClick", function(self) if self.item and not self.disabled then UI.openRequest(self.item, self.done) end end)
+    if b.HookScript then
+        b:HookScript("OnEnter", function(self)
+            if not (self.tip and GameTooltip) then return end
+            self.gfSupplyTip = true
+            GameTooltip:SetOwner(self, "ANCHOR_TOP"); GameTooltip:AddLine(self.tip, 1, 1, 1, true); GameTooltip:Show()
+        end)
+        b:HookScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+    end
+    return b
+end
+function UI.setAsk(b, item)
+    local can, why = UI.requestState(item)
+    b.item = item
+    setEnabled(b, can)
+    b.tip = can and UI.ASK_TIP or (UI.askWhyText(why) or UI.ASK_TIP)
+    b.why = why
+    return can, why
+end
+
 local function formSay(s) if UI.form then UI.form.result:SetText(s or "") end end
 
 local function formMax()
@@ -1419,11 +1477,12 @@ local function buildForm()
 end
 
 -- item: a stock row (BankStock.rows / filter). Returns the form or nil.
-function UI.openRequest(item)
+function UI.openRequest(item, done)
     if not item or not R() then return nil end
     if ns.inCombat() then return nil end
     local f = UI.form or buildForm()
     f.item = item
+    f.done = done -- GF-009-17: told the result after 送出 (調貨看板)
     local info = W().itemInfo(item.itemID)
     if info.icon then ns.Icons.set(f.icon, info.icon) end
     f.itemName:SetText((info.loaded and info.name) or ns.Supply.itemName(item.itemID) or ("物品 " .. item.itemID))
@@ -1461,6 +1520,7 @@ function UI.submitRequest()
     f:Hide()
     UI.setView("requests")
     UI.reqSay("ok")
+    if f.done then pcall(f.done, r) end
     return r
 end
 
