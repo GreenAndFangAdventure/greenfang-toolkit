@@ -1527,6 +1527,7 @@ function UI.stockChanged() if panel and panel:IsShown() then UI.refresh() end en
 
 ns.Framework.register({
     id = UI.ID,
+    flow = "bank", -- GF-UI-AB: 流程 in the sub-tab row (FlowText.lua)
     title = "臨時黑箱",
     short = "黑箱",
     subTitle = "臨時黑箱",

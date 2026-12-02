@@ -906,6 +906,7 @@ end
 
 ns.Framework.register({
     id = "orders",
+    flow = "orders", -- GF-UI-AB: 流程 in the sub-tab row (FlowText.lua)
     title = "訂單",
     order = 13,
     available = function() return ns.guildState() == "target" end,

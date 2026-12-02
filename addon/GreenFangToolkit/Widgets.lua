@@ -337,6 +337,110 @@ function W.drawFlow(f, rows)
 end
 
 ---------------------------------------------------------------------------
+-- GF-UI-AB (owner 2026-12-02: 「哪些是自動判定，哪些是手動要處理可能要清晰一
+-- 點」): a 流程 card, the 規則 card's look (AdventureUI, GF-UI-Q): the same
+-- flowCard frame, X, scroll bar and wheel, the same sizes (720 wide, 456 of
+-- lines, a heading 38 px with its icon, a line 28 px, one line each, no
+-- wrapping). Each step line starts with its mark in a column of its own:
+-- 【手動】 in gold (someone presses or does it), 【自動】 in green (the
+-- toolkit does it); the word and the colour both say it.
+--   list = { { head = text, icon = GameIcons key } | { tag = "manual"|"auto", text = text }, ... }
+--   local f = W.stepCard(name, title); W.drawSteps(f, list)
+---------------------------------------------------------------------------
+
+W.STEP_W, W.STEP_VIEW, W.STEP_TOP = 720, 456, 52
+W.STEP_HEAD_H, W.STEP_LINE_H = 38, 28
+W.STEP_TAG = { manual = "【手動】", auto = "【自動】" }
+W.STEP_TAG_COLOR = { manual = "gold", auto = "good" }
+W.STEP_TAG_W = 84 -- the mark (four glyphs: 74 px by ns.labelWidth) and a gap of 8
+-- The lines' width, as the 規則 card's (W.SCROLL_W is set further down this file).
+function W.stepTextWidth() return W.STEP_W - 2 * W.CARD_PAD - W.SCROLL_W - W.SCROLL_GAP - 12 end
+function W.stepHeight(e) return e.head and W.STEP_HEAD_H or W.STEP_LINE_H end
+
+-- The first line the card can start from and still end on the last line.
+function W.stepMaxOffset(list)
+    local h, k = 0, #list
+    while k >= 1 and h + W.stepHeight(list[k]) <= W.STEP_VIEW do
+        h = h + W.stepHeight(list[k]); k = k - 1
+    end
+    return k
+end
+
+function W.stepCard(name, title)
+    local f = W.flowCard(name, title)
+    W.closeButton(f)
+    f.stepIcons, f.stepHeads, f.stepTags, f.stepTexts = {}, {}, {}, {}
+    f:SetSize(W.STEP_W, W.STEP_TOP + W.STEP_VIEW + W.CARD_PAD)
+    f.bar = W.scrollBar(f, W.STEP_VIEW, function(o) f.offset = o; W.drawSteps(f) end)
+    f.bar:SetPoint("TOPRIGHT", f, "TOPRIGHT", -W.CARD_PAD + 4, -W.STEP_TOP)
+    if f.EnableMouseWheel then f:EnableMouseWheel(true) end
+    f:SetScript("OnMouseWheel", function(_, delta) f.bar.scrollBy(-(tonumber(delta) or 0) * 2) end)
+    if f.SetClampedToScreen then f:SetClampedToScreen(true) end
+    return f
+end
+
+-- Draw from f.offset (list given: a new list, from its top).
+function W.drawSteps(f, list)
+    if list then f.list, f.offset = list, 0 end
+    list = f.list or {}
+    local maxOff = W.stepMaxOffset(list)
+    f.offset = math.max(0, math.min(f.offset or 0, maxOff))
+    local used = { stepIcons = 0, stepHeads = 0, stepTags = 0, stepTexts = 0 }
+    local FONT = { stepHeads = ns.FIELD_FONT, stepTags = ns.FIELD_FONT, stepTexts = ns.LABEL_FONT }
+    local function pool(kind)
+        used[kind] = used[kind] + 1
+        local o = f[kind][used[kind]]
+        if not o then
+            if kind == "stepIcons" then o = f:CreateTexture(nil, "ARTWORK"); o:SetSize(24, 24)
+            else
+                o = ns.freeText(f:CreateFontString(nil, "ARTWORK", FONT[kind]))
+                o:SetJustifyH("LEFT"); o:SetWordWrap(false)
+            end
+            f[kind][used[kind]] = o
+        end
+        return o
+    end
+    local y, x0, textW = -W.STEP_TOP, W.CARD_PAD, W.stepTextWidth()
+    f.shown = {}
+    for k = f.offset + 1, #list do
+        local e = list[k]
+        local h = W.stepHeight(e)
+        if -y - W.STEP_TOP + h > W.STEP_VIEW then break end
+        if e.head then
+            local ic = pool("stepIcons")
+            G().set(ic, e.icon or "rules")
+            ic:ClearAllPoints(); ic:SetPoint("TOPLEFT", f, "TOPLEFT", x0, y - 8); ic:Show()
+            local fs = pool("stepHeads")
+            fs:SetWidth(textW - 32)
+            fs:SetText(e.head); fs:SetTextColor(1, 0.82, 0)
+            fs:ClearAllPoints(); fs:SetPoint("TOPLEFT", f, "TOPLEFT", x0 + 32, y - 12); fs:Show()
+            fs.gfTag = nil
+            f.shown[#f.shown + 1] = fs
+        else
+            local tag = pool("stepTags")
+            tag:SetWidth(W.STEP_TAG_W - 8)
+            tag:SetText(W.STEP_TAG[e.tag] or "")
+            local c = W.COLOR[W.STEP_TAG_COLOR[e.tag] or "white"] or W.COLOR.white
+            tag:SetTextColor(c[1], c[2], c[3])
+            tag:ClearAllPoints(); tag:SetPoint("TOPLEFT", f, "TOPLEFT", x0 + 16, y - 6); tag:Show()
+            local fs = pool("stepTexts")
+            fs:SetWidth(textW - 16 - W.STEP_TAG_W)
+            fs:SetText(e.text); fs:SetTextColor(1, 1, 1)
+            fs:ClearAllPoints(); fs:SetPoint("TOPLEFT", f, "TOPLEFT", x0 + 16 + W.STEP_TAG_W, y - 6); fs:Show()
+            fs.gfTag = tag
+            f.shown[#f.shown + 1] = fs
+        end
+        y = y - h
+    end
+    for kind, n in pairs(used) do
+        for k = n + 1, #f[kind] do f[kind][k]:Hide() end
+    end
+    f.bar.sync(f.offset, #list, #list - maxOff)
+    if maxOff > 0 then f.bar:Show() else f.bar:Hide() end
+    return f
+end
+
+---------------------------------------------------------------------------
 -- GF-002-J (owner 0.14.0): every sub-window and picker has an X in its top right
 -- corner (as well as ESC and a click outside).
 ---------------------------------------------------------------------------
