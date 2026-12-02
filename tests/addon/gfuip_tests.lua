@@ -203,7 +203,8 @@ return function(T)
         UIParent.GetWidth, UIParent.GetHeight, GetCursorPosition = gw, gh, gc
         -- Every list row's tooltip goes through it (adventure, worker, stock, supply, profile, recipes).
         local uses = {
-            { "AdventureUI.lua", 2 }, { "SupplyUI.lua", 2 }, { "ProfileUI.lua", 1 }, { "Recipes.lua", 1 },
+            -- GF-006-H: the recipe rows have no tooltip any more (the detail pane shows it all).
+            { "AdventureUI.lua", 2 }, { "SupplyUI.lua", 2 }, { "ProfileUI.lua", 1 },
         }
         for _, u in ipairs(uses) do
             local _, n = readAll(ADDON_DIR .. "/" .. u[1]):gsub("Widgets%.rowTip%(", "")
