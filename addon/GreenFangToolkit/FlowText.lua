@@ -55,6 +55,9 @@ function T.lines(key)
         -- GF-019-B: the payment words take the crafter's click (製作中 too); 改回未付款.
         m("收到錢：工匠按" .. b("paid") .. "或清單上的「" .. U.PAY_TEXT.unpaid .. "」字。")
         m("記錯了：工匠按清單上的「" .. U.PAY_TEXT.paid .. "」，確認後改回" .. U.PAY_TEXT.unpaid .. "。")
+        -- GF-UI-AC: GF-006-K's 推薦 (Recommend.GIVE_DAYS; taking it back has no limit).
+        local R = ns.Recommend
+        if R then m(S.deal .. "後 " .. R.GIVE_DAYS .. " 天內，雙方可按" .. q(R.BUTTON.recommend) .. "推薦對方，可撤回。") end
         m("5 秒內可復原：" .. b("deliver") .. b("deal") .. b("cancel") .. b("release") .. b("paid"))
         head("clock", "自動提醒與整理")
         a(S.waiting .. " " .. stale.waiting .. " 天沒人接單：提醒下單的人。")

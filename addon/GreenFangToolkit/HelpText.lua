@@ -36,6 +36,7 @@ H.TEXT = {
     prof_can = { "可支援", "除了主職責，你也能擔任的職責，可以多選。" },
     prof_share = { "分享給公會", "勾起來，公會其他人才看得到你的職責。" },
     prof_alts = { "主分身", "按「設定」從公會名冊選你的主要角色；對方按「確認」後公會才看得到。有人說是你的分身時也在這裡確認。" },
+    prof_rec = { "推薦", "你的成交紀錄：成交幾單、和幾個人、收到幾個推薦。按「明細」看每一筆、推薦或撤回，也可以勾「不參加評價」。" }, -- GF-UI-AC
     prof_biz = { "我的業務", "你下的委託和參加的冒險單；點一列直接打開那張單。" },
     prof_needs = { "個人需求", "看你現在缺哪些物品（由物資調度算出）。" },
 
@@ -60,7 +61,8 @@ H.TEXT = {
     orders_list = { "委託清單", "你下的單和別人交給你的單都在這裡；每一列右邊是能做的下一步。工匠可以按「修改」提出改價格或材料，下單人按「看修改」回覆；點對方的名字（後面有對話圖示）是「密語」。" },
     orders_others = { "別人的單", "勾起來，清單最下面多列出其他會友之間的委託，只能看、不能操作；點名字可以密語下單人或工匠。沒公開金額的單寫「不公開」，只有下單人、工匠和會做這個配方的人看得到金額。" },
     orders_history = { "歷史", "看已經結束的委託。" },
-    orders_pay = { "付款", "金額下面寫未付款或已付款；工匠收到錢按「已收款」（交易收到足額、或取出下單人寄的金幣會自動記）。成交但還沒付款的單寫「待付款」，付款前不會移到歷史。" },
+    orders_pay = { "付款", "金額下面寫未付款或已付款；交易收到足額、或取出下單人寄的金幣會自動記成已付款。工匠也可以直接按「未付款」（製作中也行）記成已收款，記錯了按「已付款」改回；成交但沒付款的單寫「待付款」，付款前不會移到歷史。" },
+    orders_rec = { "推薦", "成交後 30 天內，雙方可以在已成交那一列按「推薦」推薦對方，5 秒內再按一次可復原。之後想撤回按「已推薦」；推薦不上傳，也不影響工匠排序。" }, -- GF-UI-AC
     orders_paste = { "匯入", "貼上網站產生的匯入碼，把網站上的訂單帶進來。" },
     -- 委託業務｜工匠配方
     recipes_search = { "搜尋", "打配方、物品或工匠的名字，只列出符合的；打人名會列出他會做的配方。" },
@@ -242,6 +244,7 @@ H.register("character", {
     { key = "prof_can", get = function() local c = ns.ProfileUI.controls; return { c.canLabel, roles(c.can) } end },
     { key = "prof_share", get = function() return withLabel(ns.ProfileUI.controls.share) end },
     { key = "prof_alts", get = function() local c = ns.ProfileUI.controls; return { c.altLabel, c.altText, c.altSet } end },
+    { key = "prof_rec", get = function() local c = ns.ProfileUI.controls; return { c.recLabel, c.recText, c.recOpen } end }, -- GF-UI-AC
     { key = "prof_biz", get = function()
         local c = ns.ProfileUI.controls
         return { c.bizHead, c.rows, c.bizEmpty }
@@ -275,6 +278,26 @@ H.register("roster", {
 -- 委託業務
 ---------------------------------------------------------------------------
 
+-- The shown rows' 付款 words and 推薦 / 已推薦 buttons (GF-006-I, GF-006-K).
+local function orderPayWords()
+    local out = {}
+    for _, r in ipairs(ns.OrdersUI.rowFrames()) do
+        if r:IsShown() and r.pay and r.pay:IsShown() then out[#out + 1] = r.pay end
+    end
+    return out
+end
+local function orderRecButtons()
+    local out = {}
+    for _, r in ipairs(ns.OrdersUI.rowFrames()) do
+        if r:IsShown() then
+            for _, b in pairs(r.buttons or {}) do
+                if b:IsShown() and b.action == "recommend" then out[#out + 1] = b end
+            end
+        end
+    end
+    return out
+end
+
 H.register("orders", {
     { key = "orders_new", get = function() return ns.OrdersUI.orderButton end },
     { key = "orders_services", get = function() return ns.OrdersUI.servicesButton end },
@@ -285,14 +308,22 @@ H.register("orders", {
         end
         return out
     end },
-    { key = "orders_list", get = function() return ns.OrdersUI.scrollFrame() end },
-    { key = "orders_pay", get = function()
-        local out = {}
-        for _, r in ipairs(ns.OrdersUI.rowFrames()) do
-            if r:IsShown() and r.pay and r.pay:IsShown() then out[#out + 1] = r.pay end
-        end
-        return out
+    -- GF-UI-AC: the list's frame stops left of the 付款 words and 推薦 buttons on
+    -- its rows (a frame covering them would leave those two unframed: Help never
+    -- lays a frame over another); with none shown, the whole list as before.
+    { key = "orders_list", area = function()
+        local sf = ns.OrdersUI.scrollFrame()
+        local r = sf and H.rectOf(sf)
+        if not r then return nil end
+        local s = (sf.GetEffectiveScale and sf:GetEffectiveScale()) or 1
+        local right = r.r
+        for _, o in ipairs(orderPayWords()) do local p = H.rectOf(o); if p then right = math.min(right, p.l - 8 * s) end end
+        for _, o in ipairs(orderRecButtons()) do local p = H.rectOf(o); if p then right = math.min(right, p.l - 8 * s) end end
+        return sf, 0, 0, (right - r.l) / s, (r.t - r.b) / s
     end },
+    { key = "orders_pay", get = function() return orderPayWords() end },
+    -- GF-UI-AC: the 推薦 / 已推薦 buttons on my 成交 rows (GF-006-K).
+    { key = "orders_rec", get = function() return orderRecButtons() end },
     { key = "orders_others", get = function() return withLabel(ns.OrdersUI.othersCheck) end },
     { key = "orders_paste", get = function() return withLabel(ns.OrdersUI.pasteButton) end },
     { key = "orders_history", get = function() return withLabel(ns.OrdersUI.historyButton) end },
