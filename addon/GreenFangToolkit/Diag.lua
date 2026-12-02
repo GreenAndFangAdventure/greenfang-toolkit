@@ -299,6 +299,8 @@ local SECTIONS = {
     { title = "公會管理（GF-001-Q）", text = function() return ns.GuildAdmin and ns.GuildAdmin.diagText() or "" end },
     { title = "職責定位（GF-010）", text = function() return ns.Profile and ns.Profile.diagText() or "" end },
     { title = "主分身（GF-010-D）", text = function() return ns.Alts and ns.Alts.diagText() or "" end },
+    -- GF-UI-AC: GF-006-K's 推薦 (my 成交 log, the members' logs received).
+    { title = "推薦（GF-006-K）", text = function() return ns.Recommend and ns.Recommend.diagText() or "" end },
     { title = "名冊天賦（GF-011）", text = function() return ns.Talents and ns.Talents.diagText() or "" end },
     { title = "版本", text = Diag.versionText },
     { title = "功能探測（GF-PROBE）", text = function() return ns.Probe and ns.Probe.diagText() or "" end },

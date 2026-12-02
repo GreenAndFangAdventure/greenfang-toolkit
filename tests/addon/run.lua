@@ -5029,6 +5029,10 @@ assert(loadfile(ROOT .. "/tests/addon/gfuiaa_tests.lua"))()({ test = test, eq = 
 -- so after gftestl_tests.lua; tests/addon/gfuiab_tests.lua).
 assert(loadfile(ROOT .. "/tests/addon/gfuiab_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
     ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
+-- GF-UI-AC: 說明 and 流程 follow GF-019-B (付款) and GF-006-K (推薦); 同步與診斷's
+-- 推薦 line (needs GFTESTL_KIT, so after gftestl_tests.lua; tests/addon/gfuiac_tests.lua).
+assert(loadfile(ROOT .. "/tests/addon/gfuiac_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
+    ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
 -- GF-018-E: the guild bank's gold log kept longer (month strings, monthly totals,
 -- coverage), the notice before detail goes, 月份, 匯出 in parts; old saves both
 -- ways; a 1,000-member year measured; layout by GFTESTL_KIT, so after
