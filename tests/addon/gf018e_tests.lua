@@ -2,7 +2,7 @@
 -- longer on every computer, without the site or GF Sync: the recent log as
 -- before, archived detail (one string per month, the GB wire encoding), the
 -- monthly totals (kept for good), coverage of my own reads and the gaps,
--- the once-a-month notice before detail goes, the 月份 drop-down, and 匯出
+-- the once-a-month notice when the archive is nearly full (no age limit), the 月份 drop-down, and 匯出
 -- (TSV / JSON in parts, built over several frames, never in combat).
 -- Also: the roster's export unchanged, no upload, an old save upgraded, a
 -- save read back by 0.16.37's GuildBank.lua / GuildBankUI.lua
@@ -275,50 +275,44 @@ return function(T)
         for k in pairs(b) do ok(a[k], what .. " no extra " .. k) end
     end
 
-    test("gf018e GF-018-E 3 purge: past 400 days or 40,000 lines the totals are made first and match the detail", done(function()
+    test("gf018e GF-018-E 3 purge: no age limit (3 years old stays); past 40,000 lines the oldest months go, totals first and matching", done(function()
         local ns = login()
         local GB = ns.GuildBank
         local g = GB.guildData()
         local t0 = now(ns)
-        -- 600 days of lines, one per 20 hours: recent 200, the rest archived.
+        eq(GB.ARCHIVE_DAYS, nil, "no age limit any more (owner 2026-12-02)")
+        -- 600 days of lines, one per 20 hours, and one line 3 years old: recent 200, the rest archived.
         GB.merge(g.log, spread(t0, 720, 20 * H, 11), t0, g)
+        local oldT = t0 - 3 * 365 * D
+        local OLD = GB.monthOf(oldT)
+        GB.merge(g.log, { line("d", "三年前", 3333, oldT) }, t0, g)
         local before = {}
         local months = {}
         for M in pairs(g.hist.arch) do months[#months + 1] = M end
         table.sort(months)
+        eq(months[1], OLD, "the 3-year-old month archived")
         for _, M in ipairs(months) do before[M] = GB.monthRows(g, M) end
-        local n = GB.purge(g, t0)
-        ok(n >= 5, "old months went: " .. n)
-        local cut = t0 - GB.ARCHIVE_DAYS * D
+        eq(GB.purge(g), 0, "under ARCHIVE_MAX: nothing goes, however old")
+        wow.state.now = wow.state.now + 400 * D
+        eq(GB.monthlyCheck(), "nothing", "400 days later: still nothing goes, nothing said")
+        wow.state.now = wow.state.now - 400 * D
         for _, M in ipairs(months) do
-            local gone = GB.monthStart(GB.nextMonth(M)) <= cut
-            eq(g.hist.arch[M] == nil, gone, M .. " detail gone only past 400 days")
-            eq(GB.frozen(g, M), gone, M .. " totals kept")
-            if gone then
-                local tot = GB.monthTotals(g, M)
-                local guild, names = expectTotals(before[M])
-                sameKinds(guild, tot.guild, M .. " guild")
-                for nm, kinds in pairs(names) do sameKinds(kinds, tot.names[nm] or {}, M .. " " .. nm) end
-                -- The rows shown for it add up to the guild's totals.
-                local rows = GB.totalRows(tot, M)
-                local back = {}
-                for _, r in ipairs(rows) do
-                    back[r.k] = back[r.k] or { c = 0, s = 0 }
-                    back[r.k].c, back[r.k].s = back[r.k].c + r.c, back[r.k].s + r.a
-                end
-                sameKinds(guild, back, M .. " shown rows")
-            else
-                local tot = GB.monthTotals(g, M)
-                local guild = expectTotals(before[M])
-                sameKinds(guild, tot.guild, M .. " live totals")
-            end
+            ok(g.hist.arch[M] ~= nil and not GB.frozen(g, M), M .. " detail kept")
+            local guild = expectTotals(before[M])
+            sameKinds(guild, GB.monthTotals(g, M).guild, M .. " live totals")
         end
-        -- A late line of a month with only totals left is not kept again.
-        local frozenM
-        for _, M in ipairs(months) do if GB.frozen(g, M) then frozenM = M end end
-        local dropped = GB.stats.lateDropped
-        GB.merge(g.log, { line("d", "晚到", 777, GB.monthStart(frozenM) + 5 * D) }, t0, g)
-        eq(GB.stats.lateDropped, dropped + 1, "a line of a month that has only totals: dropped")
+        -- The old month: on the drop-down, its line on the page, in the export.
+        local listed = false
+        for _, M in ipairs(GB.months(g)) do if M == OLD then listed = true end end
+        ok(listed, "the 3-year-old month is on the drop-down")
+        local rows = GB.rows("all", "", OLD)
+        local found = false
+        for _, r in ipairs(rows) do if r.n == "三年前" and r.a == 3333 then found = true end end
+        ok(found, "its line shows on the page")
+        local ex = runJob(ns, { format = "tsv", range = "all" })
+        local inExport = false
+        for _, part in ipairs(ex.parts or {}) do if part:find("三年前", 1, true) then inExport = true end end
+        ok(inExport, "its line is exported (全部明細)")
         -- Over ARCHIVE_MAX lines: the oldest whole months go (totals first).
         local ns2 = login()
         local GB2 = ns2.GuildBank
@@ -338,6 +332,17 @@ return function(T)
         ok(GB2.frozen(g2, oldMonths[1]), "the oldest month went first")
         ok(not GB2.frozen(g2, oldMonths[#oldMonths]), "the newest archived month stays")
         sameKinds((expectTotals(firstRows)), GB2.monthTotals(g2, oldMonths[1]).guild, "capped month totals")
+        local tot = GB2.monthTotals(g2, oldMonths[1])
+        local back = {}
+        for _, r in ipairs(GB2.totalRows(tot, oldMonths[1])) do
+            back[r.k] = back[r.k] or { c = 0, s = 0 }
+            back[r.k].c, back[r.k].s = back[r.k].c + r.c, back[r.k].s + r.a
+        end
+        sameKinds((expectTotals(firstRows)), back, "capped month: the shown rows add up")
+        -- A late line of a month with only totals left is not kept again.
+        local dropped = GB2.stats.lateDropped
+        GB2.merge(g2.log, { line("d", "晚到", 777, GB2.monthStart(oldMonths[1]) + 5 * D) }, t0, g2)
+        eq(GB2.stats.lateDropped, dropped + 1, "a line of a month that has only totals: dropped")
         GB2.ARCHIVE_MAX = keepMax
     end))
 
@@ -371,26 +376,39 @@ return function(T)
     -- 5. The notice before detail goes: once a month, none without a reason
     ---------------------------------------------------------------------------
 
-    test("gf018e GF-018-E 5 notice: once a month when detail goes next month; nothing due, nothing said; the page says it too", done(function()
+    test("gf018e GF-018-E 5 notice: once a month when the archive is 90% full, naming the month that goes first; nothing near the cap, nothing said; the page says it too", done(function()
         local ns = login()
         local GB, N = ns.GuildBank, ns.Notify
         local g = GB.guildData()
         local t0 = now(ns)
-        -- Only recent lines and young archive: nothing due.
+        -- Recent lines and a 3-year-old month, far under the cap: nothing said (age alone never warns).
         GB.merge(g.log, spread(t0, 400, 12 * H), t0, g)
-        eq(GB.monthlyCheck(), "nothing", "nothing goes next month")
-        eq(N.find(GB.NOTIFY, "purge|" .. GB.monthOf(t0)), nil, "no notice")
-        -- A month that turns 400 days old within the next 31 days.
-        local M = GB.monthOf(t0 - GB.ARCHIVE_DAYS * D + 10 * D)
+        local M = GB.monthOf(t0 - 3 * 365 * D)
         local mt = GB.monthStart(M) + 2 * D
         g.hist.arch[M] = GB.encodeLine(line("d", "甲", 100, mt)) .. "/" .. GB.encodeLine(line("w", "乙", 50, mt + H))
         g.hist.cnt[M] = 2
-        local info = GB.warnInfo(g, t0)
-        ok(info and info.n == 2, "due: 2 lines")
+        eq(GB.warnInfo(g), nil, "far under the cap: nothing goes")
+        eq(GB.monthlyCheck(), "nothing", "nothing said")
+        eq(N.find(GB.NOTIFY, "purge|" .. GB.monthOf(t0)), nil, "no notice")
+        -- The archive near a (test) cap: 98 more lines in a newer month, the cap set around the total.
+        local keepMax = GB.ARCHIVE_MAX
+        local M2 = GB.monthOf(t0 - 2 * 365 * D)
+        local parts = {}
+        for i = 1, 98 do parts[#parts + 1] = GB.encodeLine(line("d", "丙", i, GB.monthStart(M2) + i * H)) end
+        g.hist.arch[M2] = table.concat(parts, "/")
+        g.hist.cnt[M2] = 98
+        local full = GB.archiveCount(g)
+        GB.ARCHIVE_MAX = math.floor(full / 0.85) -- 85% full: nothing
+        eq(GB.warnInfo(g), nil, "under 90%: nothing")
+        GB.ARCHIVE_MAX = full -- full: the oldest month goes first
+        local info = GB.warnInfo(g)
+        ok(info and info.months[1] == M, "the oldest month goes first: " .. tostring(info and info.months[1]))
         eq(GB.monthlyCheck(), "warned", "said")
         local e = N.find(GB.NOTIFY, "purge|" .. GB.monthOf(t0))
         ok(e, "one notice")
-        ok(e.text:find("2 筆 " .. GB.monthText(M), 1, true) and e.text:find("下個月會只剩每月合計", 1, true), "plain words: " .. e.text)
+        ok(e.text:find("快滿 " .. GB.countText(GB.ARCHIVE_MAX), 1, true) and e.text:find(GB.monthText(M), 1, true)
+            and e.text:find("會先變成每月合計", 1, true), "plain words: " .. e.text)
+        ok(not e.text:find("下個月", 1, true) and not e.text:find("天", 1, true), "no days, no 下個月: " .. e.text)
         eq(e.target.page, "bank"); eq(e.target.tab, "guildbank")
         eq(GB.monthlyCheck(), "already", "the same month: not again")
         local count = 0
@@ -412,11 +430,16 @@ return function(T)
         g.hist.warned = nil
         wow.fire("PLAYER_LOGIN"); wow.advance(GB.CHECK_DELAY + 1)
         eq(GB.stats.warned, w0 + 1, "the login check said it")
-        -- 40 days later that month is past 400 days: its totals stay, the detail goes; nothing else due.
-        wow.state.now = wow.state.now + 40 * D
-        eq(GB.monthlyCheck(), "nothing", "purged, nothing more due")
-        ok(GB.frozen(g, M), "its totals stay")
+        -- Past the cap (one more line): the oldest month's totals stay, its detail goes.
+        g.hist.arch[M2] = g.hist.arch[M2] .. "/" .. GB.encodeLine(line("d", "丙", 99, GB.monthStart(M2) + 99 * H))
+        g.hist.cnt[M2] = 99
+        g.hist.warned = nil
+        eq(GB.monthlyCheck(), "warned", "purged past the cap, still near it: said")
+        ok(GB.frozen(g, M), "the oldest month: totals only")
         eq(GB.monthTotals(g, M).income, 100, "the totals of the gone month")
+        ok(not GB.frozen(g, M2), "the newer month keeps its detail")
+        GB.ARCHIVE_MAX = keepMax
+        eq(GB.warnInfo(g), nil, "the real cap: far from full")
     end))
 
     ---------------------------------------------------------------------------
@@ -770,9 +793,9 @@ return function(T)
             end
             total = total + #lines
             GB.merge(g.log, lines, dayEnd, g)
-            if day % 30 == 29 then GB.purge(g, dayEnd) end
+            if day % 30 == 29 then GB.purge(g) end
         end
-        GB.purge(g, t0)
+        GB.purge(g)
         local buildMs = (os.clock() - c0) * 1000
         local archived, months = GB.archiveCount(g)
         ok(archived <= GB.ARCHIVE_MAX, "archive within its limit: " .. archived)
@@ -940,8 +963,10 @@ return function(T)
         GB.merge(g.log, lines, t0, g)
         g.hist.mon[GB.monthOf(t0 - 430 * D)] = GB.encodeTotals(GB.totalsOf({ line("d", LONG_NAME, 99999999999, t0 - 430 * D),
             line("r", "會友1", 50, t0 - 430 * D), line("s", "", 7, t0 - 430 * D) }), 0)
-        local M = GB.monthOf(t0 - GB.ARCHIVE_DAYS * D + 10 * D)
+        local M = GB.monthOf(t0 - 3 * 365 * D)
         if not g.hist.arch[M] then g.hist.arch[M] = GB.encodeLine(line("d", "甲", 1, GB.monthStart(M) + D)); g.hist.cnt[M] = 1 end
+        -- The archive about 95% of a (test) cap, so the warning line shows.
+        GB.ARCHIVE_MAX = math.ceil(GB.archiveCount(g) / 0.95)
         GB.addCoverage(g, t0 - 3 * D, t0); GB.addCoverage(g, t0 - 20 * D, t0 - 10 * D)
         G.money = 99999999999
         visit()
@@ -998,14 +1023,20 @@ return function(T)
         eq(c.month, nil, "recent")
         ok(c.sum7:GetText():find("最近 7 天", 1, true), "the 7-day line again")
         -- The warning line.
-        ok(c.warn:GetText():find("下個月會只剩每月合計", 1, true) and c.warn:GetText():find("右上角「匯出」", 1, true), "warn: " .. c.warn:GetText())
+        ok(c.warn:GetText():find("會先變成每月合計", 1, true) and c.warn:GetText():find("右上角「匯出」", 1, true), "warn: " .. c.warn:GetText())
         -- The notice's sentence fits a notice (120 bytes), also for a range of months across a year.
         for _, info in ipairs({ { months = { "2025-11" }, n = 39999 }, { months = { "2025-10", "2025-11" }, n = 39999 },
             { months = { "2024-12", "2025-01" }, n = 39999 } }) do
             local s = GB.warnText(info)
-            ok(#s <= ns.Notify.TEXT_MAX and s:find("下個月會只剩每月合計；要留明細請先匯出。", 1, true), #s .. " bytes: " .. s)
+            ok(#s <= ns.Notify.TEXT_MAX and s:find("的明細會先變成每月合計，要留請先匯出。", 1, true), #s .. " bytes: " .. s)
         end
-        eq(GB.warnText({ months = { "2025-11" }, n = 12 }), "公會銀行收支：12 筆 2025 年 11 月的明細下個月會只剩每月合計；要留明細請先匯出。", "the spec's words")
+        local keepMax = GB.ARCHIVE_MAX
+        GB.ARCHIVE_MAX = 40000
+        eq(GB.warnText({ months = { "2025-11" }, n = 12 }), "公會銀行收支快滿 4 萬筆：2025 年 11 月的明細會先變成每月合計，要留請先匯出。", "the words")
+        eq(GB.warnText({ months = { "2025-10", "2025-11" }, n = 12 }), "公會銀行收支快滿 4 萬筆：2025 年 10～11 月的明細會先變成每月合計，要留請先匯出。", "a range")
+        GB.ARCHIVE_MAX = 12345
+        ok(GB.warnText({ months = { "2025-11" }, n = 1 }):find("快滿 12,345 筆：", 1, true), "the number comes from ARCHIVE_MAX")
+        GB.ARCHIVE_MAX = keepMax
         -- No guild: the new parts hide too.
         local frames = #wow.state.frames
         for _ = 1, 3 do U.setMonth(M); U.setMonth(nil) end

@@ -50,8 +50,9 @@
 --   hist.arch  what the trim used to drop goes here: one string per month
 --              (local month "YYYY-MM"), the same item encoding and name
 --              cleaning as the GB wire value ("k,t,p,a,name" joined by "/");
---              kept about ARCHIVE_DAYS days and at most ARCHIVE_MAX lines,
---              oldest month first; never merged again, only compared
+--              kept until there are more than ARCHIVE_MAX lines (owner
+--              2026-12-02: no age limit), then the oldest whole month goes
+--              first; never merged again, only compared
 --   hist.mon   a month's totals, made just before its detail goes; kept
 --              for good. "1;<covered days>;<guild kinds>;<name>,<kinds>/..."
 --              with kinds "<letter><count b36>:<copper b36>,..."
@@ -83,11 +84,9 @@ GB.READ_DELAY = 0.2
 GB.OPEN_READ_DELAY = 1.0  -- the first money read after opening (a 0 then waits for the money event)
 GB.GUILD_BANKER = 10      -- Enum.PlayerInteractionType.GuildBanker (Forever docs)
 -- GF-018-E: the longer history.
-GB.ARCHIVE_DAYS = 400     -- a month's detail goes when its last day is this old
-GB.ARCHIVE_MAX = 40000    -- archived lines at most (whole oldest months go first)
+GB.ARCHIVE_MAX = 40000    -- archived lines at most (whole oldest months go first; no age limit)
 GB.COVER_MAX = 50         -- coverage segments kept
-GB.WARN_AHEAD = 31        -- days: warn about detail that goes within this time
-GB.WARN_RATIO = 0.9       -- or when the archive is this full
+GB.WARN_RATIO = 0.9       -- warn when the archive is this full
 GB.CACHE_MONTHS = 3       -- parsed months kept in memory
 GB.CHECK_DELAY = 20       -- seconds after login: the monthly check (purge, notice)
 GB.NOTIFY = "bank_money"  -- the 業務通知 switch
@@ -498,7 +497,7 @@ function GB.archiveLines(g, list, now)
     for _, n in pairs(h.cnt) do total = total + (tonumber(n) or 0) end
     -- Over the line limit: the oldest months go a little later (not inside
     -- this read or a member's record arriving, maybe at login).
-    if total > GB.ARCHIVE_MAX then ns.coalesce("guildbank-purge", 5, function() GB.purge(nil, nil) end) end
+    if total > GB.ARCHIVE_MAX then ns.coalesce("guildbank-purge", 5, function() GB.purge() end) end
 end
 
 function GB.archiveCount(g)
@@ -721,22 +720,18 @@ function GB.freeze(g, M)
     stats.purged = stats.purged + 1
 end
 
--- Months past ARCHIVE_DAYS go; then, past ARCHIVE_MAX lines, the oldest months.
-function GB.purge(g, now)
+-- Past ARCHIVE_MAX lines the oldest whole months go (totals first). However
+-- old, a month stays while the archive has room. A bad month key just goes.
+function GB.purge(g)
     g = g or guildData()
-    now = now or math.floor(S().serverNow())
     local h = histOf(g)
     if not h then return 0 end
-    local cut = now - GB.ARCHIVE_DAYS * GB.DAY
     local months = {}
     for M in pairs(h.arch) do months[#months + 1] = M end
     table.sort(months)
     local n = 0
     for _, M in ipairs(months) do
-        if not GB.validMonth(M) or GB.monthStart(GB.nextMonth(M)) <= cut then
-            if GB.validMonth(M) then GB.freeze(g, M) else h.arch[M], h.cnt[M] = nil, nil end
-            n = n + 1
-        end
+        if not GB.validMonth(M) then h.arch[M], h.cnt[M] = nil, nil; n = n + 1 end
     end
     local total = GB.archiveCount(g)
     for _, M in ipairs(months) do
@@ -751,12 +746,11 @@ function GB.purge(g, now)
     return n
 end
 
--- What goes within WARN_AHEAD days: { months = { "YYYY-MM", ... }, n = lines } or nil.
-function GB.warnInfo(g, now)
+-- The archive is WARN_RATIO full: the oldest months, as many as it takes to
+-- get under that again, go first. { months = { "YYYY-MM", ... }, n = lines } or nil.
+function GB.warnInfo(g)
     local h = histOf(g)
     if not h then return nil end
-    now = now or math.floor(S().serverNow())
-    local cut = now + GB.WARN_AHEAD * GB.DAY - GB.ARCHIVE_DAYS * GB.DAY
     local months = {}
     for M in pairs(h.arch) do months[#months + 1] = M end
     table.sort(months)
@@ -765,9 +759,7 @@ function GB.warnInfo(g, now)
     local left = total
     for _, M in ipairs(months) do
         local c = tonumber(h.cnt[M]) or 0
-        local byAge = GB.validMonth(M) and GB.monthStart(GB.nextMonth(M)) <= cut
-        local byCount = left >= GB.ARCHIVE_MAX * GB.WARN_RATIO
-        if byAge or byCount then
+        if GB.validMonth(M) and left >= GB.ARCHIVE_MAX * GB.WARN_RATIO then
             pick[#pick + 1] = M
             n = n + c
             left = left - c
@@ -777,11 +769,20 @@ function GB.warnInfo(g, now)
     return { months = pick, n = n }
 end
 
--- The spec's sentence (GF-018-B §4A.1); a notice holds 120 bytes (Notify.TEXT_MAX):
--- a range of months in one year is 「2025 年 10～11 月」; when it would still
--- be longer the count goes, then the range becomes 「2024 年 12 月起」.
-GB.WARN_TEXT = "公會銀行收支：%d 筆 %s的明細下個月會只剩每月合計；要留明細請先匯出。"
-GB.WARN_SHORT = "公會銀行收支：%s的明細下個月會只剩每月合計；要留明細請先匯出。"
+-- 40000 lines → 「4 萬筆」, otherwise 「12,345 筆」.
+function GB.countText(n)
+    if n >= 10000 and n % 10000 == 0 then return math.floor(n / 10000) .. " 萬筆" end
+    local s = tostring(n)
+    while true do
+        local t, k = s:gsub("^(%d+)(%d%d%d)", "%1,%2")
+        s = t
+        if k == 0 then return s .. " 筆" end
+    end
+end
+
+-- A notice holds 120 bytes (Notify.TEXT_MAX): a range of months in one year
+-- is 「2025 年 10～11 月」; when it would be longer it becomes 「2024 年 12 月起」.
+GB.WARN_TEXT = "公會銀行收支快滿 %s：%s的明細會先變成每月合計，要留請先匯出。"
 function GB.warnText(info)
     if not info then return nil end
     local first, last = info.months[1], info.months[#info.months]
@@ -791,15 +792,16 @@ function GB.warnText(info)
         local y2, m2 = ym(last)
         when = y1 == y2 and string.format("%d 年 %d～%d 月", y1, m1, m2) or (GB.monthText(first) .. "～" .. GB.monthText(last))
     end
-    local text = string.format(GB.WARN_TEXT, info.n, when)
+    local full = GB.countText(GB.ARCHIVE_MAX)
+    local text = string.format(GB.WARN_TEXT, full, when)
     local max = (ns.Notify and ns.Notify.TEXT_MAX) or 120
-    if #text > max then text = string.format(GB.WARN_SHORT, when) end
-    if #text > max then text = string.format(GB.WARN_SHORT, GB.monthText(first) .. "起") end
+    if #text > max then text = string.format(GB.WARN_TEXT, full, GB.monthText(first) .. "起") end
     return text
 end
 
--- Once a month (the first login that finds something going): purge what is
--- due, then one notice. Nothing to go: nothing said.
+-- Once a month (the first login that finds the archive WARN_RATIO full): one
+-- notice. It also purges past ARCHIVE_MAX (normally done 5 s after archiving).
+-- Nothing near the cap: nothing said.
 local checkTries = 0
 function GB.monthlyCheck()
     local st = ns.guildState()
@@ -811,8 +813,8 @@ function GB.monthlyCheck()
     local g = guildData()
     if not g or not histOf(g) then return "none" end
     local now = math.floor(S().serverNow())
-    GB.purge(g, now)
-    local info = GB.warnInfo(g, now)
+    GB.purge(g)
+    local info = GB.warnInfo(g)
     if not info then return "nothing" end
     local h = histOf(g)
     local M = GB.monthOf(now)
@@ -1169,7 +1171,7 @@ function GB.diagText()
         for _ in pairs(h.mon) do frozen = frozen + 1 end
         local bad = 0
         for _ in pairs(GB.badMonths) do bad = bad + 1 end
-        line = line .. string.format("｜封存明細 %d 筆（%d 個月）、只剩合計 %d 個月、讀到的區段 %d 段｜封存相符 %d、太舊略過 %d、清掉 %d 個月%s",
+        line = line .. string.format("｜封存明細 %d 筆（%d 個月）、只剩合計 %d 個月、讀到的區段 %d 段｜封存相符 %d、已只剩合計略過 %d、清掉 %d 個月%s",
             n, months, frozen, #GB.coverage(g), stats.archMatched, stats.lateDropped, stats.purged,
             bad > 0 and string.format("｜壞掉的月份 %d 個（略過）", bad) or "")
     end
