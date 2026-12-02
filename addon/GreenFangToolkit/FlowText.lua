@@ -49,12 +49,18 @@ function T.lines(key)
         m("東西不對，下單的人按" .. b("return") .. "，單子回到" .. S.making .. "。")
         m("成交前，下單的人可以" .. b("cancel") .. "；工匠可以" .. b("release") .. "。")
         m("工匠可按" .. b("propose") .. "改價格或材料，下單的人按" .. b("answer") .. "回覆。")
+        -- GF-006-I: the payment (COD is off: the customer mails the gold or pays in person).
+        m("付款：下單的人郵寄金幣或當面交給工匠。")
+        a("工匠交易收到足額，或取出下單的人寄的金幣：自動記成已付款。")
+        m("其他方式收到錢：工匠按" .. b("paid") .. "，下單的人會收到通知。")
         head("clock", "自動提醒與整理")
         a(S.waiting .. " " .. stale.waiting .. " 天沒人接單：提醒下單的人。")
         a(S.making .. " " .. stale.making .. " 天還沒交付：提醒雙方。")
         a(S.checking .. "：提醒下單的人確認；超過 " .. stale.checking .. " 天變紅色。")
         a("交付滿 " .. days(O.CRAFTER_CLOSE) .. " 天還沒確認：工匠那邊出現" .. b("close") .. "。")
-        a(S.deal .. "或" .. S.cancel .. "後 " .. days(O.KEEP_CLOSED) .. " 天，移到「歷史」。")
+        a("交付後 " .. stale.unpaid .. " 天還沒付款：提醒雙方（每 " .. stale.unpaid .. " 天一次）。")
+        a(S.deal .. "但還沒付款：清單上寫「" .. U.PAY_TEXT.waiting .. "」，付款前不移到「歷史」。")
+        a(S.deal .. "（已付款）或" .. S.cancel .. "後 " .. days(O.KEEP_CLOSED) .. " 天，移到「歷史」。")
     elseif key == "supply" then
         local L, U = ns.SupplyListings, ns.SupplyUI
         local list = {}

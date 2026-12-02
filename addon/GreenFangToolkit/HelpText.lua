@@ -12,6 +12,12 @@ local F = ns.Framework
 -- The words
 ---------------------------------------------------------------------------
 
+-- GF-018-E: the archive's cap as words (「4 萬筆」), from GuildBank.ARCHIVE_MAX.
+local function bankMax()
+    local GB = ns.GuildBank
+    return (GB and GB.countText and GB.ARCHIVE_MAX) and GB.countText(GB.ARCHIVE_MAX) or "4 萬筆"
+end
+
 H.TEXT = {
     -- The main window (every page)
     nav = { "主入口", "左邊六個主入口，按一下換到那一類業務；最下面的「事務設定」打開同步與診斷。" },
@@ -54,6 +60,7 @@ H.TEXT = {
     orders_list = { "委託清單", "你下的單和別人交給你的單都在這裡；每一列右邊是能做的下一步。工匠可以按「修改」提出改價格或材料，下單人按「看修改」回覆；點對方的名字（後面有對話圖示）是「密語」。" },
     orders_others = { "別人的單", "勾起來，清單最下面多列出其他會友之間的委託，只能看、不能操作；點名字可以密語下單人或工匠。沒公開金額的單寫「不公開」，只有下單人、工匠和會做這個配方的人看得到金額。" },
     orders_history = { "歷史", "看已經結束的委託。" },
+    orders_pay = { "付款", "金額下面寫未付款或已付款；工匠收到錢按「已收款」（交易收到足額、或取出下單人寄的金幣會自動記）。成交但還沒付款的單寫「待付款」，付款前不會移到歷史。" },
     orders_paste = { "匯入", "貼上網站產生的匯入碼，把網站上的訂單帶進來。" },
     -- 委託業務｜工匠配方
     recipes_search = { "搜尋", "打配方、物品或工匠的名字，只列出符合的；打人名會列出他會做的配方。" },
@@ -118,7 +125,11 @@ H.TEXT = {
     gb_sums = { "近期合計", "最近 7 天、30 天的存入和支出合計。" },
     gb_filter = { "全部、存入、支出", "只看存入或只看支出的紀錄。" },
     gb_search = { "角色名", "打角色名，只看這個人的紀錄。" },
-    gb_list = { "進出紀錄", "公會銀行的存入與支出，最新的在上面。" },
+    gb_list = { "進出紀錄", "公會銀行的存入與支出，最新的在上面。兩次讀取中間沒人打開銀行的時段會標「可能有漏」。" },
+    -- GF-018-E
+    gb_month = { "月份", "選「近期紀錄」看最近的明細；選某個月看那個月的全部明細與合計。明細已清掉的月份只剩每月合計（每人每種收支幾次、共多少）。" },
+    gb_export = { "匯出", "選 TSV 或 JSON 和範圍（本月、近三個月、全部明細、每月合計），按「開始匯出」後複製出來自己保存。資料存在這台電腦，明細最多留 " .. bankMax() .. "，再多時最舊的月份只留每月合計。" },
+    gb_warn = { "清除提醒", "明細快滿 " .. bankMax() .. "時，這裡和業務通知會提醒哪個月的明細會先變成每月合計（每月最多一次）；要留明細請先匯出。" },
 
     -- 冒險業務｜業務大廳
     adv_new = { "＋冒險單", "開一張團，找人一起打地城或做任務。" },
@@ -275,6 +286,13 @@ H.register("orders", {
         return out
     end },
     { key = "orders_list", get = function() return ns.OrdersUI.scrollFrame() end },
+    { key = "orders_pay", get = function()
+        local out = {}
+        for _, r in ipairs(ns.OrdersUI.rowFrames()) do
+            if r:IsShown() and r.pay and r.pay:IsShown() then out[#out + 1] = r.pay end
+        end
+        return out
+    end },
     { key = "orders_others", get = function() return withLabel(ns.OrdersUI.othersCheck) end },
     { key = "orders_paste", get = function() return withLabel(ns.OrdersUI.pasteButton) end },
     { key = "orders_history", get = function() return withLabel(ns.OrdersUI.historyButton) end },
@@ -385,6 +403,9 @@ H.register("bank", {
     { key = "gb_filter", get = function() return ns.GuildBankUI.c.filters end },
     { key = "gb_search", get = function() local c = ns.GuildBankUI.c; return { c.searchLabel, c.search } end },
     { key = "gb_list", get = function() local c = ns.GuildBankUI.c; return { c.heads, c.rows } end },
+    { key = "gb_month", get = function() local c = ns.GuildBankUI.c; return { c.monthLabel, c.monthDrop } end }, -- GF-018-E
+    { key = "gb_export", get = function() return ns.GuildBankUI.c.export end },
+    { key = "gb_warn", get = function() local c = ns.GuildBankUI.c; return (c.warn and c.warn:GetText() ~= "") and c.warn or nil end },
 })
 
 ---------------------------------------------------------------------------
