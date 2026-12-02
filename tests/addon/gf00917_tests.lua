@@ -280,4 +280,170 @@ return function(T)
         eq(table.concat(K.fitProblems(p), " | "), "", "fit: nothing cut")
         eq(table.concat((K.hitProblems(p)), " | "), "", "mouse: 聯絡 takes its click")
     end))
+
+    ---------------------------------------------------------------------------
+    -- 申領 on the 細項 window (owner 2026-12-03): the stock page's own button
+    ---------------------------------------------------------------------------
+
+    -- The stock page's row of an item (BankUI), the page opened.
+    local function stockAsk(ns)
+        ns.Framework.open("bank")
+        ns.BankUI.setView("stock")
+        for _, r in ipairs(ns.BankUI.controls.stockRows) do
+            if r:IsShown() and r.stockItem and r.stockItem.itemID == ITEM then return r.ask end
+        end
+        return nil
+    end
+    -- Both buttons the same: enabled or not, and the tooltip words.
+    local function same(ns, what)
+        local UI = board(ns)
+        local r = lineOf(UI, UI.STOCK_NAME)
+        local b = r and r.ask
+        ok(b and b:IsShown(), what .. ": 申領 on the 黑箱 line")
+        local s = stockAsk(ns)
+        ok(s, what .. ": the stock page's 申領")
+        if b and s then
+            eq(b.disabled == true, s.disabled == true, what .. ": greyed the same")
+            eq(b.tip, s.tip, what .. ": the same words")
+        end
+        return b, s
+    end
+
+    test("GF-009-17 6 申領 on the others' 黑箱 line (not mine) opens the stock page's form for that item; 送出 says where to follow it", done(function()
+        local ns = custodian(2)
+        local t = T0()
+        offerStock(ns, C, { [ITEM] = 9 }, t)
+        offerStock(ns, E, { [ITEM] = 3 }, t)
+        local UI = board(ns)
+        local theirs, mine = lineOf(UI, UI.STOCK_NAME), lineOf(UI, UI.STOCK_OWN_NAME)
+        ok(theirs and mine, "both 黑箱 lines")
+        ok(theirs.ask:IsShown() and theirs.ask:GetText() == "申領", "申領 on the others' line")
+        ok(not theirs.ask.disabled, "may be pressed")
+        eq(theirs.ask.tip, ns.BankUI.ASK_TIP, "its tooltip says what it does")
+        eq(theirs.src:GetText(), "", "條件's 黑箱 word gives way to it")
+        ok(not mine.ask:IsShown(), "no 申領 on my own custody")
+        ok(mine.src:GetText():find("黑箱", 1, true), "my line keeps 條件")
+        -- Not on a person line.
+        for _, r in ipairs(UI.detailRowList()) do
+            if r:IsShown() and r ~= theirs then ok(not r.ask:IsShown(), "only the others' 黑箱 line") end
+        end
+        wow.click(theirs.ask)
+        local f = ns.BankUI.form
+        ok(f and f:IsShown(), "the stock page's own 申領 window")
+        eq(f.item.itemID, ITEM, "for this item")
+        local ch = f.choices[f.keeperDrop.value]
+        ok(ch and ch.usable and (ch.a == C or ch.a == E), "a custodian picked (not me)")
+        for _, x in ipairs(f.choices) do ok(x.a ~= A, "I am not one of the choices on the others' line") end
+        ok(UI.detailPop:IsShown(), "the 細項 window stays")
+        f.qty:SetText("2")
+        f.purposeDrop.choose("q")
+        eq(ns.BankUI.submitRequest(), "ok", "sent")
+        ok(not f:IsShown(), "the form closes")
+        eq(#ns.BankRequests.minelist(), 1, "one request of mine")
+        ok(UI.detailPop:IsShown(), "the 細項 window still there")
+        eq(UI.detail.said:GetText(), UI.ASK_DONE, "where to follow it")
+        ok(UI.detail.said:IsShown() and not UI.ASK_DONE:find("→", 1, true), "shown, plain glyphs")
+        ok(UI.ASK_DONE:find("「臨時黑箱」的「申領」", 1, true), "says where: 臨時黑箱's 申領")
+        -- Another row: the line goes.
+        UI.select(UI.state.selected)
+        ok(not UI.detail.said:IsShown(), "gone when a row is chosen again")
+        -- Cancel is the existing one: 我的申領's 取消.
+        eq(ns.BankRequests.cancel(ns.BankRequests.minelist()[1].key), "cancelled", "取消 works as before")
+    end))
+
+    test("GF-009-17 7 greyed like the stock page, the reason in the tooltip: 10 waiting, nothing 可申領, the list not trusted; only me: no button", done(function()
+        local ns = custodian(1)
+        local t = T0()
+        offerStock(ns, C, { [ITEM] = 20 }, t)
+        local b, s = same(ns, "free")
+        ok(b and not b.disabled, "free: may be pressed")
+        -- 10 waiting: full.
+        local R = ns.BankRequests
+        for i = 1, R.MAX_OPEN do eq(R.create({ keeper = C, itemID = ITEM, qty = 1, purpose = "q" }), "ok", "request " .. i) end
+        b, s = same(ns, "full")
+        ok(b and b.disabled, "full: grey")
+        eq(b and b.tip, string.format(ns.BankUI.ASK_WHY.full, R.MAX_OPEN), "full: the reason")
+        for _, v in ipairs(R.minelist()) do R.cancel(v.key) end
+        -- Nothing 可申領 (all reserved): the one function both pages ask.
+        local avail = R.available
+        R.available = function() return 0 end
+        b, s = same(ns, "none")
+        R.available = avail
+        ok(b and b.disabled, "none: grey")
+        eq(b and b.tip, ns.BankUI.ASK_WHY.none, "none: the reason")
+        -- The list not trusted (any more): the rule says so.
+        local cur = ns.Bank.current
+        ns.Bank.current = function() return { state = "none" } end
+        local can, why = ns.BankUI.requestState({ itemID = ITEM, places = {} })
+        ns.Bank.current = cur
+        ok(not can and why == "list", "list not trusted: " .. tostring(why))
+        ok(ns.BankUI.askWhyText("list"):find("名單", 1, true), "said in words")
+        -- Only me: the stock page greys it (自己); 調貨看板 has no button on my own line.
+        local ns2 = custodian(4)
+        local UI2 = board(ns2)
+        eq(lineOf(UI2, UI2.STOCK_NAME), nil, "no others' line")
+        local mine = lineOf(UI2, UI2.STOCK_OWN_NAME)
+        ok(mine and not mine.ask:IsShown(), "no 申領 on my own line")
+        local s2 = stockAsk(ns2)
+        ok(s2 and s2.disabled and s2.tip == ns2.BankUI.ASK_WHY.self, "the stock page: grey, 「只有你自己保管」: " .. tostring(s2 and s2.tip))
+    end))
+
+    test("GF-009-17 8 layout: 申領 beside 聯絡, inside the window, nothing cut or covered (with notes, with the line after 送出)", done(function()
+        local ns = custodian()
+        local t = T0()
+        offerStock(ns, C, { [ITEM] = 9 }, t)
+        offerStock(ns, E, { [ITEM] = 3 }, t)
+        offerNotes(ns, C, { [ITEM] = SIXTY }, t)
+        local UI = board(ns)
+        local r = lineOf(UI, UI.STOCK_NAME)
+        local K = GFTESTL_KIT
+        local a, c = K.rectOf(r.ask), K.rectOf(r.contact)
+        ok(a.r <= c.l + 0.5, "申領 left of 聯絡")
+        ok(math.abs((a.t + a.b) / 2 - (c.t + c.b) / 2) < 0.5, "on the same line")
+        local fr = K.rectOf(r.fresh)
+        ok(a.l >= fr.r, "right of 時效")
+        local p = UI.detailPop
+        p._gfTheme = ns.Theme.FONT.button
+        local function check(what)
+            eq(table.concat(K.layoutProblems(p), " | "), "", what .. ": layout")
+            eq(table.concat(K.fitProblems(p), " | "), "", what .. ": fit")
+            eq(table.concat((K.hitProblems(p)), " | "), "", what .. ": mouse")
+        end
+        check("notes")
+        wow.click(r.ask)
+        local f = ns.BankUI.form
+        f.purposeDrop.choose("q")
+        eq(ns.BankUI.submitRequest(), "ok", "sent")
+        check("after 送出")
+        local said, pr = K.rectOf(UI.detail.said), K.rectOf(p)
+        ok(said.b >= pr.b - 0.5, "the line inside the window")
+    end))
+
+    test("GF-009-17 9 說明 on the 細項 window: frames for 申領 and 聯絡, inside, not overlapping", done(function()
+        local ns = custodian()
+        offerStock(ns, C, { [ITEM] = 9 })
+        local UI = board(ns)
+        local p = UI.detailPop
+        ok(p.gfHelpButton, "a 「說明」 button on the window")
+        local H = ns.Help
+        H.rectOf = function(o) -- (no screen offline: the layout kit's positions, as gfuir does)
+            local r = GFTESTL_KIT.rectOf(o)
+            if not r or r.r <= r.l or r.t <= r.b then return nil end
+            return r
+        end
+        ok(H.start(p), "help starts")
+        local keys, rects = {}, {}
+        for _, b in ipairs(H.active.overlay.boxes) do
+            if b:IsShown() then keys[b.gfKey] = true; rects[#rects + 1] = b.gfRect end
+        end
+        local got = {}
+        for k in pairs(keys) do got[#got + 1] = k end
+        table.sort(got)
+        ok(keys.supply_detail_ask and keys.supply_detail_contact, "申領 and 聯絡 framed: " .. table.concat(got, ",") .. " key=" .. tostring(p.gfHelpKey) .. " n=" .. tostring(H.active.count) .. " entries=" .. #(H.entriesFor(p)))
+        ok(H.TEXT.supply_detail_ask[2]:find("取消", 1, true), "the words say 取消 is there")
+        for i = 1, #rects do for j = i + 1, #rects do ok(not H.overlaps(rects[i], rects[j]), "frames apart") end end
+        local pr = H.rectOf(p)
+        for _, r in ipairs(rects) do ok(H.inside(r, pr), "inside the window") end
+        H.stop()
+    end))
 end

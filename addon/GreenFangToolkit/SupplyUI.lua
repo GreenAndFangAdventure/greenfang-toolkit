@@ -1088,6 +1088,15 @@ local function newDetailRow(i)
     -- GF-UI-F: the page's one sentence lives here now (no footer line).
     r.contact.tip = UI.CONTACT_TIP
     withTip(r.contact)
+    -- GF-009-17 (owner 2026-12-03): 申領 on the others' 臨時黑箱 line, left of
+    -- 聯絡 where 條件 is (the line's 條件 only said 黑箱). The stock page's own
+    -- button (BankUI.askButton): the same form, the same greyed reasons.
+    if ns.BankUI and ns.BankUI.askButton then
+        r.ask = ns.BankUI.askButton(r)
+        r.ask:SetPoint("RIGHT", r, "TOPRIGHT", -(72 + UI.ASK_GAP), -UI.MAIN_H / 2)
+        r.ask.done = UI.askDone
+        r.ask:Hide()
+    end
     detailRows[i] = r
     return r
 end
@@ -1146,6 +1155,7 @@ function UI.drawDetail()
         listingButtons(nil)
         hideDetailRows(1)
         if detail.more then detail.more:Hide() end
+        if detail.said then detail.said:Hide() end
         if UI.detailBar then UI.detailBar:Hide() end
         if UI.detailPop then UI.detailPop:Hide() end -- GF-UI-V
         return
@@ -1179,10 +1189,12 @@ function UI.drawDetail()
                 UI.DETAIL_W - UI.LISTING_VALUE_X - 4, -(UI.MAIN_H / 2) + 9, false)
             r.tipLines = nil -- GF-UI-M: everything is on the page
             r.contact:Hide()
+            if r.ask then r.ask:Hide() end
             r:Show()
             y = y - h - UI.ROW_GAP
         end
         if detail.more then detail.more:Hide() end
+        if detail.said then detail.said:Hide() end
         -- GF-UI-V2: the buttons right under the lines, the window as tall as that.
         for _, b in ipairs({ detail.edit, detail.delete }) do b:ClearAllPoints(); UI.detailPoint(b, UI.DETAIL_X, y - 4) end
         UI.fitDetail(y - 4 - ns.BUTTON_H, false)
@@ -1196,7 +1208,7 @@ function UI.drawDetail()
     -- GF-UI-M: rows stack by their own height, from the scrolled-to person on.
     state.detailOffset = math.max(0, math.min(state.detailOffset or 0, math.max(0, #list - 1)))
     local y, used = UI.DETAIL_TOP, 0
-    local bottom = UI.DETAIL_BOTTOM + UI.MORE_H
+    local bottom = UI.DETAIL_BOTTOM + UI.MORE_H + (state.askSaid and UI.MORE_H or 0)
     for i = 1, UI.DETAIL_ROWS do
         local e = list[state.detailOffset + i]
         local r = detailRows[i]
@@ -1228,6 +1240,16 @@ function UI.drawDetail()
             r.contact.entry = e
             r.contact:Show()
             W.setEnabled(r.contact, Supply.canContact(e))
+            -- GF-009-17: 申領 on the others' 黑箱 line only (not on my own custody).
+            if r.ask then
+                if UI.askShown(e) then
+                    ns.BankUI.setAsk(r.ask, e.stock)
+                    r.src:SetText("")
+                    r.ask:Show()
+                else
+                    r.ask:Hide()
+                end
+            end
             r:Show()
             used = used + 1
             y = y - h - UI.ROW_GAP
@@ -1248,6 +1270,17 @@ function UI.drawDetail()
             detail.more:Show()
         else
             detail.more:Hide()
+        end
+    end
+    -- GF-009-17: after 申領's 送出, where to follow it (one line under the people).
+    if detail.said then
+        if state.askSaid then
+            detail.said:SetText(state.askSaid)
+            detail.said:ClearAllPoints(); UI.detailPoint(detail.said, UI.DETAIL_X + 4, y - 2)
+            detail.said:Show()
+            y = y - UI.MORE_H
+        else
+            detail.said:Hide()
         end
     end
     -- GF-UI-V2: as tall as its people; the scroll bar only when they do not all fit.
@@ -1275,6 +1308,23 @@ function UI.scrollDetail(delta)
     if after > before and before + (state.detailShown or 0) >= n then return end
     state.detailOffset = after
     UI.drawDetail()
+end
+
+-- GF-009-17: 申領 is on a line of the others' 臨時黑箱 (BankRequests loaded).
+UI.ASK_GAP = 4
+UI.ASK_DONE = "已送出，到「臨時黑箱」的「申領」看進度、可取消"
+function UI.askShown(e)
+    return e ~= nil and e.stock ~= nil and not e.own and ns.BankRequests ~= nil and ns.BankUI ~= nil
+end
+-- After 送出 in the form opened from here: the line under the people, the
+-- rows read again (可申領 went down).
+function UI.askDone(result)
+    if result ~= "ok" then return end
+    local d = state.selected and state.items[state.selected]
+    local id = d and d.itemID
+    UI.refresh()
+    d = state.selected and state.items[state.selected]
+    if id and d and d.itemID == id then state.askSaid = UI.ASK_DONE; UI.drawDetail() end
 end
 
 -- GF-UI-M: a person row's note line: 「備註：…」 in full, or nil (no note).
@@ -1349,6 +1399,7 @@ end
 function UI.select(index)
     state.selected = index
     state.detailOffset = 0
+    state.askSaid = nil -- GF-009-17
     UI.applyLayout()
     UI.drawList()
     UI.placeDetail(index)
@@ -1901,6 +1952,11 @@ local function build(p)
     UI.detailPoint(detail.sub, UI.DETAIL_X + 50, UI.HEAD_Y - 26)
     detail.sub:SetWidth(UI.DETAIL_W - 50)
     if detail.sub.SetWordWrap then detail.sub:SetWordWrap(false) end
+    -- GF-009-17: 「已送出申領…」 under the people after 申領's 送出.
+    detail.said = label(dp, "", ns.LABEL_FONT)
+    detail.said:SetWidth(UI.DETAIL_W - 8)
+    if detail.said.SetWordWrap then detail.said:SetWordWrap(false) end
+    detail.said:Hide()
     -- GF-UI-M: 「還有 N 位」 under the detail rows when not all of them fit.
     detail.more = label(dp, "", ns.DISABLED_FONT)
     UI.detailPoint(detail.more, UI.DETAIL_X + 4, UI.DETAIL_BOTTOM + UI.MORE_H - 2)
