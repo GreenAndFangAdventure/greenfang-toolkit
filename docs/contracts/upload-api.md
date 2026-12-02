@@ -26,7 +26,7 @@
   - **v1.7 草案（2026-12-02 claude-pm，GF-018 第一期；GearBot 2026-12-02 回覆、owner 同日決定）：`guild.bankMoney`；待 GearBot 與 claude-sync 確認，未定稿**。都是新增，不改 v1.6 已定稿條文的意思。網站、GF Sync、工具箱都還沒實作。
     - 新 kind `guild.bankMoney`（§9）：公會銀行金幣收支，永久保存含姓名（§9.7），只有 owner 指定裝置可上傳（§9.6）
     - 一個 entry 帶多個事件時的逐事件結果（§2b）
-    - 回執檔 `Receipts.lua`（§2c）：**待決，需 owner 修訂 D-018 後生效**
+    - 回執檔 `Receipts.lua`（§2c）：**owner 2026-12-02 已同意（D-020，修訂 D-018）**
     - 新 reason `device_not_allowed`、`too_many_events`、`invalid_payload`（§2）
     - 幹部用 owner 指定裝置上傳的名冊階級認定（§3 第 3 點、§4b、§9.8）
     - 待確認的問題列在 §9.10
@@ -186,9 +186,9 @@ Content-Type: application/json; charset=utf-8
   - 佇列每個角色最多 1,000 筆，800 筆時警告，滿了不收新事件，**不丟掉還沒確認的事件**。
   - （v1.7 草案）`guild.bankMoney` 的佇列另計：每個公會 3,000 個事件，2,400 時警告（savedvariables §guild.bankMoney）。
 
-## 2c. 回執回到遊戲：`GreenFangToolkit_Inbox/Receipts.lua`（v1.7 草案；**待決：需 owner 修訂 D-018 後生效**；待確認：Q9）
+## 2c. 回執回到遊戲：`GreenFangToolkit_Inbox/Receipts.lua`（v1.7 草案；**owner 2026-12-02 已同意（D-020，修訂 D-018）**；格式待確認：Q9）
 
-§2b 說「回執經 `GreenFangToolkit_Inbox`（D-018）延遲回到遊戲」，但沒有定檔案格式。本節定格式，`guild.bankMoney` 與 `adventure.event` 共用。D-018 修訂之前，GF Sync 不寫這個檔，工具箱照 savedvariables §guild.bankMoney 的「回執上線前的過渡」處理。
+§2b 說「回執經 `GreenFangToolkit_Inbox`（D-018）延遲回到遊戲」，但沒有定檔案格式。本節定格式，`guild.bankMoney` 與 `adventure.event` 共用。GF Sync 還沒實作寫這個檔之前，工具箱照 savedvariables §guild.bankMoney 的「回執上線前的過渡」處理。
 
 **檔案**（沿用 D-018 與 `guild-digest` 草案的寫法規則）：
 - 資料夾 `Interface/AddOns/GreenFangToolkit_Inbox/`，檔名固定 `Receipts.lua`。
@@ -198,7 +198,7 @@ Content-Type: application/json; charset=utf-8
 - 和 `Inbox.lua`、`Digest.lua` 各自一個字串、各自計算上限，互不佔用。
 
 **內容不是網站簽章的資料**：GF Sync 依自己收到的上傳回應寫（HTTPS＋裝置 token）。
-- D-018 第 2 點「內容只來自網站、且通過網站簽章驗證」要為這個檔加例外，所以**需要 owner 修訂 D-018**。
+- D-018 第 2 點「內容只來自網站、且通過網站簽章驗證」為這個檔加了例外：**owner 2026-12-02 已同意（D-020，修訂 D-018）**。
 - 理由：回執只會讓工具箱**清掉自己已經送出的資料**。能偽造這個檔的人本來就能直接改 SavedVariables，簽章擋不住更多風險。
 
 **字串格式**：
@@ -377,7 +377,7 @@ AddOn 0.9 的第 1～3 段不寫新 kind，可以先上線。
 
 **`guild.bankMoney`（v1.7 草案）也照同樣的順序**：
 1. 網站先能接受這個 kind，並回逐事件結果（§2b）。
-2. GF Sync 加入認得的 kind、白名單重建（savedvariables §3 第 12 點），D-018 修訂後寫 `Receipts.lua`（§2c）。
+2. GF Sync 加入認得的 kind、白名單重建（savedvariables §3 第 12 點），寫 `Receipts.lua`（§2c；D-020）。
 3. 工具箱才寫這個 kind。
 
 工具箱可以先發布：GF Sync 還不認得時，entry 留在 outbox、不送，也不算回覆。佇列不清，滿了只停止收新的。
@@ -685,5 +685,5 @@ GearBot 提醒：資料能連回自然人時，owner 的決定不能取代合法
 | Q6 | GearBot | §2b 的逐事件 `events` 回應格式，以及 entry `accepted` 的意思（每個事件的結果都已持久化）可以嗎？ | 照 §2b |
 | Q7 | GearBot | §9.5 疑似重複的規則可以嗎？`merged` 觀測算不算共同出現的證據？ | 算（工具箱有測試保證合併規則的性質）；網站可在診斷裡分開統計兩種觀測 |
 | Q8 | GearBot | 名字綁定「以事件時間當時為準，做不到就不綁」做得到嗎？ | 做不到就不綁，只顯示原名 |
-| Q9 | claude-sync | GF Sync：認得的 kind 加 `guild.bankMoney`、白名單重建（savedvariables §3 第 12 點）、逐事件結果寫 `Receipts.lua`（§2c，D-018 修訂後）、`device_not_allowed` 當暫時不收 | 建議和 `adventure.event` 回執同一版做 |
+| Q9 | claude-sync | GF Sync：認得的 kind 加 `guild.bankMoney`、白名單重建（savedvariables §3 第 12 點）、逐事件結果寫 `Receipts.lua`（§2c；D-020 已同意）、`device_not_allowed` 當暫時不收 | 建議和 `adventure.event` 回執同一版做 |
 | Q14 | GearBot | `buyRename`、`refundRename` 的收支方向 | 先不算，等實機看到再定 |

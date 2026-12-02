@@ -512,12 +512,11 @@ adventure = {
 ## 3. GF Sync 的義務
 
 1. **只讀，不寫**：絕不修改 SavedVariables，也絕不碰 `Interface/AddOns/`。
-   - **例外（v1.7 草案寫明；D-018）**：`Interface/AddOns/` 底下只能寫 `GreenFangToolkit_Inbox/` 這一個資料夾，而且只能寫 D-018 列出的固定檔名：
+   - **例外（v1.7 草案寫明；D-018、D-020）**：`Interface/AddOns/` 底下只能寫 `GreenFangToolkit_Inbox/` 這一個資料夾，而且只能寫下列固定檔名：
      - `GreenFangToolkit_Inbox.toc`
-     - `Inbox.lua`（網站訂單，網站簽章）
-   - 以下兩個檔**待決，需 owner 修訂 D-018 後才生效**：
-     - `Receipts.lua`（上傳回執，GF Sync 依上傳回應寫，upload-api §2c）
-     - `Digest.lua`（公會摘要，`guild-digest` 草案）
+     - `Inbox.lua`（網站訂單，網站簽章；D-018）
+     - `Receipts.lua`（上傳回執，GF Sync 依上傳回應寫，不經網站簽章；upload-api §2c。**owner 2026-12-02 已同意，D-020，修訂 D-018**）
+   - 還沒生效：`Digest.lua`（公會摘要，`guild-digest` 草案）**待決，需 owner 修訂 D-018**。
    - 其他檔案與資料夾一律不碰。
 2. **安全解析**：只解析 Lua 的表格字面值（字串、數字、布林、巢狀表），絕不執行 Lua 程式。
 3. **觸發時機**：檔案修改時間變更後，等 5 秒確認不再變動才讀。遊戲只在登出、`/reload`、斷線時寫檔。
@@ -556,7 +555,7 @@ adventure = {
       - `events` 丟到 0 個：整個 entry 不送，記成已處理並記錄
       - 一個 entry 超過 500 個事件：整筆不送並記錄
     - 同一組的各個 part 不必在同一次請求送。網站以事件為單位處理。
-    - **回執**：上傳回應裡每個事件的結果，依 upload-api §2c 寫進 `Receipts.lua`（需 owner 修訂 D-018 後生效）。entry 本身照現行規則記成已回覆。
+    - **回執**：上傳回應裡每個事件的結果，依 upload-api §2c 寫進 `Receipts.lua`（owner 2026-12-02 已同意，D-020，修訂 D-018）。entry 本身照現行規則記成已回覆。
 
 ## 4. AddOn 的義務
 
