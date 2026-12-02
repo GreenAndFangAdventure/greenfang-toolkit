@@ -5011,6 +5011,11 @@ assert(loadfile(ROOT .. "/tests/addon/gf012e_tests.lua"))()({ test = test, eq = 
 assert(loadfile(ROOT .. "/tests/addon/gf006h_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
     ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint, shareLogin = shareLogin, shareFrom = shareFrom,
     rMsg = rMsg, PEER = PEER, A_PEER = A_PEER, A_THIRD = A_THIRD })
+-- GF-006-I: the payment of an order (未付款 / 已付款, 已收款, a trade or the
+-- customer's mailed gold, 待付款 kept, reminders), old clients, layout, flow card
+-- (tests/addon/gf006i_tests.lua).
+assert(loadfile(ROOT .. "/tests/addon/gf006i_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
+    ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
 -- GF-UI-AA: 同步與診斷's 問題回報 and its copy-the-link window (needs
 -- GFTESTL_KIT, so after gftestl_tests.lua; tests/addon/gfuiaa_tests.lua).
 assert(loadfile(ROOT .. "/tests/addon/gfuiaa_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,

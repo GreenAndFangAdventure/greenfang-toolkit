@@ -202,6 +202,7 @@ return function(T)
         ok(has(o, "超過 " .. st.checking .. " 天"), "orders: 待交付 days")
         ok(has(o, "交付滿 " .. math.floor(O.CRAFTER_CLOSE / D) .. " 天"), "orders: 工匠結案 days")
         ok(has(o, "後 " .. math.floor(O.KEEP_CLOSED / D) .. " 天，移到「歷史」"), "orders: history days")
+        ok(has(o, "交付後 " .. st.unpaid .. " 天還沒付款"), "orders: GF-006-I unpaid days")
         local s = card("supply")
         ok(has(s, "可選 3／7／14／30 天，預設 14 天"), "supply: the listing days")
         ok(has(s, "再留 " .. math.floor(L.KEEP_ENDED / D) .. " 天"), "supply: ended kept")
@@ -210,7 +211,7 @@ return function(T)
         ok(has(b, "保留 " .. math.floor(R.KEEP / D) .. " 天"), "bank: kept")
         -- Changed: the card follows (each time it opens).
         local keep = { O.STALE_DAYS, O.CRAFTER_CLOSE, O.KEEP_CLOSED, L.DAYS, L.DEFAULT_DAYS, L.KEEP_ENDED, R.EXPIRE, R.KEEP }
-        O.STALE_DAYS = { waiting = 5, making = 6, checking = 4 }
+        O.STALE_DAYS = { waiting = 5, making = 6, checking = 4, unpaid = 7 }
         O.CRAFTER_CLOSE, O.KEEP_CLOSED = 21 * D, 9 * D
         L.DAYS, L.DEFAULT_DAYS, L.KEEP_ENDED = { 2, 5 }, 5, 11 * D
         R.EXPIRE, R.KEEP = 3 * D, 45 * D
@@ -221,6 +222,7 @@ return function(T)
             o = textOf(FT.card("orders"))
             ok(has(o, "待受理 5 天") and has(o, "已接單 6 天") and has(o, "超過 4 天"), "orders: new reminder days")
             ok(has(o, "交付滿 21 天") and has(o, "後 9 天"), "orders: new 工匠結案 / history days")
+            ok(has(o, "交付後 7 天還沒付款") and has(o, "每 7 天一次"), "orders: GF-006-I new unpaid days")
             -- The player's own reminder days (/gftk orders days) are what the card says.
             ok(O.setStaleDays(8, 9, 10), "set my days")
             wow.click(btn); wow.click(btn)

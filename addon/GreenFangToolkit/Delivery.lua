@@ -23,6 +23,8 @@ Delivery.SNAPSHOT_KEEP = 600      -- R-7.2: a snapshot after both accepted, kept
 Delivery.CLOSE_WAIT = 2           -- seconds to wait for "trade complete" after TRADE_CLOSED
 Delivery.BAG_WAIT = 3             -- seconds to wait for the bags after "complete"
 Delivery.LOG_MAX = 20
+Delivery.MONEY_WAIT = 3           -- GF-006-I: seconds to wait for the money after taking it from a mail
+Delivery.COMBAT_RETRY = 5         -- GF-006-I: in combat, look again this many seconds later
 
 local function O() return ns.Orders end
 local function S() return ns.Share end
@@ -191,6 +193,58 @@ function Delivery.apply(other, received, given, how, sure)
 end
 
 ---------------------------------------------------------------------------
+-- GF-006-I: money from the customer (a trade, or gold taken from a mail).
+---------------------------------------------------------------------------
+
+-- Orders customer `who` owes me (I am the crafter): taken (製作中), handed
+-- over (待交付) or 成交 (待付款), a price > 0, not paid; oldest first.
+function Delivery.owedBy(who)
+    local my, out = me(), {}
+    if not (my and who) then return out end
+    for _, v in pairs(O().all()) do
+        if v.customer == who and v.crafter == my and not v.test and O().payState(v) == "unpaid"
+            and (v.state == "making" or v.state == "checking" or v.state == "deal") then
+            out[#out + 1] = v
+        end
+    end
+    table.sort(out, function(x, y)
+        if x.created ~= y.created then return x.created < y.created end
+        return x.id < y.id
+    end)
+    return out
+end
+
+-- Gold from a mail of `who` (GF-006-I): one owed order and the money covers
+-- its price: that one; several: the one whose price is exactly the money
+-- (only one such); else nothing is marked and the crafter is told to press
+-- 已收款 himself. Returns "paid", "short", "ambiguous" or "no-order".
+function Delivery.payFromMail(who, money)
+    local owed = Delivery.owedBy(who)
+    money = ns.num(money) or 0
+    if #owed == 0 or money <= 0 then return "no-order" end
+    local pick
+    if #owed == 1 then
+        if money >= O().priceOf(owed[1]) then pick = owed[1] else return "short" end
+    else
+        -- Exactly one order of exactly that price; two of the same price: never a guess.
+        local exact = {}
+        for _, v in ipairs(owed) do if O().priceOf(v) == money then exact[#exact + 1] = v end end
+        if #exact == 1 then pick = exact[1] end
+    end
+    if pick then
+        O().crafter(pick, "paid")
+        return "paid", pick
+    end
+    local N = ns.Notify
+    if N and N.push then
+        N.push({ module = "order_status", key = "mailpay|" .. tostring(who) .. "|" .. tostring(ns.now()),
+            text = O().notifyText(owed[1], { code = "mail-pay", who = who }), target = { page = "orders", id = owed[1].id },
+            overflow = true })
+    end
+    return "ambiguous", owed
+end
+
+---------------------------------------------------------------------------
 -- Trade (R-7.2)
 ---------------------------------------------------------------------------
 
@@ -246,7 +300,7 @@ function Delivery.onTradeShow()
     if not Delivery.features().trade then return end
     local a, m = partner()
     if not a then return end
-    if #O().between(me(), a) == 0 then return end
+    if #O().between(me(), a) == 0 and #Delivery.owedBy(a) == 0 then return end -- GF-006-I: 待付款 too
     trade = { other = a, member = m, snap = { mine = {}, theirs = {}, money = 0 } }
     Delivery.snapshot()
 end
@@ -261,11 +315,30 @@ function Delivery.onAccept(playerAccepted, targetAccepted)
     end
 end
 
+-- The money the customer put in a completed trade pays the oldest order it
+-- covers (as before; GF-006-I: also a 成交 not paid yet, 待付款).
+local function payByTrade(t)
+    if (t.snap.money or 0) <= 0 then return false end
+    for _, v in ipairs(Delivery.owedBy(t.other)) do
+        if t.snap.money >= O().priceOf(v) then -- GF-006-F: the 下單價格 (old orders: the fee)
+            O().crafter(v, "paid")
+            return true
+        end
+    end
+    return false
+end
+
 local function finish(complete)
     local t = trade
     trade = nil
     O().local_().pendingTrade = nil
     if not (t and t.final) then
+        -- GF-006-I: a trade with only money in it (paying after the hand-over)
+        -- has no items to judge: complete = the money came.
+        if t and complete and payByTrade(t) then
+            Delivery.log("trade", "paid", t.other)
+            return "paid"
+        end
         if t then Delivery.log("trade", "cancelled") end
         return "cancelled"
     end
@@ -279,14 +352,7 @@ local function finish(complete)
         return code
     end
     local touched = Delivery.apply(t.other, received, given, "trade", code == "ok")
-    if (t.snap.money or 0) > 0 then
-        for _, v in ipairs(O().between(me(), t.other)) do
-            if v.customer == t.other and v.crafter == me() and t.snap.money >= O().priceOf(v) then -- GF-006-F: the 下單價格 (old orders: the fee)
-                O().crafter(v, "paid")
-                break
-            end
-        end
-    end
+    if code == "ok" or code == "bag-delta" or code == "no-bags" then payByTrade(t) end
     Delivery.log("trade", touched > 0 and code or "no-order", t.other)
     return code
 end
@@ -407,10 +473,10 @@ end
 -- this client has shown the field at least once; until then every slot is read.
 local headerHasItem = false
 local function readHeader(index)
-    local _, _, sender, _, _, cod, _, hasItem, _, wasReturned = ns.call(GetInboxHeaderInfo, index)
+    local _, _, sender, _, money, cod, _, hasItem, _, wasReturned = ns.call(GetInboxHeaderInfo, index)
     if hasItem ~= nil then headerHasItem = true end
     return { sender = str(sender), cod = ns.num(cod) or 0, returned = wasReturned == true or wasReturned == 1,
-        items = {}, hasItem = hasItem }
+        items = {}, hasItem = hasItem, money = ns.num(money) or 0 } -- GF-006-I: money
 end
 local function readSlots(index, m)
     if m.read then return m end
@@ -431,6 +497,7 @@ local function anyOpenOrder()
     if not my then return false end
     for _, v in pairs(O().all()) do
         if v.state ~= "deal" and v.state ~= "cancel" and (v.customer == my or v.crafter == my) then return true end
+        if v.crafter == my and O().awaitingPay(v) then return true end -- GF-006-I: 待付款
     end
     return false
 end
@@ -462,7 +529,7 @@ function Delivery.onInboxUpdate()
     for _, x in ipairs(heads) do
         local m = readSlots(x.i, x.m)
         Delivery.inboxReads = Delivery.inboxReads + 1
-        if not (m.sender == "" and not next(m.items)) then inboxCache[x.i] = m end
+        if not (m.sender == "" and not next(m.items) and (m.money or 0) == 0) then inboxCache[x.i] = m end
     end
 end
 
@@ -506,6 +573,54 @@ function Delivery.onTake(index, attach)
         if ns.now() - lastTakeAt >= Delivery.BAG_WAIT - 0.01 then Delivery.onBagsSettledMail() end
     end)
     return "waiting"
+end
+
+-- GF-006-I: gold taken from a mail (TakeInboxMoney, or AutoLootMailItem which
+-- takes it too). Read the sender and the amount now (the hook runs after the
+-- call, before the server answers), then after MONEY_WAIT seconds check that
+-- my money really went up by that much (GetMoney; a client without it: the
+-- take alone). Never in combat (looked at again after it).
+local moneyTakes, lastMoneyKey, lastMoneyClock = {}, nil, nil
+local function money() return fn(GetMoney) and ns.num((ns.call(GetMoney))) or nil end
+function Delivery.onTakeMoney(index)
+    local live = readHeader(index)
+    local cached = inboxCache[index]
+    local m = (live.sender ~= "" and (live.money or 0) > 0) and live or cached
+    if not m or m.sender == "" or (m.money or 0) <= 0 then return "no-money" end
+    if m.returned then return "returned" end
+    local key, clock = tostring(index) .. ":" .. m.sender .. ":" .. m.money, takeClock()
+    if key == lastMoneyKey and clock == lastMoneyClock then return "duplicate" end
+    lastMoneyKey, lastMoneyClock = key, clock
+    local who = authorByName(m.sender)
+    if not who then Delivery.log("money", "not-member"); return "not-member" end
+    if #Delivery.owedBy(who) == 0 then Delivery.log("money", "no-order", who); return "no-order" end
+    local take = { who = who, money = m.money, before = money(), at = ns.now() }
+    if cached then cached.money = 0 end
+    moneyTakes[#moneyTakes + 1] = take
+    ns.after(Delivery.MONEY_WAIT, function() Delivery.settleMoney(take) end)
+    return "waiting"
+end
+
+function Delivery.settleMoney(take, tries)
+    if take.done then return take.result end
+    if ns.inCombat() then
+        tries = (tries or 0) + 1
+        if tries <= 60 then ns.after(Delivery.COMBAT_RETRY, function() Delivery.settleMoney(take, tries) end) end
+        return "combat"
+    end
+    take.done = true
+    for i, x in ipairs(moneyTakes) do if x == take then table.remove(moneyTakes, i); break end end
+    -- Taken = my money is at least what it was at the take plus that gold
+    -- (several takes in a row: each one's own before; money only comes in).
+    local after = money()
+    if take.before and after and after - take.before < take.money then
+        take.result = "no-money"
+        Delivery.log("money", "no-money", take.who)
+        return take.result
+    end
+    take.result = Delivery.payFromMail(take.who, take.money)
+    Delivery.log("money", take.result, take.who)
+    return take.result
 end
 
 function Delivery.onBagsSettledMail()
@@ -572,10 +687,13 @@ function Delivery.install()
     if not fn(hooksecurefunc) then return end
     if fn(SendMail) then pcall(hooksecurefunc, "SendMail", function(recipient) Delivery.onSendMail(recipient) end) end
     if fn(TakeInboxItem) then pcall(hooksecurefunc, "TakeInboxItem", function(i, j) Delivery.onTake(i, j) end) end
-    if fn(AutoLootMailItem) then pcall(hooksecurefunc, "AutoLootMailItem", function(i) Delivery.onTake(i) end) end
+    if fn(AutoLootMailItem) then pcall(hooksecurefunc, "AutoLootMailItem", function(i) Delivery.onTakeMoney(i); Delivery.onTake(i) end) end
+    -- GF-006-I: the gold of a mail (the open mail's money button, the client's 全部打開).
+    if fn(TakeInboxMoney) then pcall(hooksecurefunc, "TakeInboxMoney", function(i) Delivery.onTakeMoney(i) end) end
 end
 
 function Delivery.resetSession()
     trade, sending, completeAt = nil, nil, nil; takings, inboxCache, lastTakeAt = {}, {}, 0
     lastTakeKey, lastTakeClock, headerHasItem = nil, nil, false
+    moneyTakes, lastMoneyKey, lastMoneyClock = {}, nil, nil
 end
