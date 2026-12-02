@@ -35,7 +35,31 @@
 -- not delivered and not expired; a delivered one still counts until the
 -- viewer holds the custodian's stock snapshot taken at 已交付 (snapT), so the
 -- hand-over and the next scan are never both taken off.
--- Kept: a closed request (完成／拒絕／取消／過期／數量不足／失效) for
+--
+-- GF-012-E (owner 2026-12-02): two ways back after 核准, written only with the
+-- states and fields 0.16.36 already reads (its decoders refuse a whole value
+-- for one unknown letter or field), so an older computer never drops anyone's
+-- records:
+--   退回 (撤回核准, before 已交付): whoever may decide writes a KD entry
+--       "r" whose id field has a leading 0 ("01" for 1; unb36 reads it as 1):
+--       W, the withdrawal, with the reason. It overwrites my own 核准 of that
+--       request. W counts from someone who may decide (not the requester),
+--       not older than the request, and only after the last disputed
+--       delivery (below): the earliest such W wins (ties: smaller author).
+--       The custodian's computer then writes KA "s" with snapT = its time
+--       (a plain 數量不足 has snapT 0): 已退回 for good, and 數量不足 to 0.16.36.
+--   沒收到 (the requester, after 已交付, not after 已收到): my KR entry stays
+--       "o", its id field gets a leading 0 (the request had a 沒收到) and st
+--       = the time (> the delivery's t). While st > KA d's t: back to 已核准
+--       (reserved, 7 days from st). The custodian's computer then rewrites
+--       KA d → "r" with rt = st and snapT = the old delivery's t (a plain
+--       reservation has snapT 0), so 0.16.36 sees 已核准 too. Pressing 已交付
+--       again writes d with t ≥ st: a new delivery (new snapT). A W older
+--       than the disputed delivery does not come back.
+--   Order: 已收到; 已交付 (not disputed: a delivery beats a W); KA s marked
+--   = 已退回; 數量不足; the rest as before; then a W that came before the
+--   state closed (or while open) = 已退回. 已退回 reserves nothing.
+-- Kept: a closed request (完成／拒絕／取消／過期／數量不足／已退回／失效) for
 -- Req.KEEP (60 days) after it closed, then its author drops it.
 -- Nothing runs on a timer: states are worked out when read; the custodian's
 -- settle and the notices run after a record changes, at login and when the
@@ -62,23 +86,25 @@ Req.PURPOSES = { { key = "p", text = "練專業" }, { key = "d", text = "打副�
 Req.PURPOSE_NAME = {}
 for _, p in ipairs(Req.PURPOSES) do Req.PURPOSE_NAME[p.key] = p.text end
 Req.STATE_NAME = {
-    pending = "等待核准", approved = "已核准，等保管人交付", delivered = "已交付，等申請人按已收到",
+    pending = "等待核准", approved = "已核准，等保管人交付", delivered = "已交付，等申請人確認",
     done = "完成", rejected = "已拒絕", cancelled = "已取消", expired = "已過期",
-    short = "數量不足，請重新申領", void = "保管人已撤銷，申領失效",
+    short = "數量不足，請重新申領", void = "保管人已撤銷，申領失效", withdrawn = "已退回",
 }
+Req.NOT_RECEIVED_TEXT = "沒收到，等保管人再交付"
 Req.OPEN = { pending = true, approved = true }
-Req.CLOSED = { done = true, rejected = true, cancelled = true, expired = true, short = true, void = true }
+Req.CLOSED = { done = true, rejected = true, cancelled = true, expired = true, short = true, void = true,
+    withdrawn = true }
 Req.RESULT = {
     ok = "已送出", combat = "戰鬥中，結束後再按", ["no-guild"] = "不在公會或名冊還沒載入",
     keeper = "請選一位保管人", self = "不能向自己申領", qty = "數量不對", more = "超過可申領的數量",
     purpose = "請選一個用途", full = "等待中的申領太多了，請先處理舊的", ["not-found"] = "找不到這筆申領",
     state = "這筆申領現在不能這樣做", ["no-right"] = "你不能處理這筆申領", short = "可申領的數量不夠，不能核准",
     approved = "已核准", rejected = "已拒絕", delivered = "已標記為已交付", received = "完成",
-    cancelled = "已取消",
+    cancelled = "已取消", withdrawn = "已退回", notreceived = "已告訴保管人沒收到",
 }
 
 local stats = { builds = 0, settled = 0, reserved = 0, short = 0, ignored = 0, rejected = 0, healed = 0,
-    pruned = 0, pushed = 0, waited = 0 }
+    pruned = 0, pushed = 0, waited = 0, withdrawn = 0, reverted = 0 }
 Req.stats = stats
 
 local function S() return ns.Share end
@@ -109,6 +135,11 @@ local function timeOk(t) return t and t >= S().EPOCH and t <= S().serverNow() + 
 --   KA  <requesterA>,<id>,<r|s|d>,<itemID>,<qty>,<t>,<reservedT>,<byA>,<snapT>
 --       r = 預留, s = 數量不足, d = 已交付; byA = whose approval; snapT = my
 --       stock snapshot's time at 已交付 (0 otherwise)
+-- GF-012-E (same fields, same letters; 0.16.36 reads them all):
+--   KR  <id> with a leading "0" = this request had a 沒收到 (st = its time)
+--   KD  "r" with a leading "0" on <id> = 退回 (W), <reason> its reason
+--   KA  s with snapT ≠ 0 = 已退回 (snapT = its time); r with snapT ≠ 0 =
+--       open again after a 沒收到 (snapT = the disputed delivery's t)
 -- Numbers base 36. A value longer than Req.MAX_VALUE, more entries than
 -- Req.MAX_ENTRIES, a repeated key or any bad field: refused (never stored).
 ---------------------------------------------------------------------------
@@ -129,6 +160,8 @@ local function entriesOf(v, g)
 end
 
 local function bad() stats.rejected = stats.rejected + 1; return nil end
+-- GF-012-E: an id field with a leading 0 ("01") marks 沒收到 (KR) / 退回 (KD).
+local function zeroMarked(s) return #s > 1 and s:sub(1, 1) == "0" end
 
 function Req.decodeKR(v)
     local list = entriesOf(v, "KR")
@@ -144,6 +177,7 @@ function Req.decodeKR(v)
             return bad()
         end
         e.note = Req.clean(unesc(f[9]))
+        if zeroMarked(f[1]) then e.nr = true end
         seen[e.id] = true
         out[#out + 1] = e
     end
@@ -160,6 +194,7 @@ function Req.decodeKD(v)
         local key = e.id and (e.req .. ":" .. f[2])
         if not validA(e.req) or not e.id or seen[key] or not (e.d == "a" or e.d == "r") or not timeOk(e.t) then return bad() end
         e.reason = Req.clean(unesc(f[5]))
+        if e.d == "r" and zeroMarked(f[2]) then e.w = true end
         e.key = e.req .. ":" .. b36(e.id)
         seen[key] = true
         out[#out + 1] = e
@@ -208,13 +243,16 @@ function Req.encode(g, entries)
     if g == "KR" then
         for _, id in ipairs(sortedKeys(entries)) do
             local e = entries[id]
-            parts[#parts + 1] = table.concat({ b36(id), e.keeper, b36(e.itemID), b36(e.qty), e.purpose, b36(e.created),
+            parts[#parts + 1] = table.concat({ (e.nr and "0" or "") .. b36(id), e.keeper, b36(e.itemID), b36(e.qty),
+                e.purpose, b36(e.created),
                 e.state, b36(e.st), esc(Req.clean(e.note)) }, ",")
         end
     elseif g == "KD" then
         for _, key in ipairs(sortedKeys(entries)) do
             local e = entries[key]
-            parts[#parts + 1] = table.concat({ e.req, b36(e.id), e.d, b36(e.t), esc(Req.clean(e.reason)) }, ",")
+            local w = e.w and e.d == "r"
+            parts[#parts + 1] = table.concat({ e.req, (w and "0" or "") .. b36(e.id), e.d, b36(e.t),
+                esc(Req.clean(e.reason)) }, ",")
         end
     elseif g == "KA" then
         for _, key in ipairs(sortedKeys(entries)) do
@@ -320,21 +358,53 @@ local function mayDecide(d, v, t, leaderA)
 end
 Req.mayDecide = mayDecide
 
+-- GF-012-E: the earliest withdrawal (W) not older than thr.
+local function pickW(v, thr)
+    local best
+    for _, w in ipairs(v.ws or {}) do
+        if w.t >= thr and (not best or w.t < best.t or (w.t == best.t and w.a < best.a)) then best = w end
+    end
+    return best
+end
+
+-- 沒收到 against the custodian's delivery A (KA d): the requester's st after it.
+local function disputedBy(e, A)
+    return e.nr == true and A ~= nil and A.state == "d" and e.state ~= "g" and e.st > A.t
+end
+Req.disputedBy = disputedBy
+
 local function derive(v, t)
     local A = v.alloc
     local E = Req.EXPIRE
+    local disputed = disputedBy(v.e, A)
+    -- A W counts only after the last delivery that the requester disputed.
+    local thr = 0
+    if disputed then thr = A.t + 1
+    elseif A and A.state == "r" and A.snapT > 0 then thr = A.snapT + 1 end
+    local W = pickW(v, thr)
     if v.e.state == "g" then
         v.state, v.closedAt = "done", v.e.st
-    elseif A and A.state == "d" then
+    elseif A and A.state == "d" and not disputed then
         v.state, v.at = "delivered", A.t
         v.closedAt = A.t
+    elseif A and A.state == "s" and A.snapT > 0 then
+        v.state, v.closedAt = "withdrawn", A.t
+        W = W or pickW(v, 0)
     elseif A and A.state == "s" then
         v.state, v.closedAt = "short", A.t
+    elseif disputed and v.e.state == "c" then
+        v.state, v.closedAt = "cancelled", v.e.st
+    elseif disputed then
+        if t - v.e.st >= E then v.state, v.closedAt = "expired", v.e.st + E
+        else v.state, v.reserved, v.notReceived = "approved", true, true end
     elseif A and A.state == "r" and v.e.state == "c" then
         v.state, v.closedAt = "cancelled", v.e.st
     elseif A and A.state == "r" then
         if t - A.rt >= E then v.state, v.closedAt = "expired", A.rt + E
-        else v.state, v.reserved = "approved", true end
+        else
+            v.state, v.reserved = "approved", true
+            if A.snapT > 0 and v.e.nr then v.notReceived = true end
+        end
     elseif v.e.state == "c" then
         v.state, v.closedAt = "cancelled", v.e.st
     elseif v.decision and v.decision.d == "r" then
@@ -347,6 +417,13 @@ local function derive(v, t)
     else
         v.state = "pending"
     end
+    -- 退回 while it was open, or before it closed some other way (never over
+    -- 完成 or 已交付).
+    if W and v.state ~= "withdrawn" and v.state ~= "done" and v.state ~= "delivered"
+        and (Req.OPEN[v.state] or (v.closedAt and v.closedAt > W.t)) then
+        v.state, v.closedAt, v.reserved, v.provisional, v.notReceived = "withdrawn", W.t, nil, nil, nil
+    end
+    if v.state == "withdrawn" then v.withdraw = W end
     if not v.keeperOk and (v.state == "pending" or v.state == "approved") then
         v.state, v.reserved, v.provisional, v.closedAt = "void", nil, nil, v.closedAt or t
     end
@@ -403,7 +480,15 @@ function Req.view()
     -- Decisions: only from someone who may decide; the earliest wins.
     for _, x in ipairs(decs) do
         local v = out.byKey[x.e.key]
-        if v and x.e.t >= v.created and mayDecide(x.a, v, x.e.t, leaderA) then
+        if v and x.e.w then
+            -- GF-012-E: a withdrawal, never a decision; not the requester's own.
+            if x.a ~= v.req and x.e.t >= v.created and mayDecide(x.a, v, x.e.t, leaderA) then
+                v.ws = v.ws or {}
+                v.ws[#v.ws + 1] = { a = x.a, t = x.e.t, reason = x.e.reason }
+            else
+                stats.ignored = stats.ignored + 1
+            end
+        elseif v and x.e.t >= v.created and mayDecide(x.a, v, x.e.t, leaderA) then
             local d = v.decision
             if not d or x.e.t < d.t or (x.e.t == d.t and x.a < d.a) then
                 v.decision = { a = x.a, d = x.e.d, t = x.e.t, reason = x.e.reason }
@@ -428,7 +513,8 @@ function Req.view()
         if v.state == "approved" then
             add(out.reserve, v.keeper, v.itemID, v.qty)
             if v.reserved then add(out.firm, v.keeper, v.itemID, v.qty) end
-        elseif v.alloc and v.alloc.state == "d" and v.alloc.snapT > snapFor(v.keeper) then
+        elseif (v.state == "delivered" or v.state == "done") and v.alloc and v.alloc.state == "d"
+            and v.alloc.snapT > snapFor(v.keeper) then
             v.pendingSnap = true
             add(out.reserve, v.keeper, v.itemID, v.qty)
             add(out.firm, v.keeper, v.itemID, v.qty)
@@ -436,6 +522,8 @@ function Req.view()
     end
     for _, o in ipairs(out.orphans) do
         local e = o.e
+        -- (a request no longer here: its r (also one opened again after 沒收到,
+        -- 7 days from rt) or its delivery until the snapshot; s never)
         if (e.state == "r" and t - e.rt < Req.EXPIRE) or (e.state == "d" and e.snapT > snapFor(o.keeper)) then
             add(out.reserve, o.keeper, e.itemID, e.qty)
             add(out.firm, o.keeper, e.itemID, e.qty)
@@ -479,7 +567,7 @@ function Req.canDecide(v)
 end
 
 -- The buttons of a request for me now, in order: approve / reject /
--- deliver / received / cancel.
+-- withdraw / deliver / received / notreceived / cancel (two at most).
 function Req.actions(v)
     local out = {}
     local a = me()
@@ -487,22 +575,38 @@ function Req.actions(v)
     if v.state == "pending" and v.req ~= a and Req.canDecide(v) then
         out[#out + 1] = "approve"; out[#out + 1] = "reject"
     end
+    if v.state == "approved" and v.req ~= a and Req.canDecide(v) then out[#out + 1] = "withdraw" end
     if v.state == "approved" and v.keeper == a and (B().isCustodian(a)) then out[#out + 1] = "deliver" end
-    if v.state == "delivered" and v.req == a then out[#out + 1] = "received" end
+    if v.state == "delivered" and v.req == a then out[#out + 1] = "received"; out[#out + 1] = "notreceived" end
     if (v.state == "pending" or v.state == "approved") and v.req == a then out[#out + 1] = "cancel" end
     return out
 end
-Req.ACTION_TEXT = { approve = "核准", reject = "拒絕", deliver = "已交付", received = "已收到", cancel = "取消" }
+Req.ACTION_TEXT = { approve = "核准", reject = "拒絕", deliver = "已交付", received = "已收到", cancel = "取消",
+    withdraw = "退回", notreceived = "沒收到" }
 
--- 要我處理的: requests waiting for my decision (not my own), and approved
--- ones I hand over. 我的申領: mine, newest first.
+-- The words of a request's state on the page.
+function Req.stateText(v)
+    if not v then return "" end
+    if v.state == "approved" and v.notReceived then return Req.NOT_RECEIVED_TEXT end
+    return Req.STATE_NAME[v.state] or v.state
+end
+
+-- Does this request wait for me? (my decision, or mine to hand over)
+local function waitsForMe(v, a)
+    return v.req ~= a and ((v.state == "pending" and Req.canDecide(v)) or (v.state == "approved" and v.keeper == a))
+end
+Req.waitsForMe = function(v) return waitsForMe(v, me()) end
+
+-- 要我處理的: requests waiting for my decision (not my own), approved ones I
+-- hand over, then (GF-012-E) approved ones I may still 退回. 我的申領: mine,
+-- newest first.
 function Req.todo()
-    local out, a = {}, me()
+    local out, later, a = {}, {}, me()
     for _, v in ipairs(Req.view().list) do
-        if v.req ~= a and ((v.state == "pending" and Req.canDecide(v)) or (v.state == "approved" and v.keeper == a)) then
-            out[#out + 1] = v
-        end
+        if waitsForMe(v, a) then out[#out + 1] = v
+        elseif v.req ~= a and v.state == "approved" and Req.canDecide(v) then later[#later + 1] = v end
     end
+    for _, v in ipairs(later) do out[#out + 1] = v end
     return out
 end
 function Req.minelist()
@@ -510,7 +614,12 @@ function Req.minelist()
     for _, v in ipairs(Req.view().list) do if v.req == a then out[#out + 1] = v end end
     return out
 end
-function Req.todoCount() return #Req.todo() end
+-- The badge counts only what waits for me (not the ones I may only 退回).
+function Req.todoCount()
+    local n, a = 0, me()
+    for _, v in ipairs(Req.view().list) do if waitsForMe(v, a) then n = n + 1 end end
+    return n
+end
 
 ---------------------------------------------------------------------------
 -- Writing (each only into my own record)
@@ -580,7 +689,8 @@ function Req.cancel(key)
     local e = myEntry(key)
     if not v or not e then return "not-found" end
     if not (v.state == "pending" or v.state == "approved") then return "state" end
-    e.state, e.st = "c", math.max(now(), e.created)
+    -- (st never goes back: after 沒收到 the cancel stays later than the delivery)
+    e.state, e.st = "c", math.max(now(), e.created, e.st or 0)
     publish("KR")
     changed()
     return "cancelled"
@@ -596,6 +706,21 @@ function Req.received(key)
     publish("KR")
     changed()
     return "received"
+end
+
+-- GF-012-E 沒收到 (the requester, after 已交付, never after 已收到): back to
+-- 已核准, reserved again; the custodian's computer opens its KA again.
+function Req.notReceived(key)
+    if ns.inCombat() then return "combat" end
+    local v = Req.get(key)
+    local e = myEntry(key)
+    if not v or not e then return "not-found" end
+    if v.state ~= "delivered" or not v.alloc then return "state" end
+    e.nr = true
+    e.state, e.st = "o", math.max(now(), e.created, v.alloc.t + 1)
+    publish("KR")
+    changed()
+    return "notreceived"
 end
 
 -- Write my allocation for request v (the custodian's computer only).
@@ -619,11 +744,36 @@ function Req.settle()
     local m = Req.mine()
     if not m then return 0 end
     local v0 = Req.view()
+    -- GF-012-E first: what 0.16.36 must see too. A W → KA s marked (已退回);
+    -- a 沒收到 → my KA d back to r (open again; rt = st, snapT = that delivery).
+    local fixed = 0
+    for _, v in ipairs(v0.list) do
+        local A = m.KA[v.key]
+        if v.keeper == a and v.state == "withdrawn" and v.withdraw and not (A and A.state == "s" and (A.snapT or 0) > 0) then
+            local t = math.max(now(), v.withdraw.t)
+            m.KA[v.key] = { req = v.req, id = v.id, state = "s", itemID = v.itemID, qty = v.qty, t = t,
+                rt = math.min(A and A.rt or t, t), by = v.withdraw.a, snapT = t }
+            fixed = fixed + 1; stats.withdrawn = stats.withdrawn + 1
+        elseif v.keeper == a and A and A.state == "d" and disputedBy(v.e, A) then
+            local t = math.max(now(), v.e.st)
+            m.KA[v.key] = { req = v.req, id = v.id, state = "r", itemID = A.itemID, qty = A.qty, t = t, rt = v.e.st,
+                by = A.by, snapT = A.t }
+            fixed = fixed + 1; stats.reverted = stats.reverted + 1
+        end
+    end
+    if fixed > 0 then
+        publish("KA")
+        Req.version = Req.version + 1
+        v0 = Req.view()
+    end
     local wait = {}
     for _, v in ipairs(v0.list) do
         if v.keeper == a and v.provisional and not m.KA[v.key] then wait[#wait + 1] = v end
     end
-    if #wait == 0 then return 0 end
+    if #wait == 0 then
+        if fixed > 0 then changed() end
+        return fixed
+    end
     table.sort(wait, function(x, y)
         if x.decision.t ~= y.decision.t then return x.decision.t < y.decision.t end
         return x.key < y.key
@@ -642,7 +792,7 @@ function Req.settle()
     stats.settled = stats.settled + #wait
     publish("KA")
     changed()
-    return #wait
+    return #wait + fixed
 end
 
 -- 核准: the custodian reserves at once (if 可申領 is enough); the guild master
@@ -688,6 +838,34 @@ function Req.reject(key, reason)
     return "rejected"
 end
 
+-- GF-012-E 退回 (撤回核准): whoever may decide, while 已核准 (never after
+-- 已交付 unless the requester said 沒收到). My W replaces my own 核准 of it;
+-- the custodian also writes KA s marked at once (on another's computer the
+-- custodian's settle does it). The reservation goes at once.
+function Req.withdraw(key, reason)
+    if ns.inCombat() then return "combat" end
+    local v = Req.get(key)
+    if not v then return "not-found" end
+    if v.state ~= "approved" then return "state" end
+    if v.req == me() or not Req.canDecide(v) then return "no-right" end
+    local m = Req.mine()
+    if not m then return "no-guild" end
+    local t = math.max(now(), v.created)
+    if v.notReceived and v.e.st then t = math.max(t, v.e.st) end
+    m.KD[key] = { req = v.req, id = v.id, d = "r", w = true, t = t, reason = Req.clean(reason) }
+    fit(m, "KD", function(k) local x = Req.get(k); return x and x.closedAt end)
+    publish("KD")
+    if v.keeper == me() then
+        local A = m.KA[key]
+        m.KA[key] = { req = v.req, id = v.id, state = "s", itemID = v.itemID, qty = v.qty, t = t,
+            rt = math.min(A and A.rt or t, t), by = me(), snapT = t }
+        stats.withdrawn = stats.withdrawn + 1
+        publish("KA")
+    end
+    changed()
+    return "withdrawn"
+end
+
 -- 已交付 (the custodian, after trading or mailing it): my stock is read
 -- again first, so snapT is the snapshot that no longer has it.
 function Req.deliver(key)
@@ -706,7 +884,8 @@ function Req.deliver(key)
     end
     if K().myState() == "on" then K().scan("bags") end
     local A = m.KA[key]
-    A.state, A.t = "d", math.max(now(), A.rt)
+    -- (after 沒收到: not older than the requester's st, so a new delivery)
+    A.state, A.t = "d", math.max(now(), A.rt, v.e.st or 0)
     A.snapT = math.max(0, math.floor(Req.snapOf(holderOf(a))))
     publish("KA")
     changed()
@@ -772,8 +951,10 @@ end
 ---------------------------------------------------------------------------
 
 Req.NOTIFY = "bank_request"
-Req.NOTIFY_TEXT = { new = "有新的臨時黑箱申領等你核准：%s（%s）", give = "有臨時黑箱申領等你交付：%s 給 %s", mine = "你的臨時黑箱申領%s：%s" }
-Req.NOTIFY_SAID = { approved = "已核准", rejected = "被拒絕", short = "數量不足，請重新申領", delivered = "保管人已交付，收到後請按已收到" }
+Req.NOTIFY_TEXT = { new = "有新的臨時黑箱申領等你核准：%s（%s）", give = "有臨時黑箱申領等你交付：%s 給 %s", mine = "你的臨時黑箱申領%s：%s",
+    back = "%s 說沒收到臨時黑箱申領的 %s，請再交付或退回" }
+Req.NOTIFY_SAID = { approved = "已核准", rejected = "被拒絕", short = "數量不足，請重新申領", delivered = "保管人已交付，收到後請按已收到",
+    withdrawn = "被退回" }
 local notifyPending = false
 
 local function itemText(v)
@@ -802,18 +983,29 @@ function Req.notifyScan()
             overflow = true })
         if r == "stored" or r == "merged" or r == "quiet" then n = n + 1; stats.pushed = stats.pushed + 1 end
     end
-    for _, v in ipairs(Req.todo()) do
-        if v.state == "pending" then
-            push("new|" .. v.key, v.created, string.format(Req.NOTIFY_TEXT.new, itemText(v), nameOf(v.req)))
-        elseif v.state == "approved" then
-            push("give|" .. v.key, v.at or v.created, string.format(Req.NOTIFY_TEXT.give, itemText(v), nameOf(v.req)))
+    for _, v in ipairs(Req.view().list) do
+        if waitsForMe(v, a) then
+            if v.state == "pending" then
+                push("new|" .. v.key, v.created, string.format(Req.NOTIFY_TEXT.new, itemText(v), nameOf(v.req)))
+            elseif v.state == "approved" then
+                push("give|" .. v.key, v.at or v.created, string.format(Req.NOTIFY_TEXT.give, itemText(v), nameOf(v.req)))
+                -- GF-012-E: each 沒收到 once (its own time).
+                if v.notReceived then
+                    push("back|" .. v.key .. "|" .. b36(v.e.st), v.e.st, string.format(Req.NOTIFY_TEXT.back, nameOf(v.req), itemText(v)))
+                end
+            end
         end
     end
     local said = Req.NOTIFY_SAID
     for _, v in ipairs(Req.minelist()) do
         local s = said[v.state]
         if s then
-            push("mine|" .. v.key .. "|" .. v.state, v.at or v.created, string.format(Req.NOTIFY_TEXT.mine, s, itemText(v)))
+            local k = "mine|" .. v.key .. "|" .. v.state
+            -- GF-012-E: a delivery again after 沒收到 is a new one (its time).
+            if v.state == "delivered" and v.e.nr and v.alloc then k = k .. "|" .. b36(v.alloc.t) end
+            local text = string.format(Req.NOTIFY_TEXT.mine, s, itemText(v))
+            if v.state == "withdrawn" and v.withdraw and v.withdraw.reason ~= "" then text = text .. "（" .. v.withdraw.reason .. "）" end
+            push(k, v.at or v.created, text)
         end
     end
     return n
@@ -880,13 +1072,16 @@ ns.Share.registerGroup({
 
 function Req.diagText()
     local v = Req.view()
-    local open, mine = 0, 0
+    local open, mine, back, nr = 0, 0, 0, 0
     for _, x in ipairs(v.list) do
         if Req.OPEN[x.state] then open = open + 1 end
         if x.req == me() then mine = mine + 1 end
+        if x.state == "withdrawn" then back = back + 1 end
+        if x.notReceived then nr = nr + 1 end
     end
-    return string.format("申領：%d 筆（進行中 %d、我的 %d、要我處理 %d）｜這次登入：預留 %d、數量不足 %d、不採用的決定 %d、拒收 %d、清除 %d、通知 %d",
-        #v.list, open, mine, #Req.todo(), stats.reserved, stats.short, stats.ignored, stats.rejected, stats.pruned, stats.pushed)
+    return string.format("申領：%d 筆（進行中 %d、我的 %d、要我處理 %d、已退回 %d、沒收到 %d）｜這次登入：預留 %d、數量不足 %d、退回 %d、重開 %d、不採用的決定 %d、拒收 %d、清除 %d、通知 %d",
+        #v.list, open, mine, Req.todoCount(), back, nr, stats.reserved, stats.short, stats.withdrawn, stats.reverted,
+        stats.ignored, stats.rejected, stats.pruned, stats.pushed)
 end
 
 function Req.resetSession()
