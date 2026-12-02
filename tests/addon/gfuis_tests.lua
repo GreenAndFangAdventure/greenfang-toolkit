@@ -246,8 +246,12 @@ return function(T)
         eq(ns.Recipes.state.guid, nil, "every member's recipes")
         local row = orderRow(ns)
         ok(row, "a row with 下單")
-        -- GF-006-H: no row tooltip; a click shows the recipe in the detail pane, with its 下單.
-        eq(row._scripts.OnEnter, nil, "no tooltip over the rows")
+        -- GF-006-H: the row's tooltip is the basic one (no crafters, no how-to
+        -- lines but 「點一下在右邊看細節」); a click shows the detail pane with its 下單.
+        row._scripts.OnEnter(row)
+        ok(has(tipText(), ns.Recipes.ROW_TIP_HINT), "the row says a click shows the details")
+        ok(not has(tipText(), ns.Recipes.ORDER_HINT), "no how-to-order line")
+        row._scripts.OnLeave(row)
         row._scripts.OnClick(row, "LeftButton")
         ok(ns.Recipes.detail.order:IsShown(), "the detail pane has 下單")
         row.order._scripts.OnClick(row.order)

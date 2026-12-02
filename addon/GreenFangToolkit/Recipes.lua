@@ -990,9 +990,13 @@ local function newRow(i)
     row.pattern:Hide()
     row:EnableMouse(true)
     if row.RegisterForClicks then row:RegisterForClicks("LeftButtonUp", "RightButtonUp") end
-    -- GF-006-H (owner 0.16.36: the big tooltip covered the rows below): no
-    -- tooltip on the row; materials, the item's text and every crafter are in
-    -- the detail pane (the item's own tooltip there, on its icon).
+    -- GF-006-H (owner 2026-12-02: 「滑鼠移動到配方上還是可以有基本子視窗，只是點選
+    -- 適用細節窗來看」): a basic tooltip (the game's recipe text: name,
+    -- materials, the item) outside the toolkit window, beside the row's height,
+    -- so it covers no row, no 下單 and not the detail pane. The crafters, fees
+    -- and how-to lines are in the pane, not here.
+    row:SetScript("OnEnter", function(self) Recipes.showRowTip(self) end)
+    row:SetScript("OnLeave", function() GameTooltip:Hide() end)
     row:SetScript("OnClick", function(self, button) Recipes.click(self, button) end)
     rowWidgets[i] = row
     return row
@@ -1003,6 +1007,77 @@ end
 Recipes.COL_WHO, Recipes.COL_FEE, Recipes.COL_BUTTON = 198, 402, 580
 Recipes.ORDER_W = 80
 Recipes.COL_PATTERN, Recipes.PATTERN_SIZE = 664, 22 -- GF-009-10: after 下單 (580 + 80 + 4), inside ROW_WIDTH
+
+-- GF-006-H: the row's basic tooltip. Lines: the game's own (GameTooltip:
+-- SetSpellByID: the recipe's name, materials and the item, as the old
+-- tooltip began), else the name and the materials the toolkit knows; then
+-- one line 「點一下在右邊看細節」. No crafters, no fees, no how-to lines.
+Recipes.ROW_TIP_HINT = "點一下在右邊看細節"
+Recipes.TIP_GAP = 6
+function Recipes.showRowTip(row)
+    local data = row and row.data
+    if not data then return nil end
+    GameTooltip:SetOwner(row, "ANCHOR_NONE")
+    local shown = false
+    if type(GameTooltip.SetSpellByID) == "function" then shown = pcall(GameTooltip.SetSpellByID, GameTooltip, data.id) end
+    -- The client knew nothing yet (no line): the toolkit's own lines instead.
+    if shown and type(GameTooltip.NumLines) == "function" then
+        local okn, n = pcall(GameTooltip.NumLines, GameTooltip)
+        if not (okn and ns.num(n) and n > 0) then shown = false end
+    end
+    if not shown then
+        GameTooltip:AddLine(data.name, 1, 1, 1)
+        local r = ns.Prices and ns.Prices.cachedReagents(data.id) -- never asks the guild on a hover
+        for _, x in ipairs(r and r.list or {}) do
+            GameTooltip:AddLine((ns.OrdersUI.itemName(x.id) or ("#" .. x.id)) .. "  " .. x.n, 0.85, 0.85, 0.85)
+        end
+    end
+    GameTooltip:AddLine(Recipes.ROW_TIP_HINT, 1, 0.82, 0)
+    GameTooltip:Show()
+    row.tipSide = Recipes.placeRowTip(row, GameTooltip)
+    return row.tipSide
+end
+
+-- Where: left of the toolkit window when the screen has room there, else
+-- right of it, at the row's height (the tooltip's middle on the row's middle;
+-- kept on the screen). Only when neither side has room (the window as wide
+-- as the screen): beside the row as every other list (Widgets.rowTip).
+-- Returns "left", "right" or "row".
+local function numOf(o, m)
+    local f = o and o[m]
+    if type(f) ~= "function" then return nil end
+    local okv, v = pcall(f, o)
+    return okv and ns.num(v) or nil
+end
+function Recipes.placeRowTip(row, tip)
+    tip = tip or GameTooltip
+    local win = _G[ns.Framework.WINDOW_NAME]
+    local wl, wr = numOf(win, "GetLeft"), numOf(win, "GetRight")
+    local rt, rb = numOf(row, "GetTop"), numOf(row, "GetBottom")
+    local sw = numOf(UIParent, "GetWidth")
+    local ws, us = numOf(win, "GetEffectiveScale") or 1, numOf(UIParent, "GetEffectiveScale") or 1
+    local rs, ts = numOf(row, "GetEffectiveScale") or ws, numOf(tip, "GetEffectiveScale") or us
+    local tw = numOf(tip, "GetWidth") or 0
+    if tip.SetClampedToScreen then tip:SetClampedToScreen(true) end
+    tip:ClearAllPoints()
+    if wl and wr and rt and rb and sw and ws > 0 and us > 0 and ts > 0 then
+        local gap = Recipes.TIP_GAP
+        local need = (tw + gap) * ts / us              -- the tooltip in UIParent units
+        local left, right = wl * ws / us, sw - wr * ws / us
+        local y = (rt + rb) / 2 * rs / ts              -- the row's middle, in the tooltip's units
+        if left >= need then
+            tip:SetPoint("RIGHT", UIParent, "BOTTOMLEFT", wl * ws / ts - gap, y)
+            return "left"
+        elseif right >= need then
+            tip:SetPoint("LEFT", UIParent, "BOTTOMLEFT", wr * ws / ts + gap, y)
+            return "right"
+        end
+    end
+    -- Widgets.rowTip's place (not rowTip itself: its SetOwner would clear the lines).
+    local p = ns.Widgets.tipPlace(row, tip)
+    tip:SetPoint(p.point, row, p.relPoint, p.x, p.y)
+    return "row"
+end
 
 -- The row button: 下單 when someone else can make it, else 我的工錢 for my own recipe.
 -- GF-UI-B: in the order test mode (同步與診斷 → 測試) my own recipe can be ordered too.
@@ -1138,27 +1213,39 @@ end
 -- there), online first, then by name. Cached on the index table.
 Recipes.CRAFTER_ALL = "全部"
 local crafterOpts = setmetatable({}, { __mode = "k" })
+-- GF-006-H (owner 2026-12-02: 「如果配方很多人都會，篩選器是否需要調整?」):
+-- the ones taking orders (any profession, a hammer in front) and online come
+-- first: taking orders and online, taking orders, online, the rest; then by
+-- name. The list itself shows W.DROP_ROWS lines and scrolls (wheel, up / down),
+-- kept on the screen, however many members. Cached on the index and the
+-- order ledger's version (taking orders changes without a new index).
 function Recipes.crafterOptions(index)
     if not index then return { { value = nil, text = Recipes.CRAFTER_ALL } } end
+    local O = ns.Orders
+    local lv = O and O.ledger and O.ledger.version or 0
     local cached = crafterOpts[index]
-    if cached then return cached end
+    if cached and cached.lv == lv then return cached.list end
     local seen, list = {}, {}
     for _, p in pairs(index) do
         for _, m in ipairs(p.crafters or {}) do
             if m.guid and not seen[m.guid] then
                 seen[m.guid] = true
-                list[#list + 1] = { value = m.guid, text = ns.shortName(m.name), online = m.online == true,
+                local active = O and O.isActiveAny(m.guid) or false
+                list[#list + 1] = { value = m.guid, online = m.online == true, active = active,
+                    text = (active and (ns.OrdersUI.tex("hammer", 16) .. " ") or "") .. ns.shortName(m.name),
                     key = Recipes.crafterKey(m.name) }
             end
         end
     end
+    local function rank(it) return (it.active and 0 or 2) + (it.online and 0 or 1) end
     table.sort(list, function(a, b)
-        if a.online ~= b.online then return a.online end
+        local ra, rb = rank(a), rank(b)
+        if ra ~= rb then return ra < rb end
         if a.key ~= b.key then return a.key < b.key end
         return a.value < b.value
     end)
     table.insert(list, 1, { value = nil, text = Recipes.CRAFTER_ALL })
-    crafterOpts[index] = list
+    crafterOpts[index] = { lv = lv, list = list }
     return list
 end
 
