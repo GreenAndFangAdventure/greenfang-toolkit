@@ -635,6 +635,8 @@ local function openCount(m)
     for _, v in ipairs(Req.minelist()) do if Req.OPEN[v.state] then n = n + 1 end end
     return n
 end
+-- GF-009-17: my requests waiting or approved now (what create's "full" counts).
+function Req.openCount() return openCount() end
 
 -- Keep a group within its entry limit: drop the oldest closed first.
 local function fit(m, g, closedOf)

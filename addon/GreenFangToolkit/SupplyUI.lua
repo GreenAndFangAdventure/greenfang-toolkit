@@ -197,7 +197,7 @@ UI.NOTE_ICON_SIZE = 14
 UI.MAIN_H, UI.ROW_GAP = 40, 4
 UI.NOTE_X = 4 + UI.NOTE_ICON_SIZE + 4
 UI.NOTE_W = UI.DETAIL_W - UI.NOTE_X - 4
-UI.NOTE_LINE_H = 18
+UI.NOTE_LINE_H = 20 -- GF-009-17: offline estimate only (the client measures); a line of the label font and its gap
 UI.NOTE_PREFIX = "備註："
 UI.MORE_TEXT = "還有 %d 位，用滑鼠滾輪往下看"
 UI.MORE_H = 22
@@ -357,7 +357,7 @@ function UI.personText(e)
         local on = 0
         for _, p in ipairs(e.stock.places) do if ns.BankStock.isOnline(p.h) then on = on + 1 end end
         if e.own then on = 1 end -- GF-009-16: my own custody (I am here)
-        return e.own and UI.STOCK_OWN_NAME or UI.STOCK_NAME, "共 " .. e.qty, on > 0 and ("在線 " .. on) or "離線",
+        return e.own and UI.STOCK_OWN_NAME or UI.STOCK_NAME, "共 " .. e.qty, on > 0 and (on .. " 位") or "離線", -- GF-009-17: 「在線 2」 was cut in its 44 px cell
             Supply.FRESH_TEXT[e.fresh or "unknown"] or "未知"
     end
     local name = e.own and UI.MY_NAME or (e.member and ns.shortName(e.member.name) or "未知")
@@ -777,13 +777,14 @@ function UI.stockEntries()
         local t = r.t or 0
         local fresh = t > 0 and Supply.freshness(t, math.huge) or "unknown"
         if #theirs > 0 then
-            local row = #theirs == #r.places and r or { itemID = r.itemID, total = qt, places = theirs, t = r.t, base = r }
+            -- GF-009-17: a cut row keeps only its own custodians' notes (as BankStock.filter).
+            local row = #theirs == #r.places and r or K.rowNotes({ itemID = r.itemID, total = qt, places = theirs, t = r.t, base = r })
             local entry = K.contactEntry(row)
             out[#out + 1] = { key = "stock|" .. r.itemID, a = "~stock", member = entry and entry.member or nil, own = false,
                 itemID = r.itemID, direction = "stock", qty = qt, t = t, fresh = fresh, stock = row }
         end
         if #mine > 0 then
-            local row = #mine == #r.places and r or { itemID = r.itemID, total = qm, places = mine, t = r.t, base = r }
+            local row = #mine == #r.places and r or K.rowNotes({ itemID = r.itemID, total = qm, places = mine, t = r.t, base = r })
             out[#out + 1] = { key = "stock-own|" .. r.itemID, a = "~stock-own", member = mine[1].h.member, own = true,
                 itemID = r.itemID, direction = "stock", qty = qm, t = t, fresh = fresh, stock = row }
         end
@@ -996,8 +997,12 @@ end
 function UI.wrapHeight(fs, text, w)
     local h = fs and fs.GetStringHeight and ns.num((fs:GetStringHeight())) or nil
     if h and h > 0 then return h end
-    local lines = math.max(1, math.ceil((ns.labelWidth(text) - 6) / w))
-    return lines * UI.NOTE_LINE_H
+    -- GF-009-17: a text of several lines ("\n", 黑箱 notes) is counted line by line.
+    local lines = 0
+    for part in (tostring(text or "") .. "\n"):gmatch("(.-)\n") do
+        lines = lines + math.max(1, math.ceil((ns.labelWidth(part) - 6) / w))
+    end
+    return math.max(1, lines) * UI.NOTE_LINE_H
 end
 
 -- GF-UI-M: a row's note line: the icon and the full text, or nothing (the
@@ -1083,6 +1088,15 @@ local function newDetailRow(i)
     -- GF-UI-F: the page's one sentence lives here now (no footer line).
     r.contact.tip = UI.CONTACT_TIP
     withTip(r.contact)
+    -- GF-009-17 (owner 2026-12-03): 申領 on the others' 臨時黑箱 line, left of
+    -- 聯絡 where 條件 is (the line's 條件 only said 黑箱). The stock page's own
+    -- button (BankUI.askButton): the same form, the same greyed reasons.
+    if ns.BankUI and ns.BankUI.askButton then
+        r.ask = ns.BankUI.askButton(r)
+        r.ask:SetPoint("RIGHT", r, "TOPRIGHT", -(72 + UI.ASK_GAP), -UI.MAIN_H / 2)
+        r.ask.done = UI.askDone
+        r.ask:Hide()
+    end
     detailRows[i] = r
     return r
 end
@@ -1141,6 +1155,7 @@ function UI.drawDetail()
         listingButtons(nil)
         hideDetailRows(1)
         if detail.more then detail.more:Hide() end
+        if detail.said then detail.said:Hide() end
         if UI.detailBar then UI.detailBar:Hide() end
         if UI.detailPop then UI.detailPop:Hide() end -- GF-UI-V
         return
@@ -1174,10 +1189,12 @@ function UI.drawDetail()
                 UI.DETAIL_W - UI.LISTING_VALUE_X - 4, -(UI.MAIN_H / 2) + 9, false)
             r.tipLines = nil -- GF-UI-M: everything is on the page
             r.contact:Hide()
+            if r.ask then r.ask:Hide() end
             r:Show()
             y = y - h - UI.ROW_GAP
         end
         if detail.more then detail.more:Hide() end
+        if detail.said then detail.said:Hide() end
         -- GF-UI-V2: the buttons right under the lines, the window as tall as that.
         for _, b in ipairs({ detail.edit, detail.delete }) do b:ClearAllPoints(); UI.detailPoint(b, UI.DETAIL_X, y - 4) end
         UI.fitDetail(y - 4 - ns.BUTTON_H, false)
@@ -1191,7 +1208,7 @@ function UI.drawDetail()
     -- GF-UI-M: rows stack by their own height, from the scrolled-to person on.
     state.detailOffset = math.max(0, math.min(state.detailOffset or 0, math.max(0, #list - 1)))
     local y, used = UI.DETAIL_TOP, 0
-    local bottom = UI.DETAIL_BOTTOM + UI.MORE_H
+    local bottom = UI.DETAIL_BOTTOM + UI.MORE_H + (state.askSaid and UI.MORE_H or 0)
     for i = 1, UI.DETAIL_ROWS do
         local e = list[state.detailOffset + i]
         local r = detailRows[i]
@@ -1209,7 +1226,8 @@ function UI.drawDetail()
             local nc = e.stock and UI.STOCK_COLOR or ns.COLOR.white
             if e.own and not e.stock then nc = ns.COLOR.disabled end -- GF-009-16: my own line
             r.name:SetTextColor(nc[1], nc[2], nc[3])
-            local h = UI.setRowNote(r, UI.noteText(e), UI.NOTE_X, UI.NOTE_W, -UI.MAIN_H, true)
+            local noteText, noteIcon = UI.detailNoteText(e) -- GF-009-17: 黑箱 notes too
+            local h = UI.setRowNote(r, noteText, UI.NOTE_X, UI.NOTE_W, -UI.MAIN_H, noteIcon)
             if y - h < bottom and used > 0 then
                 r:Hide() -- does not fit: the wheel brings it up
                 break
@@ -1222,6 +1240,16 @@ function UI.drawDetail()
             r.contact.entry = e
             r.contact:Show()
             W.setEnabled(r.contact, Supply.canContact(e))
+            -- GF-009-17: 申領 on the others' 黑箱 line only (not on my own custody).
+            if r.ask then
+                if UI.askShown(e) then
+                    ns.BankUI.setAsk(r.ask, e.stock)
+                    r.src:SetText("")
+                    r.ask:Show()
+                else
+                    r.ask:Hide()
+                end
+            end
             r:Show()
             used = used + 1
             y = y - h - UI.ROW_GAP
@@ -1244,13 +1272,28 @@ function UI.drawDetail()
             detail.more:Hide()
         end
     end
+    -- GF-009-17: after 申領's 送出, where to follow it (one line under the people).
+    if detail.said then
+        if state.askSaid then
+            detail.said:SetText(state.askSaid)
+            detail.said:ClearAllPoints(); UI.detailPoint(detail.said, UI.DETAIL_X + 4, y - 2)
+            detail.said:Show()
+            y = y - UI.MORE_H
+        else
+            detail.said:Hide()
+        end
+    end
     -- GF-UI-V2: as tall as its people; the scroll bar only when they do not all fit.
     local scrolls = rest > 0 or state.detailOffset > 0
     if UI.detailBar and not scrolls then UI.detailBar:Hide() end
     if detail.more and rest > 0 then
         detail.more:ClearAllPoints(); UI.detailPoint(detail.more, UI.DETAIL_X + 4, y - 2)
     end
-    UI.fitDetail(y - (rest > 0 and UI.MORE_H or 0), scrolls)
+    -- GF-009-17: with the scroll bar the window is never shorter than the bar (a
+    -- tall row, a 黑箱 line with notes, may stop the rows well above the bottom).
+    local fitBottom = y - (rest > 0 and UI.MORE_H or 0)
+    if scrolls then fitBottom = math.min(fitBottom, UI.DETAIL_BOTTOM) end
+    UI.fitDetail(fitBottom, scrolls)
 end
 
 -- GF-UI-M: the wheel over the detail moves one person at a time; it stops
@@ -1267,8 +1310,78 @@ function UI.scrollDetail(delta)
     UI.drawDetail()
 end
 
+-- GF-009-17: 申領 is on a line of the others' 臨時黑箱 (BankRequests loaded).
+UI.ASK_GAP = 4
+UI.ASK_DONE = "已送出，到「臨時黑箱」的「申領」看進度、可取消"
+function UI.askShown(e)
+    return e ~= nil and e.stock ~= nil and not e.own and ns.BankRequests ~= nil and ns.BankUI ~= nil
+end
+-- After 送出 in the form opened from here: the line under the people, the
+-- rows read again (可申領 went down).
+function UI.askDone(result)
+    if result ~= "ok" then return end
+    local d = state.selected and state.items[state.selected]
+    local id = d and d.itemID
+    UI.refresh()
+    d = state.selected and state.items[state.selected]
+    if id and d and d.itemID == id then state.askSaid = UI.ASK_DONE; UI.drawDetail() end
+end
+
 -- GF-UI-M: a person row's note line: 「備註：…」 in full, or nil (no note).
+-- GF-009-17 (owner 2026-12-02: 「看板清單中來自黑箱的物品點下去時，子視窗應該也要有
+-- 備註等顯示」): a 黑箱 line has its custodians' notes (BankStock's r.notes: valid
+-- custodians in the roster, not older than their entry, only of those holding
+-- the item), one line each, 「備註（名字）：…」 when the line stands for several
+-- custodians; at most STOCK_NOTES_MAX in full, then 「還有 N 位保管人的備註」
+-- (all of them are in the line's tooltip, BankUI.tipLines).
+UI.STOCK_NOTES_MAX = 3
+UI.STOCK_NOTES_MORE = "還有 %d 位保管人的備註，滑鼠移到這列看全部"
+function UI.stockNoteText(e)
+    local row = e and e.stock
+    local list = row and row.notes
+    if not (list and #list > 0) then return nil end
+    local named = #(row.places or {}) > 1
+    local out = {}
+    for i = 1, math.min(#list, UI.STOCK_NOTES_MAX) do
+        local n = list[i]
+        out[#out + 1] = (named and ("備註（" .. (n.h.name or "") .. "）：") or UI.NOTE_PREFIX) .. n.s
+    end
+    if #list > UI.STOCK_NOTES_MAX then out[#out + 1] = string.format(UI.STOCK_NOTES_MORE, #list - UI.STOCK_NOTES_MAX) end
+    return table.concat(out, "\n")
+end
+-- GF-009-17: what 臨時黑箱's own page shows of an item and the 細項 line did not
+-- (only in its tooltip): 「可申領 10｜保管：甲 背包 5、銀行 20｜乙 背包 3」
+-- (at most STOCK_PLACES_MAX custodians, then 「等 N 位」).
+UI.STOCK_PLACES_MAX = 3
+function UI.stockInfoText(e)
+    local row = e and e.stock
+    if not row then return nil end
+    local K = ns.BankStock
+    local parts = {}
+    if ns.BankRequests then parts[#parts + 1] = "可申領 " .. (tonumber(ns.BankRequests.itemAvailable(row)) or 0) end
+    local places = {}
+    for i, p in ipairs(row.places or {}) do
+        if i > UI.STOCK_PLACES_MAX then break end
+        places[#places + 1] = K.placeText(p)
+    end
+    if #places > 0 then
+        local more = #row.places > UI.STOCK_PLACES_MAX and (" 等 " .. #row.places .. " 位") or ""
+        parts[#parts + 1] = "保管：" .. table.concat(places, "｜") .. more
+    end
+    return #parts > 0 and table.concat(parts, "｜") or nil
+end
+-- A detail row's lines under it and whether the note icon goes in front.
+function UI.detailNoteText(e)
+    if not (e and e.stock) then
+        local t = UI.noteText(e)
+        return t, t ~= nil
+    end
+    local notes, info = UI.stockNoteText(e), UI.stockInfoText(e)
+    if notes and info then return notes .. "\n" .. info, true end
+    return notes or info, notes ~= nil
+end
 function UI.noteText(e)
+    if e and e.stock then return UI.stockNoteText(e) end
     local m = UI.manualOf(e)
     local note = m and m.note or ""
     if note == "" then return nil end
@@ -1286,6 +1399,7 @@ end
 function UI.select(index)
     state.selected = index
     state.detailOffset = 0
+    state.askSaid = nil -- GF-009-17
     UI.applyLayout()
     UI.drawList()
     UI.placeDetail(index)
@@ -1838,6 +1952,11 @@ local function build(p)
     UI.detailPoint(detail.sub, UI.DETAIL_X + 50, UI.HEAD_Y - 26)
     detail.sub:SetWidth(UI.DETAIL_W - 50)
     if detail.sub.SetWordWrap then detail.sub:SetWordWrap(false) end
+    -- GF-009-17: 「已送出申領…」 under the people after 申領's 送出.
+    detail.said = label(dp, "", ns.LABEL_FONT)
+    detail.said:SetWidth(UI.DETAIL_W - 8)
+    if detail.said.SetWordWrap then detail.said:SetWordWrap(false) end
+    detail.said:Hide()
     -- GF-UI-M: 「還有 N 位」 under the detail rows when not all of them fit.
     detail.more = label(dp, "", ns.DISABLED_FONT)
     UI.detailPoint(detail.more, UI.DETAIL_X + 4, UI.DETAIL_BOTTOM + UI.MORE_H - 2)
