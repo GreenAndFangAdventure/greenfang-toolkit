@@ -17,6 +17,7 @@ H.TEXT = {
     nav = { "主入口", "左邊六個主入口，按一下換到那一類業務；最下面的「事務設定」打開同步與診斷。" },
     subtabs = { "分頁", "同一個入口底下的幾頁，金色的是現在這一頁。" },
     version = { "版本", "目前裝的工具箱版本；字的顏色就是同步狀態（綠色＝正常記錄中），滑鼠移上去看說明，按一下打開「同步與診斷」。" },
+    flow = { "流程", "委託訂單、調貨看板、臨時黑箱才有：一張卡列出每一步誰要按什麼；標【手動】的要有人按或自己做，標【自動】的是工具箱自己做。" }, -- GF-UI-AB
     bell = { "業務通知", "別人對你的委託、冒險單或臨時黑箱申領有動作時記在這裡；旁邊的數字是還沒看的則數。" },
 
     -- 職工檔案
@@ -212,6 +213,7 @@ H.register("frame", {
         return out
     end },
     { key = "version", get = function() return F.infoButton() end },
+    { key = "flow", get = function() return F.flowButton() end }, -- GF-UI-AB (nil on the other pages)
     { key = "bell", get = function() return ns.NotifyUI and ns.NotifyUI.button() end },
 })
 

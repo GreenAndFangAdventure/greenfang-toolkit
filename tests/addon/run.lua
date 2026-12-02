@@ -5009,6 +5009,10 @@ assert(loadfile(ROOT .. "/tests/addon/gf006h_tests.lua"))()({ test = test, eq = 
 -- GFTESTL_KIT, so after gftestl_tests.lua; tests/addon/gfuiaa_tests.lua).
 assert(loadfile(ROOT .. "/tests/addon/gfuiaa_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
     ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
+-- GF-UI-AB: 流程 cards on 委託訂單, 調貨看板 and 臨時黑箱 (needs GFTESTL_KIT,
+-- so after gftestl_tests.lua; tests/addon/gfuiab_tests.lua).
+assert(loadfile(ROOT .. "/tests/addon/gfuiab_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
+    ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
 ---------------------------------------------------------------------------
 
 local passed = 0
