@@ -171,7 +171,10 @@ return function(T)
     end
     local function rowTexts(wd)
         local out = {}
-        for _, r in ipairs(wd.rows) do if r:IsShown() then out[#out + 1] = r.text:GetText() end end
+        -- GF-007-E: name｜map｜time, three columns now.
+        for _, r in ipairs(wd.rows) do
+            if r:IsShown() then out[#out + 1] = r.text:GetText() .. "｜" .. r.where:GetText() .. "｜" .. r.time:GetText() end
+        end
         return out
     end
     local function shownPins(ns)
@@ -199,7 +202,7 @@ return function(T)
         eq(fires[1].x, 412, "x in 0.1 %")
         local wd = openPage(ns)
         local rows = rowTexts(wd)
-        eq(rows[1], "測試甲｜貧瘠之地｜約剩 7 分（估計）", "the row")
+        eq(rows[1], "測試甲｜貧瘠之地｜約剩 7 分", "the row")
         -- The world map on 貧瘠之地: one pin.
         b.wm:Show()
         b.wm:SetMapID(MAP)
@@ -456,7 +459,7 @@ return function(T)
     end
     local function rowsOf(c) use(c); return c.ns.CampUI.friendRows() end
 
-    test("GF-007-C 1 甲 sits at a stranger's fire: 乙 sees 有人在火邊 while 甲 stays; at the spot it goes out: gone", done(function()
+    test("GF-007-C 1 甲 sits at a stranger's fire: 乙 sees 不明（他沒放） while 甲 stays; at the spot it goes out: gone", done(function()
         local w, a, b = world()
         sit(a)
         local ns = use(a)
@@ -464,7 +467,7 @@ return function(T)
         eq(ns.Camp.mine().how, "s", "sat at, not placed")
         eq(ns.CampUI.mineLines()[1], "你在營火旁：貧瘠之地｜每分鐘告訴會友一次", "甲's page")
         run(w, 10, function() return #rowsOf(b) > 0 end)
-        eq(rowsOf(b)[1].text, "測試甲｜貧瘠之地｜有人在火邊", "乙's row")
+        eq(rowsOf(b)[1].text, "測試甲｜貧瘠之地｜不明（他沒放）", "乙's row")
         -- 甲 stays 5 minutes: confirmed every minute, so it stays at 乙.
         run(w, 300)
         eq(#rowsOf(b), 1, "still listed while 甲 confirms")
@@ -512,7 +515,7 @@ return function(T)
         run(w, 10, function() local r = rowsOf(b); return #r > 0 and r[1].text:find("等 2 人", 1, true) ~= nil end)
         local rows = rowsOf(b)
         eq(#rows, 1, "one fire")
-        eq(rows[1].text, "測試甲 等 2 人｜貧瘠之地｜約剩 7 分（估計）", "both, and 甲's estimate")
+        eq(rows[1].text, "測試甲 等 2 人｜貧瘠之地｜約剩 7 分", "both, and 甲's estimate")
         -- 丙 moves to another fire far off: two rows.
         use(c)
         c.pos = { x = 0.8, y = 0.2 }
@@ -609,5 +612,188 @@ return function(T)
         eq(#ns.CampData.OBJECTS, 35, "35 objects (the campfires are Cooking's first tier)")
         wow.click(wd.more)
         eq(wd.heads[2]:GetText(), "物品", "back")
+    end))
+
+    ---------------------------------------------------------------------------
+    -- GF-007-E (owner 2026-12-03: 「會友的營地為何沒有顯示剩餘時間?」「時間獨立
+    -- 出來顯示，地圖上也顯示吧」): the time in a column of its own, why there is
+    -- none, the minute countdown, and the time under the map pins.
+    ---------------------------------------------------------------------------
+    local function tipOf(frame)
+        frame._scripts.OnEnter(frame)
+        local lines = {}
+        for _, l in ipairs(GameTooltip._lines or {}) do lines[#lines + 1] = l.text end
+        return table.concat(lines, "\n")
+    end
+    local function rowOf(wd, i)
+        local r = wd.rows[i or 1]
+        return r:IsShown() and { r.text:GetText(), r.where:GetText(), r.time:GetText() } or nil, r
+    end
+    local function pinOf(ns, i)
+        local p = ns.CampMap.pins()[i or 1]
+        return p and p:IsShown() and p or nil
+    end
+
+    test("GF-007-E 1 甲 placed, 丙 sits there: the time column counts down every minute; past the estimate 「估計時間到了」; 丙 leaves: gone", done(function()
+        local w, a, b = world({ three = true })
+        local c = w.clients.C
+        castFire(a, "yes")
+        c.pos = { x = 0.4140, y = 0.5240 } -- about 7 yards from 甲
+        sit(c)
+        run(w, 10, function() local r = rowsOf(b); return #r > 0 and r[1].text:find("等 2 人", 1, true) ~= nil end)
+        local ns = use(b)
+        local wd = openPage(ns)
+        local cells, row = rowOf(wd)
+        eq(table.concat(cells, "｜"), "測試甲 等 2 人｜貧瘠之地｜約剩 7 分", "three columns")
+        eq(row.time._color[1], 1, "a real time is white")
+        eq(wd.friendHeads.time:GetText(), "剩餘時間", "the column's head")
+        eq(wd.friendHeads.map:GetText(), "地圖", "the map column's head")
+        local tip = tipOf(row)
+        ok(tip:find("約剩 7 分（估計）", 1, true) and tip:find(ns.Camp.TIME.leftWhy, 1, true), tip)
+        ok(ns.Camp.isTicking(), "the page's minute redraw runs")
+        ok(ns.Camp.nextTick() <= ns.Camp.TICK, "at most a minute apart: " .. ns.Camp.nextTick())
+        -- The map: 「7 分」 under the pin, the same words in its tooltip.
+        b.wm:Show()
+        b.wm:SetMapID(MAP)
+        local p = pinOf(ns)
+        ok(p, "a pin")
+        eq(p.label:GetText(), "7 分", "the time under the pin")
+        eq(p.labelAt, "below", "under it")
+        ok(p.label:IsShown(), "shown")
+        ok(tipOf(p):find("約剩 7 分（估計）", 1, true), "the pin's tooltip has the time")
+        eq(p._scripts.OnUpdate, nil, "no per-frame script on the pin")
+        -- A minute later, nothing touched: both moved on by themselves.
+        run(w, 61)
+        ns = use(b)
+        cells = rowOf(ns.CampUI.widgets)
+        eq(cells[3], "約剩 6 分", "the column a minute later")
+        eq(pinOf(ns).label:GetText(), "6 分", "the pin a minute later")
+        -- Past 甲's estimate (7.5 minutes after placing): 丙 still sits there.
+        run(w, 400)
+        ns = use(b)
+        cells, row = rowOf(ns.CampUI.widgets)
+        ok(cells, "still listed: 丙 is there")
+        eq(table.concat(cells, "｜"), "測試丙｜貧瘠之地｜估計時間到了", "the estimate ran out")
+        eq(row.time._color[1], 0.75, "grey")
+        tip = tipOf(row)
+        ok(tip:find("剩餘時間：估計時間到了", 1, true) and tip:find(ns.Camp.TIME.pastWhy, 1, true), tip)
+        eq(pinOf(ns).label:GetText(), "時間到", "the pin says so too")
+        ok(tipOf(pinOf(ns)):find(ns.Camp.TIME.pastWhy, 1, true), "and its tooltip")
+        -- 丙 walks off: gone at once (as before).
+        use(c)
+        c.pos = { x = 0.8, y = 0.2 }
+        c.auras[1283391] = nil
+        wow.fireRaw("UNIT_AURA", "player", {})
+        wow.advance(2)
+        run(w, 10, function() return #rowsOf(b) == 0 end)
+        run(w, 3) -- the redraw after a change waits a second
+        ns = use(b)
+        eq(#rowsOf(b), 0, "gone")
+        eq(rowOf(ns.CampUI.widgets), nil, "no row on the page")
+        eq(pinOf(ns), nil, "no pin")
+    end))
+
+    test("GF-007-E 2 sat at only: 「不明（他沒放）」 in the column and 「不明」 under the pin, the reason in both tooltips", done(function()
+        local w, a, b = world()
+        sit(a)
+        run(w, 10, function() return #rowsOf(b) > 0 end)
+        local ns = use(b)
+        local wd = openPage(ns)
+        local cells, row = rowOf(wd)
+        eq(table.concat(cells, "｜"), "測試甲｜貧瘠之地｜不明（他沒放）", "the row")
+        eq(row.time._color[1], 0.75, "grey")
+        local tip = tipOf(row)
+        ok(tip:find("剩餘時間：不明（他沒放）", 1, true) and tip:find(ns.Camp.TIME.satWhy, 1, true), tip)
+        b.wm:Show()
+        b.wm:SetMapID(MAP)
+        local p = pinOf(ns)
+        eq(p and p.label:GetText(), "不明", "under the pin")
+        ok(tipOf(p):find(ns.Camp.TIME.satWhy, 1, true), "the pin's tooltip says why")
+        -- Nobody placed it, so it never turns into 「估計時間到了」.
+        run(w, 300)
+        cells = rowOf(use(b).CampUI.widgets)
+        eq(cells and cells[3], "不明（他沒放）", "still 不明 five minutes on")
+    end))
+
+    test("GF-007-E 3 the words: under a minute, a withdrawn estimate is forgotten, an old one too", done(function()
+        local _, a = world()
+        local ns = use(a)
+        local C = ns.Camp
+        local now = C.now()
+        local function t(f) local k, cell, pin = C.fireTime(f, now); return k .. "|" .. cell .. "|" .. pin end
+        eq(t({ estimate = now + 59 }), "left|不到 1 分|<1 分", "under a minute")
+        eq(t({ estimate = now + 60 }), "left|約剩 1 分|1 分", "a minute")
+        eq(t({ estimate = now + 7 * 60 + 59 }), "left|約剩 7 分|7 分", "minutes rounded down (the short side)")
+        eq(t({ estimate = now - 1, pastEstimate = now - 1 }), "past|估計時間到了|時間到", "ran out")
+        eq(t({}), "sat|不明（他沒放）|不明", "nobody placed it")
+        eq(C.fireTimeText({ estimate = now + 300 }, now), "約剩 5 分（估計）", "tooltip: the old words")
+        eq(C.fireTimeText({}, now), "剩餘時間：不明（他沒放）", "tooltip: no time")
+        -- Every column text fits its column at the upper estimate.
+        for _, s in ipairs({ "約剩 59 分", "不到 1 分", C.TIME.sat, C.TIME.past }) do
+            ok(ns.labelWidth(s) <= ns.CampUI.FCOL.time.w, s .. ": " .. ns.labelWidth(s) .. " px in " .. ns.CampUI.FCOL.time.w)
+        end
+        -- The memory: nothing saved, cleared with the session.
+        local mem = C.pastEstimates()
+        mem.X = { mapID = MAP, x = 1, y = 1, endAt = now + 100 }
+        mem.Y = { mapID = MAP, x = 1, y = 1, endAt = now - C.PAST_KEEP - 1 }
+        mem.Z = { mapID = MAP, x = 1, y = 1, endAt = now - 10 }
+        C.reports()
+        eq(mem.X, nil, "taken back before its end (no record): forgotten")
+        eq(mem.Y, nil, "older than PAST_KEEP: forgotten")
+        ok(mem.Z, "ran out ten seconds ago: kept")
+        C.resetSession()
+        eq(next(C.pastEstimates()), nil, "cleared with the session")
+    end))
+
+    test("GF-007-E 4 map: fires close together keep their words apart (under, above, else none); far ones under", done(function()
+        local _, a = world()
+        local ns = use(a)
+        local C, M = ns.Camp, ns.CampMap
+        local now = C.now()
+        local fires = C.fires
+        local function fire(i, x, y, est)
+            return { a = "A" .. i, authors = { ["A" .. i] = true }, names = { "甲" .. i }, name = "甲" .. i, mapID = MAP,
+                x = x, y = y, endAt = now + 400, estimate = est and now + est or nil, objects = {}, tier = 1 }
+        end
+        C.fires = function()
+            return { fire(1, 500, 500, 400), fire(2, 502, 500, 200), fire(3, 504, 500), fire(4, 100, 900, 60) }
+        end
+        a.wm:Show()
+        a.wm:SetMapID(MAP)
+        local n = M.refresh()
+        eq(n, 4, "four pins")
+        local half = M.PIN_SIZE / 2
+        local rects = {}
+        for i = 1, n do
+            local p = M.pins()[i]
+            rects[#rects + 1] = { l = p.px - half, r = p.px + half, b = p.py - half, t = p.py + half, who = "pin " .. i }
+        end
+        local shownWords = 0
+        for i = 1, n do
+            local p = M.pins()[i]
+            if p.labelAt then
+                shownWords = shownWords + 1
+                ok(p.label:IsShown(), "pin " .. i .. " words shown")
+                rects[#rects + 1] = { l = p.labelRect.l, r = p.labelRect.r, b = p.labelRect.b, t = p.labelRect.t, who = "words " .. i }
+            else
+                ok(not p.label:IsShown(), "pin " .. i .. " words hidden (the tooltip has them)")
+            end
+        end
+        for i = 1, #rects do
+            for j = i + 1, #rects do
+                local x, y = rects[i], rects[j]
+                local hit = x.l < y.r and y.l < x.r and x.b < y.t and y.b < x.t
+                -- (pins themselves may overlap: they are where the fires are)
+                if x.who:find("words", 1, true) or y.who:find("words", 1, true) then
+                    ok(not hit, x.who .. " and " .. y.who .. " do not overlap")
+                end
+            end
+        end
+        eq(M.pins()[1].labelAt, "below", "the first under its pin")
+        eq(M.pins()[2].labelAt, "above", "the second, under taken: above")
+        eq(M.pins()[4].labelAt, "below", "a far one under its pin")
+        eq(M.pins()[4].label:GetText(), "1 分", "its time")
+        ok(shownWords >= 3, "words shown: " .. shownWords)
+        C.fires = fires
     end))
 end

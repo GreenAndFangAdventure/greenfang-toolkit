@@ -4,6 +4,9 @@
 -- 品對照 (CampData: first tier by default, all three on 顯示高階物品; the
 -- game's own names, ours only when it gives none; GF-007-D: an icon before
 -- every object, the profession's before its name). Two switches at the top.
+-- GF-007-E: a member's fire row has three columns, 名字｜地圖｜剩餘時間, and
+-- 看地圖; the time has a fixed column of its own (never cut), a long name or
+-- map name is cut in its own column (the tooltip has them whole).
 
 local _, ns = ...
 local str = ns.str
@@ -22,6 +25,13 @@ U.MAP_BUTTON = "看地圖"
 U.NONE_NEAR = "附近沒有營火"
 U.NEAR = "附近有營火"
 U.NO_FRIENDS = "目前沒有會友分享營火"
+-- GF-007-E: the columns of a member's fire row (x and width in the 440 px
+-- row; 看地圖 is the last 90). 剩餘時間 holds 8 characters at the upper
+-- estimate (ns.labelWidth: 「不明（他沒放）」 125 px), so it is never cut.
+U.ROW_W, U.MAP_W = 440, 90
+U.FCOL = { name = { x = 4, w = 106 }, map = { x = 116, w = 94 }, time = { x = 216, w = 128 } }
+U.FHEAD = { map = "地圖", time = C.TIME.head }
+U.FAINT = { 0.75, 0.75, 0.75 } -- 不明 / 估計時間到了
 U.MORE_LABEL, U.LESS_LABEL = "顯示高階物品", "只看第一階"
 U.TABLE_NOTE = {
     "坐在營火旁 1 分鐘拿到增益，約 1 小時。",
@@ -97,11 +107,15 @@ function U.mineLines()
     return out
 end
 
--- The rows of 會友的營火: { text, fire }.
+-- The rows of 會友的營火: { name, map, time, kind, text (the three with ｜), fire }.
 function U.friendRows()
     local out = {}
+    local now = C.now()
     for _, f in ipairs(C.fires()) do
-        out[#out + 1] = { text = string.format("%s｜%s｜%s", f.name, C.mapName(f.mapID), C.fireTimeText(f)), fire = f }
+        local kind, cell = C.fireTime(f, now)
+        local map = C.mapName(f.mapID)
+        out[#out + 1] = { name = f.name, map = map, time = cell, kind = kind,
+            text = string.format("%s｜%s｜%s", f.name, map, cell), fire = f }
     end
     return out
 end
@@ -152,7 +166,11 @@ function U.refresh()
         local r = rows[i]
         if r then
             row.fire = r.fire
-            row.text:SetText(r.text)
+            row.text:SetText(r.name)
+            row.where:SetText(r.map)
+            row.time:SetText(r.time)
+            local c = r.kind == "left" and { 1, 1, 1 } or U.FAINT
+            if row.time.SetTextColor then row.time:SetTextColor(c[1], c[2], c[3]) end
             row:Show()
         else
             row.fire = nil
@@ -225,7 +243,8 @@ local function rowTip(row)
     GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
     GameTooltip:AddLine(table.concat(f.names, "、"), 1, 0.82, 0)
     GameTooltip:AddLine(C.mapName(f.mapID), 1, 1, 1) -- GF-TEST-L: the row may be cut
-    GameTooltip:AddLine(C.fireTimeText(f), 1, 1, 1)
+    GameTooltip:AddLine(C.fireTimeText(f), 1, 1, 1) -- GF-007-E: and why, in the column's words
+    GameTooltip:AddLine(C.fireTimeWhy(f), 0.8, 0.8, 0.8, true)
     if #f.objects > 0 then GameTooltip:AddLine("這個營地有：" .. C.objectNames(f.objects), 1, 1, 1, true) end
     GameTooltip:Show()
 end
@@ -254,15 +273,25 @@ local function build(p)
     w.mine = label(p, ns.LABEL_FONT, 22, -114, 440)
     if w.mine.SetWordWrap then w.mine:SetWordWrap(true) end
     if w.mine.SetSpacing then w.mine:SetSpacing(4) end
-    w.friendsHead = label(p, ns.FIELD_FONT, 22, -250, 440, "會友的營火")
+    -- GF-007-E: 會友的營火 heads the name column; 地圖 and 剩餘時間 on its line.
+    w.friendsHead = label(p, ns.FIELD_FONT, 22, -250, U.FCOL.map.x - 8, "會友的營火")
+    w.friendHeads = {}
+    for _, k in ipairs({ "map", "time" }) do
+        w.friendHeads[k] = ns.freeText(label(p, ns.FIELD_FONT, 20 + U.FCOL[k].x, -250, U.FCOL[k].w, U.FHEAD[k]))
+    end
     w.rows = {}
     for i = 1, C.MAX_ROWS do
         local row = CreateFrame("Frame", nil, p)
-        row:SetSize(440, 32)
+        row:SetSize(U.ROW_W, 32)
         row:SetPoint("TOPLEFT", p, "TOPLEFT", 20, -274 - (i - 1) * 36)
-        -- GF-TEST-L: one line; a long row ends in "…" (the tooltip has it all).
-        row.text = ns.freeText(label(row, ns.LABEL_FONT, 4, -7, 330))
-        row.map = tb(row, U.MAP_BUTTON, function() if row.fire then ns.CampMap.show(row.fire) end end, 90)
+        -- GF-TEST-L: one line. GF-007-E: three columns; a long name or map
+        -- name ends in "…" in its own column (the tooltip has it all), the
+        -- time never.
+        local c = U.FCOL
+        row.text = ns.freeText(label(row, ns.LABEL_FONT, c.name.x, -7, c.name.w))
+        row.where = ns.freeText(label(row, ns.LABEL_FONT, c.map.x, -7, c.map.w))
+        row.time = ns.freeText(label(row, ns.LABEL_FONT, c.time.x, -7, c.time.w))
+        row.map = tb(row, U.MAP_BUTTON, function() if row.fire then ns.CampMap.show(row.fire) end end, U.MAP_W)
         row.map:SetPoint("TOPRIGHT", row, "TOPRIGHT", 0, 0)
         row:EnableMouse(true)
         row:SetScript("OnEnter", rowTip)
