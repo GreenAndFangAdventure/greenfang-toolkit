@@ -121,7 +121,8 @@ return function(T)
         end
         -- The guide's 流程 table has the same row.
         local h = assert(io.open(ADDON_DIR .. "/../../docs/guide/guide.md", "rb")); local g = h:read("*a"); h:close()
-        ok(g:find("| 推薦 | 雙方 |", 1, true) and g:find("成交後 " .. R.GIVE_DAYS .. " 天內", 1, true), "guide.md 流程 table has 推薦")
+        -- 2026-12-02: the guide was shortened (owner: too heavy); the 流程 tables are gone, the days sentence stays.
+        ok(g:find("成交後 " .. R.GIVE_DAYS .. " 天內", 1, true) and g:find("推薦", 1, true), "guide.md says the 推薦 days")
     end)
 
     test("gfuiac GF-UI-AC 3 說明 on 製作委託 frames the 推薦 button of a 成交 row; on 職工檔案 the 推薦 line; nothing overlaps", function()
