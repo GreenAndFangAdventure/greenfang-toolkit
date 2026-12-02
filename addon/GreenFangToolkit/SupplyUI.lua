@@ -777,13 +777,14 @@ function UI.stockEntries()
         local t = r.t or 0
         local fresh = t > 0 and Supply.freshness(t, math.huge) or "unknown"
         if #theirs > 0 then
-            local row = #theirs == #r.places and r or { itemID = r.itemID, total = qt, places = theirs, t = r.t, base = r }
+            -- GF-009-17: a cut row keeps only its own custodians' notes (as BankStock.filter).
+            local row = #theirs == #r.places and r or K.rowNotes({ itemID = r.itemID, total = qt, places = theirs, t = r.t, base = r })
             local entry = K.contactEntry(row)
             out[#out + 1] = { key = "stock|" .. r.itemID, a = "~stock", member = entry and entry.member or nil, own = false,
                 itemID = r.itemID, direction = "stock", qty = qt, t = t, fresh = fresh, stock = row }
         end
         if #mine > 0 then
-            local row = #mine == #r.places and r or { itemID = r.itemID, total = qm, places = mine, t = r.t, base = r }
+            local row = #mine == #r.places and r or K.rowNotes({ itemID = r.itemID, total = qm, places = mine, t = r.t, base = r })
             out[#out + 1] = { key = "stock-own|" .. r.itemID, a = "~stock-own", member = mine[1].h.member, own = true,
                 itemID = r.itemID, direction = "stock", qty = qm, t = t, fresh = fresh, stock = row }
         end
@@ -996,8 +997,12 @@ end
 function UI.wrapHeight(fs, text, w)
     local h = fs and fs.GetStringHeight and ns.num((fs:GetStringHeight())) or nil
     if h and h > 0 then return h end
-    local lines = math.max(1, math.ceil((ns.labelWidth(text) - 6) / w))
-    return lines * UI.NOTE_LINE_H
+    -- GF-009-17: a text of several lines ("\n", 黑箱 notes) is counted line by line.
+    local lines = 0
+    for part in (tostring(text or "") .. "\n"):gmatch("(.-)\n") do
+        lines = lines + math.max(1, math.ceil((ns.labelWidth(part) - 6) / w))
+    end
+    return math.max(1, lines) * UI.NOTE_LINE_H
 end
 
 -- GF-UI-M: a row's note line: the icon and the full text, or nothing (the
@@ -1209,7 +1214,8 @@ function UI.drawDetail()
             local nc = e.stock and UI.STOCK_COLOR or ns.COLOR.white
             if e.own and not e.stock then nc = ns.COLOR.disabled end -- GF-009-16: my own line
             r.name:SetTextColor(nc[1], nc[2], nc[3])
-            local h = UI.setRowNote(r, UI.noteText(e), UI.NOTE_X, UI.NOTE_W, -UI.MAIN_H, true)
+            local noteText, noteIcon = UI.detailNoteText(e) -- GF-009-17: 黑箱 notes too
+            local h = UI.setRowNote(r, noteText, UI.NOTE_X, UI.NOTE_W, -UI.MAIN_H, noteIcon)
             if y - h < bottom and used > 0 then
                 r:Hide() -- does not fit: the wheel brings it up
                 break
@@ -1268,7 +1274,60 @@ function UI.scrollDetail(delta)
 end
 
 -- GF-UI-M: a person row's note line: 「備註：…」 in full, or nil (no note).
+-- GF-009-17 (owner 2026-12-02: 「看板清單中來自黑箱的物品點下去時，子視窗應該也要有
+-- 備註等顯示」): a 黑箱 line has its custodians' notes (BankStock's r.notes: valid
+-- custodians in the roster, not older than their entry, only of those holding
+-- the item), one line each, 「備註（名字）：…」 when the line stands for several
+-- custodians; at most STOCK_NOTES_MAX in full, then 「還有 N 位保管人的備註」
+-- (all of them are in the line's tooltip, BankUI.tipLines).
+UI.STOCK_NOTES_MAX = 3
+UI.STOCK_NOTES_MORE = "還有 %d 位保管人的備註，滑鼠移到這列看全部"
+function UI.stockNoteText(e)
+    local row = e and e.stock
+    local list = row and row.notes
+    if not (list and #list > 0) then return nil end
+    local named = #(row.places or {}) > 1
+    local out = {}
+    for i = 1, math.min(#list, UI.STOCK_NOTES_MAX) do
+        local n = list[i]
+        out[#out + 1] = (named and ("備註（" .. (n.h.name or "") .. "）：") or UI.NOTE_PREFIX) .. n.s
+    end
+    if #list > UI.STOCK_NOTES_MAX then out[#out + 1] = string.format(UI.STOCK_NOTES_MORE, #list - UI.STOCK_NOTES_MAX) end
+    return table.concat(out, "\n")
+end
+-- GF-009-17: what 臨時黑箱's own page shows of an item and the 細項 line did not
+-- (only in its tooltip): 「可申領 10｜保管：甲 背包 5、銀行 20｜乙 背包 3」
+-- (at most STOCK_PLACES_MAX custodians, then 「等 N 位」).
+UI.STOCK_PLACES_MAX = 3
+function UI.stockInfoText(e)
+    local row = e and e.stock
+    if not row then return nil end
+    local K = ns.BankStock
+    local parts = {}
+    if ns.BankRequests then parts[#parts + 1] = "可申領 " .. (tonumber(ns.BankRequests.itemAvailable(row)) or 0) end
+    local places = {}
+    for i, p in ipairs(row.places or {}) do
+        if i > UI.STOCK_PLACES_MAX then break end
+        places[#places + 1] = K.placeText(p)
+    end
+    if #places > 0 then
+        local more = #row.places > UI.STOCK_PLACES_MAX and (" 等 " .. #row.places .. " 位") or ""
+        parts[#parts + 1] = "保管：" .. table.concat(places, "｜") .. more
+    end
+    return #parts > 0 and table.concat(parts, "｜") or nil
+end
+-- A detail row's lines under it and whether the note icon goes in front.
+function UI.detailNoteText(e)
+    if not (e and e.stock) then
+        local t = UI.noteText(e)
+        return t, t ~= nil
+    end
+    local notes, info = UI.stockNoteText(e), UI.stockInfoText(e)
+    if notes and info then return notes .. "\n" .. info, true end
+    return notes or info, notes ~= nil
+end
 function UI.noteText(e)
+    if e and e.stock then return UI.stockNoteText(e) end
     local m = UI.manualOf(e)
     local note = m and m.note or ""
     if note == "" then return nil end
