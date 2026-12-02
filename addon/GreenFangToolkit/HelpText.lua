@@ -555,6 +555,17 @@ H.register(SB and SB.ID or "sleepingbag", {
     { key = "sb_body", get = function() return SB.scroll end },
 })
 
+-- GF-007-E: 野外營地, 會友的營火 and its 剩餘時間 column.
+local CU = ns.CampUI
+H.TEXT.camp_friends = { "會友的營火", "公會會友分享的營火，一列一個營火；名字或地圖太長被截掉時，滑鼠移上去看完整的。" }
+H.TEXT.camp_time = { "剩餘時間", "放營火的會友估計還剩多久，每分鐘自己往下算；寫「不明（他沒放）」是分享的人只是坐在火邊、不知道營火何時放的，「估計時間到了」是時間到了但還有人在火邊。" }
+H.TEXT.camp_mapsw = { "地圖上的營火", "勾起來，世界地圖上會標出會友的營火，標記下面的小字就是剩餘時間。" }
+H.register(ns.Camp and ns.Camp.ID or "camp", {
+    { key = "camp_friends", get = function() local w = CU and CU.widgets; return w and { w.friendsHead, w.rows } end },
+    { key = "camp_time", get = function() local w = CU and CU.widgets; return w and w.friendHeads and w.friendHeads.time end },
+    { key = "camp_mapsw", get = function() local w = CU and CU.widgets; return w and w.map and { w.map, w.map.label } end },
+})
+
 ---------------------------------------------------------------------------
 -- 業務通知 (the list) and 事務設定 (同步與診斷)
 ---------------------------------------------------------------------------

@@ -43,6 +43,10 @@ return function(T)
     local CUT_OK = {
         { why = "營地 member fire row (rowTip has names, map, time)",
           is = function(o) local r = o._parent; return r and r.fire ~= nil and r.text == o end },
+        -- GF-007-E: the map name has a column of its own (rowTip has it whole);
+        -- the time column is never on this list.
+        { why = "營地 member fire row, map column (rowTip has the map)",
+          is = function(o) local r = o._parent; return r and r.fire ~= nil and r.where == o end },
         -- GF-UI-Z: 角色 fits 8 full-width characters and a space; only a
         -- longer name (e.g. another realm's "名字-伺服器") is cut.
         { why = "名冊 角色 cell, past 8 characters (the roster card has the full name)",
@@ -586,7 +590,8 @@ return function(T)
         U.refresh()
         local row = U.widgets.rows[1]
         ok(row:IsShown() and row.text._wordWrap == false, "the row is one line")
-        ok(row.text:IsTruncated(), "and this one is cut (" .. wow.textWidth(row.text._text, row.text._font) .. " px in 330)")
+        ok(row.text:IsTruncated(), "and this one is cut (" .. wow.textWidth(row.text._text, row.text._font) .. " px in " .. row.text._fixedWidth .. ")")
+        ok(not row.time:IsTruncated(), "GF-007-E: the time is whole: " .. row.time:GetText())
         eq(layoutProblems(p)[1], nil, "nothing leaves its row now")
         row._scripts.OnEnter(row)
         local lines = {}
@@ -933,6 +938,58 @@ return function(T)
                 eq(UI.sortKey, entry.col.key, entry.col.name .. " sorts its own column")
             end
         end
+    end)
+
+    -- GF-007-E: 會友的營火 with three columns: long names, long map names and
+    -- every kind of time; the time never cut, nothing overlaps or leaves its row.
+    test("gftestl GF-007-E 1 會友的營火 columns: long name, long map name, every time; the time whole, nothing overlaps", function()
+        local ns = login()
+        local p = panelOf(ns, ns.Camp.ID)
+        local U, C = ns.CampUI, ns.Camp
+        local saved = { fires = C.fires, mapName = C.mapName }
+        local now = C.now()
+        local NAMES = { "綠皮獠牙冒險隊長", "乙", "測試很長很長的名字" }
+        local MAPS = { [1401] = "希爾斯布萊德丘陵", [1402] = "灰谷", [1403] = "東瘟疫之地" }
+        C.mapName = function(id) return MAPS[id] or ("地圖 " .. tostring(id)) end
+        C.fires = function()
+            local out = {}
+            local kinds = { { estimate = now + 7 * 60 + 30 }, { estimate = now + 30 }, { pastEstimate = now - 60 }, {} }
+            for i = 1, C.MAX_ROWS do
+                local k = kinds[(i - 1) % #kinds + 1]
+                out[i] = { a = "Player-0000-0000" .. string.format("%04d", i), authors = {},
+                    names = i % 2 == 1 and NAMES or { NAMES[1] }, name = i % 2 == 1 and (NAMES[1] .. " 等 3 人") or NAMES[1],
+                    mapID = 1400 + (i - 1) % 3 + 1, x = 500, y = 500, endAt = now + 450, estimate = k.estimate,
+                    pastEstimate = k.pastEstimate, objects = {}, tier = 1 }
+            end
+            return out
+        end
+        U.wide = false
+        U.refresh()
+        checkAll(p, "營地 GF-007-E", { mouse = true, buttons = 3, min = 20 })
+        local want = { "約剩 7 分", "不到 1 分", "估計時間到了", "不明（他沒放）" }
+        for i, row in ipairs(U.widgets.rows) do
+            ok(row:IsShown(), "row " .. i)
+            eq(row.time:GetText(), want[(i - 1) % 4 + 1], "row " .. i .. " time")
+            ok(not row.time:IsTruncated(), "row " .. i .. " time whole (" .. wow.textWidth(row.time._text, row.time._font) .. " px in " .. row.time._fixedWidth .. ")")
+            ok(row.time._wordWrap == false and row.where._wordWrap == false and row.text._wordWrap == false, "row " .. i .. " one line")
+            -- The columns in order, apart, and before 看地圖.
+            local c = U.FCOL
+            ok(c.name.x + c.name.w < c.map.x and c.map.x + c.map.w < c.time.x and c.time.x + c.time.w <= U.ROW_W - U.MAP_W,
+                "columns apart")
+            eq(row.map._w, U.MAP_W, "看地圖 width")
+        end
+        local row = U.widgets.rows[1]
+        ok(row.text:IsTruncated() and row.where:IsTruncated(), "row 1: a long name and a long map name are cut in their columns")
+        ok(not U.widgets.rows[2].where:IsTruncated(), "row 2: 灰谷 whole")
+        row._scripts.OnEnter(row)
+        local lines = {}
+        for _, l in ipairs(GameTooltip._lines or {}) do lines[#lines + 1] = l.text end
+        local tip = table.concat(lines, "\n")
+        for _, s in ipairs({ NAMES[1], NAMES[3], "希爾斯布萊德丘陵", "約剩 7 分（估計）" }) do
+            ok(tip:find(s, 1, true), "the tooltip has " .. s)
+        end
+        C.fires, C.mapName = saved.fires, saved.mapName
+        U.refresh()
     end)
 
     test("gftestl GF-TEST-L 5 the known list is current (each known problem still found)", function()

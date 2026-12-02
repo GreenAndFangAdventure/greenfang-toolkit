@@ -25,9 +25,13 @@
 -- Time left, on the short side (owner: the countdown may end early, never late):
 --   placed by me: placedAt + 10 min - margins (C.estimateEnd), 「約剩 N 分（估計）」
 --   only sat at:  nobody knows when it was placed, so it is shown as
---                 「有人在火邊」 for as long as someone confirms it (every
+--                 「不明（他沒放）」 for as long as someone confirms it (every
 --                 minute; gone C.CONFIRM_TTL after the last word), and gone
 --                 at once when the sitter says it went out or they left.
+--   GF-007-E: a placer's estimate ran out while someone still sits there:
+--                 「估計時間到了」 (remembered for this session, C.pastEstimates).
+--   The page has the time in a column of its own, the map a short text under
+--   each pin (C.fireTime); the tooltips say why there is no time.
 --
 -- Members see each other's fires through GFTKS group "CF" (Share.lua record
 -- layer, local = true: never uploaded, GF Sync not needed): one record per
@@ -136,7 +140,21 @@ function C.leftText(endAt, now)
     local m = math.floor(left / 60)
     return m >= 1 and string.format("約剩 %d 分（估計）", m) or "約剩不到 1 分（估計）"
 end
-C.SAT_TEXT = "有人在火邊"
+
+-- GF-007-E (owner 2026-12-03: 「會友的營地為何沒有顯示剩餘時間?」; 「時間獨立出來
+-- 顯示，地圖上也顯示吧」): the words of a member's fire's time. cell: the page's
+-- 剩餘時間 column (at most 7 characters); pin: under the map pin (at most 3);
+-- tip: the tooltips' first line, then why there is no time.
+C.TIME = {
+    head = "剩餘時間",
+    sat = "不明（他沒放）", satPin = "不明",
+    past = "估計時間到了", pastPin = "時間到",
+    tipNone = "剩餘時間：",
+    satWhy = "分享這個營火的會友只是坐在火邊，不是放營火的人，不知道營火何時放的，所以算不出還剩多久；有會友在火邊就一直列著，都離開或營火熄了就消失。",
+    pastWhy = "放營火的會友估計的時間已經到了，但還有會友坐在火邊，營火可能還在；他們都離開或營火熄了就消失。",
+    leftWhy = "從放營火的時間估計，估得比較短，營火可能還會多燒一會兒；時間到了，沒有會友還在火邊就消失。",
+}
+C.PAST_KEEP = 1800 -- a run-out estimate is remembered this long (seconds)
 
 ---------------------------------------------------------------------------
 -- Wire
@@ -531,6 +549,11 @@ C.isConfirming = function() return confirming end
 -- Members' fires
 ---------------------------------------------------------------------------
 
+-- GF-007-E: placers' estimates seen this session, by author:
+-- { mapID, x, y, endAt } (memory only; nothing saved, nothing sent).
+local pastEst = {}
+function C.pastEstimates() return pastEst end
+
 -- Every live report of others: { a, name, mapID, x, y, placedAt, seenAt, endAt, tier, how, objects }.
 -- A report that ran out (mine too) is dropped from the store on the way.
 function C.reports()
@@ -538,6 +561,7 @@ function C.reports()
     local out, gone = {}, {}
     local me = ns.Share.selfAuthor()
     local now = C.now()
+    local live = {}
     if s then
         for a, groups in pairs(s.rec) do
             local r = groups[C.GROUP]
@@ -548,10 +572,17 @@ function C.reports()
                 d.a = a
                 d.name = m and ns.shortName(m.name) or "公會成員"
                 out[#out + 1] = d
+                live[a] = true
+                if d.placedAt then pastEst[a] = { mapID = d.mapID, x = d.x, y = d.y, endAt = d.endAt } end
             end
         end
     end
     for _, a in ipairs(gone) do ns.Share.dropRecord(a, C.GROUP) end
+    -- GF-007-E: keep a placer's estimate once it ran out (C.PAST_KEEP); one
+    -- taken back before its end (the fire went out, sharing off) is forgotten.
+    for a, e in pairs(pastEst) do
+        if (not live[a] and e.endAt > now) or e.endAt <= now - C.PAST_KEEP then pastEst[a] = nil end
+    end
     table.sort(out, function(p, q) return p.a < q.a end)
     return out
 end
@@ -584,18 +615,49 @@ function C.fires()
         if #d.objects > #f.objects then f.objects = d.objects end
         if d.tier > f.tier then f.tier = d.tier end
     end
+    local now = C.now()
     for _, f in ipairs(fires) do
         f.name = f.names[1] .. (#f.names > 1 and string.format(" 等 %d 人", #f.names) or "")
+        -- GF-007-E: no live estimate, but one ran out at this fire.
+        if not f.estimate then
+            for _, e in pairs(pastEst) do
+                if e.endAt <= now and e.mapID == f.mapID then
+                    local yd = C.yards(f.mapID, e.x, e.y, f.x, f.y)
+                    if yd == nil or yd <= C.SAME_YARDS then f.pastEstimate = math.max(f.pastEstimate or 0, e.endAt) end
+                end
+            end
+        end
     end
     table.sort(fires, function(p, q) if p.endAt ~= q.endAt then return p.endAt > q.endAt end return p.a < q.a end)
     return fires
 end
 
--- 「約剩 N 分（估計）」 when a placer said so, else 「有人在火邊」.
+-- GF-007-E: a fire's time. kind: "left" (a placer's estimate still runs),
+-- "past" (it ran out, someone still sits there), "sat" (nobody who shares
+-- it placed it). cell: the page's column; pin: under the map pin.
+function C.fireTime(f, now)
+    now = now or C.now()
+    local T = C.TIME
+    if f.estimate and f.estimate > now then
+        local m = math.floor((f.estimate - now) / 60)
+        if m >= 1 then return "left", string.format("約剩 %d 分", m), string.format("%d 分", m) end
+        return "left", "不到 1 分", "<1 分"
+    end
+    if f.pastEstimate then return "past", T.past, T.pastPin end
+    return "sat", T.sat, T.satPin
+end
+
+-- The tooltips' first line: 「約剩 N 分（估計）」, else 「剩餘時間：…」.
 function C.fireTimeText(f, now)
     now = now or C.now()
-    if f.estimate and f.estimate > now then return C.leftText(f.estimate, now) end
-    return C.SAT_TEXT
+    local kind, cell = C.fireTime(f, now)
+    if kind == "left" then return C.leftText(f.estimate, now) end
+    return C.TIME.tipNone .. cell
+end
+-- The tooltips' second line: what the time means / why there is none.
+function C.fireTimeWhy(f, now)
+    local kind = C.fireTime(f, now)
+    return C.TIME[kind .. "Why"]
 end
 
 -- The objects as names ("" when none known).
@@ -737,6 +799,7 @@ end
 function C.resetSession()
     for k in pairs(C.stats) do C.stats[k] = 0 end
     expiredSeen, lastSeen, mapNames, sizes, ticking, confirming = {}, {}, {}, {}, false, false
+    for a in pairs(pastEst) do pastEst[a] = nil end
     seenWelcoming = false
     C.lastHow, C.confirmShown, C.atFire, C.arrivedAt, C.nearbySeen = nil, false, false, nil, false
 end
