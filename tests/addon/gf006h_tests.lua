@@ -265,20 +265,168 @@ return function(T)
     end)
 
     ---------------------------------------------------------------------------
+    -- 3a. The row's basic tooltip (owner 2026-12-02): what, and where
+    ---------------------------------------------------------------------------
+
+    local function tipText()
+        local out = {}
+        for _, l in ipairs(GameTooltip._lines or {}) do out[#out + 1] = tostring(l.text) end
+        return table.concat(out, "\n")
+    end
+    -- The mock has no screen edges: give the window, the row and the screen
+    -- theirs (GF-TEST-L's rectangles), and the tooltip a width.
+    local function edges(ns, f, dx)
+        local K = GFTESTL_KIT
+        f.GetLeft = function(self) return K.rectOf(self).l + (dx or 0) end
+        f.GetRight = function(self) return K.rectOf(self).r + (dx or 0) end
+        f.GetTop = function(self) return K.rectOf(self).t end
+        f.GetBottom = function(self) return K.rectOf(self).b end
+    end
+
+    test("gf006h GF-006-H row tooltip: only the basics (name, materials, one line); left or right of the window, never over the list or the pane", function()
+        local ns = setup(8)
+        local R, K = ns.Recipes, GFTESTL_KIT
+        local r = rowOf(ns, RECIPE)
+        ok(r._scripts.OnEnter, "the row has a tooltip again")
+        r._scripts.OnEnter(r)
+        local text = tipText()
+        ok(has(text, "粗製磨刀石"), "the name: " .. text)
+        ok(has(text, "銅礦石") and has(text, "劣質的石頭"), "the materials")
+        ok(has(text, R.ROW_TIP_HINT), "one line: 點一下在右邊看細節")
+        for i = 1, 8 do ok(not has(text, string.format("工匠%02d", i)), "no crafter name in it") end
+        ok(not has(text, "會做的人") and not has(text, "工錢") and not has(text, "下單"), "no crafters, fees or how-to lines")
+        eq(#(GameTooltip._lines or {}), 4, "four lines: name, two materials, the hint")
+        -- With the game's own tooltip (SetSpellByID), that and the one line.
+        GameTooltip.SetSpellByID = function(self, id) self:AddLine("遊戲的配方說明 " .. id) end
+        GameTooltip.NumLines = function(self) return #self._lines end
+        r._scripts.OnEnter(r)
+        ok(has(tipText(), "遊戲的配方說明 " .. RECIPE) and has(tipText(), R.ROW_TIP_HINT), "the game's text and the hint")
+        eq(#GameTooltip._lines, 2, "nothing else")
+        GameTooltip.SetSpellByID, GameTooltip.NumLines = nil, nil
+        -- Where: the window, the row and the screen with edges.
+        local win = _G[ns.Framework.WINDOW_NAME]
+        local wr = K.rectOf(win)
+        ok(wr, "the window has a place")
+        edges(ns, win); edges(ns, r)
+        local uw, tw = UIParent.GetWidth, GameTooltip.GetWidth
+        UIParent.GetWidth = function() return 1920 end
+        GameTooltip.GetWidth = function() return 300 end
+        local function tipRect()
+            local p = GameTooltip._points[1]
+            local w, h = 300, 120
+            local x, y = p[4], p[5]
+            if p[1] == "RIGHT" then return { l = x - w, r = x, t = y + h / 2, b = y - h / 2 } end
+            if p[1] == "LEFT" then return { l = x, r = x + w, t = y + h / 2, b = y - h / 2 } end
+        end
+        local function apart(a, b) return a.r <= b.l or b.r <= a.l or a.t <= b.b or b.t <= a.b end
+        local function check(side, what)
+            r._scripts.OnEnter(r)
+            eq(r.tipSide, side, what .. ": side")
+            local tr = tipRect()
+            ok(tr, what .. ": placed on the screen")
+            local rr = K.rectOf(r)
+            ok(math.abs((tr.t + tr.b) / 2 - (rr.t + rr.b) / 2) < 1, what .. ": at the row's height")
+            for name, f in pairs({ row = r, ["下單"] = r.order, pane = R.detail, window = win }) do
+                local fr = K.rectOf(f)
+                if f ~= win then fr = { l = fr.l + (win.GetLeft(win) - wr.l), r = fr.r + (win.GetLeft(win) - wr.l), t = fr.t, b = fr.b } end
+                if f == win then fr = { l = win.GetLeft(win), r = win.GetRight(win), t = fr.t, b = fr.b } end
+                ok(apart(tr, fr), what .. ": not over the " .. name)
+            end
+            ok(tr.l >= 0 and tr.r <= 1920, what .. ": on the screen")
+        end
+        say(string.format("     GF-006-H row tooltip: window %d..%d of 1920; tooltip 300 wide", wr.l, wr.r))
+        check(wr.l >= 306 and "left" or "right", "as placed")
+        -- The window near the left edge: right of it.
+        edges(ns, win, -(wr.l - 40)); edges(ns, r, -(wr.l - 40))
+        check("right", "window at the left edge")
+        -- The window as wide as the screen: beside the row (as every list).
+        win.GetLeft = function() return 0 end
+        win.GetRight = function() return 1920 end
+        r._scripts.OnEnter(r)
+        eq(r.tipSide, "row", "no room either side: beside the row")
+        eq(GameTooltip._points[1][2], r, "on the row")
+        win.GetLeft, win.GetRight, win.GetTop, win.GetBottom = nil, nil, nil, nil
+        r.GetLeft, r.GetRight, r.GetTop, r.GetBottom = nil, nil, nil, nil
+        UIParent.GetWidth, GameTooltip.GetWidth = uw, tw
+        -- A click still only selects (nothing pinned), the tooltip is the same.
+        eq(select(1, R.click(r, "LeftButton")), "select", "click: select")
+    end)
+
+    ---------------------------------------------------------------------------
+    -- 3b. Filters when very many members make a recipe (owner 2026-12-02)
+    ---------------------------------------------------------------------------
+
+    test("gf006h GF-006-H filters with 200 crafters: 工匠 drop-down stays on screen, scrolls, the last one is clickable; 會做的人 too", function()
+        local ns = setup(200)
+        local R, K, W = ns.Recipes, GFTESTL_KIT, ns.Widgets
+        services(ns, guidOf(5), true)   -- offline, taking orders
+        services(ns, guidOf(6), true)   -- online, taking orders
+        R.refresh()
+        local dd = R.crafterChoice
+        local items = dd.items
+        ok(#items >= 201, "everyone in the list: " .. #items)
+        eq(items[1].text, "全部", "全部 first")
+        eq(items[2].value, guidOf(6), "taking orders and online next")
+        eq(items[3].value, guidOf(5), "then taking orders")
+        ok(has(items[2].text, "|T"), "a hammer in front")
+        ok(items[4].online, "then online")
+        ok(not items[#items].online and not items[#items].active, "the rest last")
+        dd._scripts.OnClick(dd)
+        ok(dd.isOpen(), "opened")
+        local list = dd.list
+        local shown = 0
+        for _, row in ipairs(list.rows) do if row:IsShown() then shown = shown + 1 end end
+        eq(shown, W.DROP_ROWS, "only " .. W.DROP_ROWS .. " lines")
+        local lr = K.rectOf(list)
+        ok(lr and lr.b >= 0 and lr.t <= 1080 and lr.l >= 0 and lr.r <= 1920, "on the screen: "
+            .. (lr and string.format("%d..%d x %d..%d", lr.l, lr.r, lr.b, lr.t) or "?"))
+        ok(list.down:IsShown(), "▼ shown")
+        -- The wheel and ▼ go to the end; the last one is there and takes the click.
+        list._scripts.OnMouseWheel(list, -1)
+        eq(dd.offset, 3, "the wheel: three lines")
+        local steps = 0
+        while dd.offset < dd.maxOffset() and steps < 100 do list.down._scripts.OnClick(list.down); steps = steps + 1 end
+        local last = items[#items]
+        local lastRow
+        for _, row in ipairs(list.rows) do if row:IsShown() and row.item == last then lastRow = row end end
+        ok(lastRow, "the last one in view after " .. steps .. " clicks on ▼")
+        local rr = K.rectOf(lastRow)
+        eq(K.hitAt((rr.l + rr.r) / 2, (rr.t + rr.b) / 2), lastRow, "the last one takes the click")
+        lastRow._scripts.OnClick(lastRow)
+        ok(not dd.isOpen(), "closed after the pick")
+        eq(R.state.guid, last.value, "chosen")
+        for _, d in ipairs(R.shownRows()) do
+            eq(#d.crafters, 1, "rows: only that crafter")
+            eq(d.crafters[1].guid, last.value, "that crafter")
+        end
+        click(ns, RECIPE)
+        eq(R.detail.whoHead:GetText(), "會做的人（1）", "the pane: only him")
+        dd.choose(nil)
+        eq(R.state.guid, nil, "全部 again")
+        eq(R.detail.whoHead:GetText(), "會做的人（200）", "the pane: everyone")
+        -- 會做的人 (我 / 別人): two lines, on the screen.
+        local who = R.whoChoice
+        who._scripts.OnClick(who)
+        local menu = who.menu
+        ok(menu and menu:IsShown(), "會做的人 list open")
+        local mr = K.rectOf(menu)
+        ok(mr and mr.b >= 0 and mr.r <= 1920, "會做的人 list on the screen (two lines: 我, 別人; it does not grow with the members)")
+        ns.closeMenus()
+    end)
+
+    ---------------------------------------------------------------------------
     -- 3. Nothing covers the list any more
     ---------------------------------------------------------------------------
 
-    test("gf006h GF-006-H no cover: no row tooltip, no pinned recipe window; Shift-click links; right-click menu", function()
+    test("gf006h GF-006-H no cover: no pinned recipe window; Shift-click links; right-click menu", function()
         local ns = setup(3)
         local R = ns.Recipes
         local pinned
         ItemRefTooltip = { SetOwner = function() end, SetHyperlink = function(_, h) pinned = h end, Show = function() end }
         local r = rowOf(ns, RECIPE)
-        eq(r._scripts.OnEnter, nil, "no tooltip on the row")
         eq(select(1, R.click(r, "LeftButton")), "select", "a click selects")
         eq(pinned, nil, "no pinned recipe window")
         eq(R.ring, nil, "no ring")
-        ok(GameTooltip._owner ~= r, "no tooltip on the row")
         local calls = {}
         C_TradeSkillUI = C_TradeSkillUI or {}
         C_TradeSkillUI.GetRecipeLink = function(id) return "|Henchant:" .. id .. "|h[x]|h" end
@@ -412,8 +560,9 @@ return function(T)
         local d0 = R.index()
         ok(d0 and d0[SKILL] and #d0[SKILL].recipes[RECIPE] >= 999, "999 crafters in the index")
         R.refresh()
+        local row = rowOf(ns, RECIPE) -- scrolled to it first; only the click is timed
         local c0 = os.clock()
-        click(ns, RECIPE)
+        R.click(row, "LeftButton")
         local clickMs = (os.clock() - c0) * 1000
         eq(R.detail.whoHead:GetText(), "會做的人（999）", "every one counted")
         c0 = os.clock()

@@ -4217,13 +4217,19 @@ test("D21 recipe page: 專業 = 烹飪 lists only cooking, also from members on 
     eq(table.concat(opts, ","), "急救,烹飪", "no mining entry made from mixed-in recipes")
 end)
 
-test("D21 tooltips: no tooltip on a recipe row (GF-006-H: the detail pane); roster icon tooltip over the icon", function()
+test("D21 tooltips: a recipe row's basic tooltip (GF-006-H: beside the window; no edges in the mock: beside the row); roster icon tooltip over the icon", function()
     local ns = shareLogin({ tradeSkill = leatherWindow(), player = crafter() })
     wow.fire("TRADE_SKILL_SHOW")
     ns.Recipes.show(nil, 165)
     local row
     for _, r in ipairs(ns.Recipes.rowFrames()) do if r:IsShown() then row = r; break end end
-    eq(row._scripts.OnEnter, nil, "GF-006-H: no big tooltip over the rows below")
+    row._scripts.OnEnter(row)
+    eq(GameTooltip._anchor, "ANCHOR_NONE", "not the default (screen corner) anchor")
+    eq(row.tipSide, "row", "the mock has no window edges: beside the row")
+    local pt = GameTooltip._points[1]
+    local want = ns.Widgets.tipPlace(row)
+    eq(pt[1] .. ">" .. pt[3], want.point .. ">" .. want.relPoint, "Widgets.rowTip's place")
+    eq(pt[2], row, "on the hovered row")
     sendFrom(ns, PEER, peerData())
     ns.Framework.open("roster")
     local peer = rowFor(ns, PEER)
