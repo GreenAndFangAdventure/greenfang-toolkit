@@ -5006,6 +5006,10 @@ assert(loadfile(ROOT .. "/tests/addon/gftestl_tests.lua"))()({ test = test, eq =
 -- 不公開 for everyone else), old clients, layout and speed (tests/addon/gf006g_tests.lua).
 assert(loadfile(ROOT .. "/tests/addon/gf006g_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
     ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
+-- GF-012-E: 臨時黑箱 申領 退回 (撤回核准) and 沒收到; 0.16.36's decoders fed the
+-- new values; layout by GFTESTL_KIT, so after gftestl_tests.lua (tests/addon/gf012e_tests.lua).
+assert(loadfile(ROOT .. "/tests/addon/gf012e_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
+    ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
 -- GF-UI-AA: 同步與診斷's 問題回報 and its copy-the-link window (needs
 -- GFTESTL_KIT, so after gftestl_tests.lua; tests/addon/gfuiaa_tests.lua).
 assert(loadfile(ROOT .. "/tests/addon/gfuiaa_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
