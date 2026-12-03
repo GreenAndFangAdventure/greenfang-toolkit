@@ -280,12 +280,13 @@ return function(T)
         local f = _G[U.POPUP_NAME]
         eq(f.market._text, U.TEXT.noMarket, "no data: says so, and how to get it")
         eq(f.marketSource, "none", "none")
-        ns.Prices.marketOf = function() return { price = 12345, source = "addon" } end
+        -- GF-001-D27: the 行情 asks Prices.pluginPrice / Prices.marketSummary.
+        ns.Prices.pluginPrice = function() return 12345, "TSM" end
         U.drawPopup()
         -- GF-001-D16: and where it came from.
         eq(f.market._text, U.money(12345) .. "（" .. U.TEXT.marketAddon .. "）", "the price"); eq(f.marketSource, "addon", "from an addon")
-        ns.Prices.marketOf = function() return nil end
-        ns.Prices.reference = function() return { price = 500, single = true, newestDay = 1 } end
+        ns.Prices.pluginPrice = function() return nil end
+        ns.Prices.marketSummary = function() return { single = { price = 500, day = 1 }, grey = true } end
         U.drawPopup()
         ok(has(f.market._text, U.TEXT.marketSingle), "a single report is marked: " .. f.market._text)
         C_Item = nil

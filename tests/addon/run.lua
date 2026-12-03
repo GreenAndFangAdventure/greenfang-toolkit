@@ -5086,6 +5086,11 @@ assert(loadfile(ROOT .. "/tests/addon/gf019b_tests.lua"))()({ test = test, eq = 
 -- GFTESTL_KIT, so after gftestl_tests.lua (tests/addon/gf00917_tests.lua).
 assert(loadfile(ROOT .. "/tests/addon/gf00917_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
     ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
+-- GF-001-D27: the 行情 shows today's price and the lowest of 7 days
+-- (Prices.marketSummary); the estimate keeps the median; the line fits the
+-- form (tests/addon/gf001d27_tests.lua).
+assert(loadfile(ROOT .. "/tests/addon/gf001d27_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
+    ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
 ---------------------------------------------------------------------------
 
 local passed = 0
