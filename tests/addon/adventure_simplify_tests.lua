@@ -518,8 +518,9 @@ return function(T)
         local ns = login()
         local Data, U, Adv = ns.AdventureData, ns.AdventureUI, ns.Adventure
         for _, d in ipairs(Data.DUNGEONS) do
-            ok(d.category == "dungeon" and d.size == 5 and d.icon and d.min and d.max, "every line: " .. d.id)
-            ok(ns.GameIcons.ART["dungeon_" .. d.id], "art for " .. d.id)
+            -- GF-002-K: the WoW Forever lines have no icon (the key is drawn).
+            ok(d.category == "dungeon" and d.size == 5 and (d.icon or d.forever) and d.min and d.max, "every line: " .. d.id)
+            ok(ns.GameIcons.ART["dungeon_" .. d.id] or d.forever, "art for " .. d.id)
         end
         ok(not Data.has("raid"), "no raid yet")
         local grid = U.dungeonGrid(UIParent, function() end)

@@ -69,7 +69,11 @@ return function(T)
     test("GF-002-C dungeon art: each dungeon its own LFGIcon; the key when missing; never a broken texture", function()
         local ns = login()
         local G = ns.GameIcons
-        for _, d in ipairs(ns.AdventureData.DUNGEONS) do ok(G.ART["dungeon_" .. d.id], "art entry for " .. d.id) end
+        -- GF-002-K: the WoW Forever lines have no LFGIcon art: the key.
+        for _, d in ipairs(ns.AdventureData.DUNGEONS) do
+            if d.forever then eq(G.dungeonKey(d.id), "key", "Forever line -> key: " .. d.id)
+            else ok(G.ART["dungeon_" .. d.id], "art entry for " .. d.id) end
+        end
         local t = tex()
         G.set(t, G.dungeonKey("sml")); eq(t._texture, SM, "SM wing -> ScarletMonastery art")
         eq(G.dungeonKey("nope"), "key", "unknown dungeon -> key")
