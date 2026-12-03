@@ -1195,6 +1195,13 @@ UI.TEXT = {
     -- GF-001-D16 (owner: the coin in front looked like an amount): a word, not a coin.
     marketLabel = "拍賣場價",
     marketAddon = "拍賣插件的價格",
+    -- GF-001-D27: today's price and the lowest of the last 7 days (%d = Prices.REF_DAYS).
+    marketToday = "今日 ",
+    marketNoToday = "今日 無",
+    marketNoTodayTip = "今日：無（今天還沒有人掃描或分享這個物品）",
+    marketLow = "近 %d 日最低",
+    marketSep = "｜",
+    marketOldTip = "最近的價格是 3 天以上前的，可能不準；到拍賣場掃描一次就會更新。",
     scanName = "掃描行情",
     -- GF-006-F (owner 2026-11-29): 建議價格 (a reference) and 下單價格 (what I pay).
     sugMats = "材料 ",
@@ -1235,8 +1242,10 @@ UI.HINT = {
         "「建議價格」只是參考，這一格才是你出的價；工匠交易時收到這個金額就算付清。" },
     scan = { "掃描行情", "按一下，工具箱就記下目前拍賣場所有物品的價格，用來估下單時的材料費和行情；掃完會自動分享給公會。",
         "掃描時遊戲不會卡，可以繼續逛；按右鍵停止。開始、完成或沒辦法掃，聊天框都會說一行。" },
-    market = { "行情", "這個成品在拍賣場最近的價格，用來和建議價格比較，看自己做划不划算。",
-        "括號寫價格是多久以前的、從哪來：「3 小時前掃描」＝你自己掃的；「2 天前，會友分享」＝會友掃了分享給你。3 天以上的舊價格是橘色。",
+    market = { "行情", "這個成品在拍賣場的價格，用來和建議價格比較，看自己做划不划算。",
+        "「今日」＝今天的價格（你今天掃的，或會友今天分享的），括號寫從哪來：「3 分鐘前掃描」＝你自己掃的；「會友分享」＝會友掃了分享給你。今天還沒有人掃時寫「今日 無」。",
+        "「近 7 日最低」＝最近 7 天裡，最便宜那一天的價格。拍賣場價格天天在變，兩個數字一起看：今日比較高＝最近漲價了。",
+        "排不下時括號會省略，滑鼠移到「拍賣場價」上看完整內容。最近的價格是 3 天以上前的時候用橘色提醒。",
         "怎麼有行情：找拍賣師打開拍賣場，拍賣場視窗右上角外側會多一顆「掃描行情」按鈕（右邊放不下時在左邊或視窗裡，找不到拍賣場視窗時在螢幕上方中間），按一下，工具箱就記下目前拍賣場的價格，用來估材料費和行情。",
         "拍賣場開著時，這裡「行情」旁也會有「掃描行情」可以直接按。公會裡有人掃過也會自動分享給你。",
         "裝了拍賣插件的話，也會用插件的價格。" },
@@ -1496,26 +1505,67 @@ function UI.matsCostText(est)
     return s
 end
 
+-- GF-001-D27: today's price says only where it came from (it is today):
+-- 「3 分鐘前掃描」 (my full scan), 「今天掃描」, 「會友分享」.
+local function todayWhen(age)
+    if not age then return nil end
+    if age.at then return P().ageText(age) end
+    return age.own and "今天掃描" or "會友分享"
+end
+
+-- GF-001-D27 (owner 2026-12-03: 「提供今日價格與近七日最低價格給參考」): the
+-- parts of the 行情 of one item from Prices.marketSummary:
+-- { line = 「今日 2 銀（3 分鐘前掃描）｜近 7 日最低 69 銅」, short = the same
+-- without the brackets (when the line does not fit), tip = the full words
+-- for the tooltip, old } or nil when nothing is known (or only one report).
+function UI.marketParts(item)
+    local s = item and P().marketSummary(P().homeKey(), item)
+    if not (s and s.low7) then return nil, s end
+    local T = UI.TEXT
+    local lowWords = T.marketLow:gsub("%%d", tostring(P().REF_DAYS))
+    local todayShort = s.today and (T.marketToday .. UI.money(s.today)) or T.marketNoToday
+    local when = todayWhen(s.todayAge)
+    local todayFull = todayShort .. (s.today and when and ("（" .. when .. "）") or "")
+    local low = lowWords .. " " .. UI.money(s.low7)
+    local tip = {
+        s.today and ("今日：" .. UI.money(s.today) .. (when and ("（" .. when .. "）") or "")) or T.marketNoTodayTip,
+        lowWords .. "：" .. UI.money(s.low7) .. "（" .. (P().ageText(s.low7Age) or "") .. "）",
+    }
+    if s.grey then tip[#tip + 1] = T.marketOldTip end
+    return { line = todayFull .. T.marketSep .. low, short = todayShort .. T.marketSep .. low, tip = tip, old = s.grey == true }, s
+end
+
 -- 行情 of the product: the text, how it was found ("addon", "scan", "single",
--- "none") and whether it is old (shown in the warning colour).
--- GF-001-D16 (owner: 「行情應該要有時間」): the price says how old it is and
--- where it came from: 「12 銀（3 小時前掃描）」「12 銀（2 天前，會友分享）」.
-function UI.marketText(item)
-    if not item then return UI.TEXT.noMarket, "none", false end
-    local rk = P().homeKey()
-    local m = P().marketOf(item)
-    if m then
-        if m.source == "addon" then return UI.money(m.price) .. "（" .. UI.TEXT.marketAddon .. "）", "addon", false end
-        local age = P().ageOf(P().reference(rk, item), rk)
-        local when = P().ageText(age)
-        return UI.money(m.price) .. (when and ("（" .. when .. "）") or ""), m.source, age and age.old or false
+-- "none"), whether it is old (shown in the warning colour) and the full
+-- words for the tooltip (or nil). maxW (optional): the room for the text;
+-- a longer line drops the brackets (they stay in the tooltip).
+-- GF-001-D16 (owner: 「行情應該要有時間」): the price says how old it is.
+-- GF-001-D27: our own data shows today's price and the lowest of 7 days; a
+-- price addon (Prices.pluginPrice) still comes first, our two numbers go
+-- to the tooltip then.
+function UI.marketText(item, maxW)
+    if not item then return UI.TEXT.noMarket, "none", false, nil end
+    local parts, s = UI.marketParts(item)
+    local a = P().pluginPrice(item)
+    if a then
+        return UI.money(a) .. "（" .. UI.TEXT.marketAddon .. "）", "addon", false, parts and parts.tip or nil
     end
-    local r = P().reference(rk, item)
-    if r and r.single then
-        local when = P().ageText(P().ageOf(r, rk))
-        return UI.money(r.price) .. "（" .. (when and (when .. "；") or "") .. UI.TEXT.marketSingle .. "）", "single", false
+    if parts then
+        local text = parts.line
+        if maxW and ns.labelWidth(text) > maxW then text = parts.short end
+        return text, "scan", parts.old, parts.tip
     end
-    return UI.TEXT.noMarket, "none", false
+    if s and s.single then
+        local when = P().ageText(s.single.age)
+        return UI.money(s.single.price) .. "（" .. (when and (when .. "；") or "") .. UI.TEXT.marketSingle .. "）", "single", false, nil
+    end
+    return UI.TEXT.noMarket, "none", false, nil
+end
+
+-- GF-001-D27: the 行情 room in the order form (after 「拍賣場價：」, to the right edge).
+function UI.marketRoom()
+    local x = (popup and popup.controlX) or UI.controlX(UI.ORDER_FIELDS)
+    return UI.POPUP_W - x - (ns.labelWidth(UI.TEXT.marketLabel .. "：") + 2) - 4 - 24
 end
 
 -- GF-001-D16: one tooltip line about a material's price (where from, how
@@ -1559,6 +1609,9 @@ local function matRow(f, i)
             local c = old and ns.COLOR.warn or { 0.85, 0.85, 0.85 }
             GameTooltip:AddLine(priceLine, c[1], c[2], c[3], true)
         end
+        -- GF-001-D27: the same two numbers as the 行情 (short; no brackets).
+        local mp = row.id and UI.marketParts(row.id)
+        if mp then GameTooltip:AddLine("行情：" .. mp.short, 0.85, 0.85, 0.85, true) end
         for _, l in ipairs(UI.HINT.mat) do GameTooltip:AddLine(l, 0.85, 0.85, 0.85, true) end
         GameTooltip:Show()
         self.hintShown = UI.HINT.mat
@@ -1656,13 +1709,14 @@ local function drawPopup(keepBoxes)
     popup.matsCost:SetText(UI.matsCostText(est))
     popup.matsIcon.hintExtra = est.unknown and { UI.TEXT.lowerBound } or nil
     UI.drawPrice(d, est)
-    local text, source, old = UI.marketText(d.item)
+    local text, source, old, tip = UI.marketText(d.item, UI.marketRoom())
     -- GF-006-E: no market yet and the auction house open: scan from here.
     local canScan = source == "none" and P().ah.open and true or false
     if canScan then text = UI.TEXT.noMarketOpen end
     popup.market:SetText(text)
     if canScan then popup.scanLink:Show() else popup.scanLink:Hide() end
     popup.marketSource = source
+    popup.marketIcon.hintExtra = tip -- GF-001-D27: the full words by the mouse
     if old then ns.setTextColor(popup.market, "warn") -- GF-001-D16: an old price
     elseif source == "none" or source == "single" then ns.setTextColor(popup.market, "muted")
     else popup.market:SetTextColor(1, 1, 1) end

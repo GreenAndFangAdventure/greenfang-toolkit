@@ -580,42 +580,42 @@ return function(T)
         C_Item = nil
     end)
 
+    -- GF-001-D27: the 行情 is now 「今日 X（…）｜近 7 日最低 Y」; the age words
+    -- (minutes / hours of my scan, 「會友分享」, old in the warning colour) stay.
     test("GF-001-D16 9 行情 says how old: hours since my scan, days for a shared price, old ones warn", function()
         local ns, U, f = formLogin()
         local P = ns.Prices
         local today = P.today()
         local rk = P.homeKey()
+        local function line(t, low) return "今日 " .. t .. "｜近 7 日最低 " .. U.money(low) end
         -- My own scan today, 3 hours ago.
         P.db().scan.last = { at = ns.Share.serverNow() - 3 * 3600 - 60, rk = rk }
-        P.reference = function() return { price = 1200, newestDay = today, newestOwn = true } end
-        P.marketOf = function() return { price = 1200, source = "scan" } end
+        P.record(rk, PRODUCT, 1200, 1, today)
         U.drawPopup()
-        eq(f.market._text, U.money(1200) .. "（3 小時前掃描）", "hours since my scan")
+        eq(f.market._text, line(U.money(1200) .. "（3 小時前掃描）", 1200), "hours since my scan")
         -- Less than an hour: minutes.
         P.db().scan.last.at = ns.Share.serverNow() - 600
         U.drawPopup()
-        eq(f.market._text, U.money(1200) .. "（10 分鐘前掃描）", "minutes")
-        -- Shared by guild members, two days ago (kept per day: days only).
-        P.reference = function() return { price = 1200, newestDay = today - 2, newestOwn = false } end
+        eq(f.market._text, line(U.money(1200) .. "（10 分鐘前掃描）", 1200), "minutes")
+        -- Shared by guild members, two days ago (kept per day: days only, in the tooltip).
+        P.items(rk)[PRODUCT] = nil
+        P.shared = function() return { [PRODUCT] = { [today - 2] = { tA = 1200, tB = 1200 } } } end
         U.drawPopup()
-        eq(f.market._text, U.money(1200) .. "（2 天前，會友分享）", "a shared price")
+        eq(f.market._text, line("無", 1200), "a shared price, not today")
+        f.marketIcon._scripts.OnEnter(f.marketIcon)
+        ok(has(tipText(), "（2 天前，會友分享）"), tipText())
         local c = f.market._color
         eq(c[1] .. "," .. c[2], "1,1", "not old: white")
-        -- My own scan of an older day: days.
-        P.reference = function() return { price = 1200, newestDay = today - 1, newestOwn = true } end
-        U.drawPopup()
-        eq(f.market._text, U.money(1200) .. "（1 天前掃描）", "my scan yesterday")
         -- Old (3 days or more): the warning colour.
-        P.reference = function() return { price = 1200, newestDay = today - 5, newestOwn = false, grey = true } end
+        P.shared = function() return { [PRODUCT] = { [today - 5] = { tA = 1200, tB = 1200 } } } end
         U.drawPopup()
-        eq(f.market._text, U.money(1200) .. "（5 天前，會友分享）", "five days")
         c = f.market._color
         local w = ns.COLOR.warn
         eq(c[1] .. "," .. c[2] .. "," .. c[3], w[1] .. "," .. w[2] .. "," .. w[3], "old: warning colour")
         -- Today, shared.
-        P.reference = function() return { price = 1200, newestDay = today, newestOwn = false } end
+        P.shared = function() return { [PRODUCT] = { [today] = { tA = 1200, tB = 1200 } } } end
         U.drawPopup()
-        eq(f.market._text, U.money(1200) .. "（今天，會友分享）", "today, shared")
+        eq(f.market._text, line(U.money(1200) .. "（會友分享）", 1200), "today, shared")
         C_Item = nil
     end)
 

@@ -633,33 +633,48 @@ end
 -- Reference price (R-8.4, R-8.6)
 ---------------------------------------------------------------------------
 
+-- GF-001-D27: one item's days in the REF_DAYS window, oldest first:
+-- { { day, value (nil = no usable value), own (that day has our own scan,
+-- not only folded shared days), single (price when exactly one other
+-- reporter knows it and nothing else does) } }. The same rules as before
+-- (R-8.6, Prices.dayValue); shared by Prices.reference and Prices.marketSummary.
+local function windowDays(rk, id, today)
+    local own = {}
+    for _, e in ipairs(Prices.decodeDays(Prices.items(rk)[id])) do own[e.d] = e end
+    local shared = Prices.shared(rk)[id] or {}
+    local out = {}
+    for day = today - Prices.REF_DAYS + 1, today do
+        local o = own[day]
+        local row = { day = day }
+        if o and o.n then
+            row.value = o.m -- a folded shared day
+        else
+            local others = shared[day]
+            local count
+            row.value, count = Prices.dayValue(o and o.m or nil, others)
+            if not row.value and count == 1 then
+                for _, x in pairs(others) do row.single = x end
+            end
+        end
+        -- GF-001-D16: that day has our own scan (not only folded shared days).
+        row.own = o ~= nil and o.m ~= nil and o.n == nil
+        out[#out + 1] = row
+    end
+    return out
+end
+
 -- { price, newestDay, grey, single } or nil. single = only one other
 -- reporter knows it (shown grey in the tooltip, never in totals).
 function Prices.reference(rk, id, today)
     if not (rk and id) then return nil end
     today = today or Prices.today()
-    local own = {}
-    for _, e in ipairs(Prices.decodeDays(Prices.items(rk)[id])) do own[e.d] = e end
-    local shared = Prices.shared(rk)[id] or {}
     local values, newest, newestOwn = {}, nil, false
     local single
-    for day = today - Prices.REF_DAYS + 1, today do
-        local o = own[day]
-        local v
-        if o and o.n then
-            v = o.m -- a folded shared day
-        else
-            local others = shared[day]
-            local count
-            v, count = Prices.dayValue(o and o.m or nil, others)
-            if not v and count == 1 then
-                for _, x in pairs(others) do single = { price = x, day = day } end
-            end
-        end
-        if v then
-            values[#values + 1] = v; newest = day
-            -- GF-001-D16: that day has our own scan (not only folded shared days).
-            newestOwn = o ~= nil and o.m ~= nil and o.n == nil
+    for _, row in ipairs(windowDays(rk, id, today)) do
+        if row.single then single = { price = row.single, day = row.day } end
+        if row.value then
+            values[#values + 1] = row.value; newest = row.day
+            newestOwn = row.own
         end
     end
     local price = Prices.median(values)
@@ -668,6 +683,44 @@ function Prices.reference(rk, id, today)
         return nil
     end
     return { price = price, newestDay = newest, grey = today - newest >= Prices.GREY_AFTER, newestOwn = newestOwn }
+end
+
+-- GF-001-D27 (owner 2026-12-03: 「提供今日價格與近七日最低價格給參考」): what
+-- the 行情 shows. nil when nothing at all is known, else
+--   { today = today's value or nil, todayAge (Prices.ageOf shape) or nil,
+--     low7 = the lowest day value in the REF_DAYS window or nil,
+--     low7Day, low7Age, newestDay, grey = no value today and the newest is
+--     GREY_AFTER days or older, single = { price, day, age } when only one
+--     other reporter knows it (no other value in the window) }.
+-- A pure read: the estimate keeps using Prices.priceOf (the 7-day median).
+function Prices.marketSummary(rk, id, today)
+    if not (rk and id) then return nil end
+    today = today or Prices.today()
+    local out, single = {}, nil
+    for _, row in ipairs(windowDays(rk, id, today)) do
+        if row.single then single = { price = row.single, day = row.day } end
+        local v = row.value
+        if v then
+            if row.day == today then
+                out.today = v
+                out.todayAge = Prices.ageOf({ newestDay = today, newestOwn = row.own }, rk)
+            end
+            -- The same lowest on several days: the newest of them.
+            if not out.low7 or v <= out.low7 then
+                out.low7, out.low7Day = v, row.day
+                out.low7Age = Prices.ageOf({ newestDay = row.day, newestOwn = row.own,
+                    grey = today - row.day >= Prices.GREY_AFTER }, rk)
+            end
+            out.newestDay = row.day
+        end
+    end
+    if not out.low7 then
+        if not single then return nil end
+        single.age = Prices.ageOf({ newestDay = single.day, newestOwn = false, single = true, grey = true }, rk)
+        return { single = single, grey = true }
+    end
+    out.grey = out.today == nil and today - out.newestDay >= Prices.GREY_AFTER
+    return out
 end
 
 -- GF-001-D16 (owner: 「行情應該要有時間」): how old a reference price is.
