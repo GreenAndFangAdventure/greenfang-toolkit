@@ -2202,10 +2202,25 @@ function Adv.currentDungeon()
     for _, d in ipairs(ns.AdventureData.DUNGEONS) do
         if id and d.instance == id then list[#list + 1] = d.id end
     end
-    if #list == 0 and str(name) ~= "" then
+    -- No ID (the WoW Forever dungeons have none in the data, GF-002-K): by name.
+    -- The longest matching name wins, so 奧卡茲監獄 is not also 監獄 (the
+    -- Stockades); the wings of one instance share their base and all match.
+    -- Only when no name of ours is inside the client's: the client's name may be a
+    -- shorter form of ours (達拉然 / 達拉然城), at least two characters.
+    local where = str(name)
+    if #list == 0 and where ~= "" then
+        local best = 0
         for _, d in ipairs(ns.AdventureData.DUNGEONS) do
             local base = d.name:match("^(.-)：") or d.name
-            if str(name):find(base, 1, true) then list[#list + 1] = d.id end
+            if where:find(base, 1, true) then
+                if #base > best then list, best = {}, #base end
+                if #base == best then list[#list + 1] = d.id end
+            end
+        end
+        if #list == 0 and #where >= 6 then
+            for _, d in ipairs(ns.AdventureData.DUNGEONS) do
+                if d.name:find(where, 1, true) then list[#list + 1] = d.id end
+            end
         end
     end
     return #list > 0 and list or nil

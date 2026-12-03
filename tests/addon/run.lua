@@ -5091,6 +5091,11 @@ assert(loadfile(ROOT .. "/tests/addon/gf00917_tests.lua"))()({ test = test, eq =
 -- form (tests/addon/gf001d27_tests.lua).
 assert(loadfile(ROOT .. "/tests/addon/gf001d27_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
     ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
+-- GF-002-K: the nine WoW Forever dungeons in AdventureData; found by name
+-- inside (no instance ID); an older client keeps the ticket and shows the id
+-- (tests/addon/gf002k_tests.lua).
+assert(loadfile(ROOT .. "/tests/addon/gf002k_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
+    ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
 ---------------------------------------------------------------------------
 
 local passed = 0

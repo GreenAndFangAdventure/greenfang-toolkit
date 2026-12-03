@@ -1,6 +1,8 @@
 -- AdventureData (GF-002-B, spec R-4.1): the classic 1.x dungeons the
--- adventure tickets can target. Written for the toolkit (names and the usual
--- level ranges of the 1.x dungeons); no data copied from other addons.
+-- adventure tickets can target, and the nine new ones of WoW Forever
+-- (GF-002-K). Written for the toolkit (names and the usual level ranges of
+-- the 1.x dungeons; Blizzard's announcement for the new ones); no data
+-- copied from other addons.
 -- id: short ASCII key used on the wire; min/max: suggested levels.
 --
 -- GF-002-I (R-17.14 - R-17.16): the list drives everything (the picker, the
@@ -25,31 +27,45 @@ Data.SIZE_ROLES = {
 Data.DUNGEONS = {
     -- instance: the 1.x instance (map) ID GetInstanceInfo gives; 16001 not verified.
     -- Wings that share one instance (血色修道院, 黑石塔, 厄運之槌) share the ID.
+    -- GF-002-K: the nine new dungeons of WoW Forever (Blizzard's announcement
+    -- 24301455: names and levels as published). forever = true marks them. No
+    -- instance ID is published, so none is written (no guessing): Adv.currentDungeon
+    -- finds them by the name the client reports. No LFGIcon art either: icon is
+    -- left out and GameIcons draws the key. Lines are placed by their min level.
     { id = "rfc", short = "怒焰", name = "怒焰裂谷", min = 13, max = 18, instance = 389, icon = "RagefireChasm" },
+    { id = "thanes", short = "族長", name = "族長之廳", min = 13, max = 18, forever = true },
+    { id = "lordr", short = "羅德隆", name = "羅德隆廢墟", min = 15, max = 20, forever = true },
     { id = "wc", short = "哀嚎", name = "哀嚎洞穴", min = 17, max = 24, instance = 43, icon = "WailingCaverns" },
     { id = "dm", short = "死礦", name = "死亡礦坑", min = 17, max = 26, instance = 36, icon = "Deadmines" },
     { id = "sfk", short = "影牙", name = "影牙城堡", min = 22, max = 30, instance = 33, icon = "ShadowFangKeep" },
     { id = "bfd", short = "黑暗淵", name = "黑暗深淵", min = 24, max = 32, instance = 48, icon = "BlackfathomDeeps" },
     { id = "stk", short = "監獄", name = "監獄", min = 24, max = 32, instance = 34, icon = "StormwindStockades" },
+    { id = "excav", short = "挖掘場", name = "挖掘場", min = 24, max = 29, forever = true },
+    { id = "dalaran", short = "達拉然", name = "達拉然城", min = 28, max = 33, forever = true },
     { id = "gnr", short = "諾姆", name = "諾姆瑞根", min = 29, max = 38, instance = 90, icon = "Gnomeregan" },
     { id = "rfk", short = "剃刀沼", name = "剃刀沼澤", min = 29, max = 38, instance = 47, icon = "RazorfenKraul" },
     { id = "smg", short = "墓地", name = "血色修道院：墓地", min = 26, max = 36, instance = 189, icon = "ScarletMonastery" },
     { id = "sml", short = "圖書館", name = "血色修道院：圖書館", min = 29, max = 39, instance = 189, icon = "ScarletMonastery" },
     { id = "sma", short = "武器庫", name = "血色修道院：武器庫", min = 32, max = 42, instance = 189, icon = "ScarletMonastery" },
     { id = "smc", short = "大教堂", name = "血色修道院：大教堂", min = 35, max = 45, instance = 189, icon = "ScarletMonastery" },
+    { id = "drowned", short = "沉沒城", name = "沉沒之城", min = 35, max = 40, forever = true },
     { id = "rfd", short = "剃刀高", name = "剃刀高地", min = 37, max = 46, instance = 129, icon = "RazorfenDowns" },
+    { id = "kroldok", short = "克羅多", name = "克羅多克要塞", min = 40, max = 45, forever = true },
     { id = "ul", short = "奧達曼", name = "奧達曼", min = 41, max = 51, instance = 70, icon = "Uldaman" },
     { id = "zf", short = "祖爾", name = "祖爾法拉克", min = 44, max = 54, instance = 209, icon = "ZulFarak" },
     { id = "mar", short = "瑪拉頓", name = "瑪拉頓", min = 46, max = 55, instance = 349, icon = "Maraudon" },
+    { id = "alcaz", short = "奧卡茲", name = "奧卡茲監獄", min = 48, max = 53, forever = true },
     { id = "st", short = "神廟", name = "阿塔哈卡神廟", min = 50, max = 56, instance = 109, icon = "SunkenTemple" },
     { id = "brd", short = "黑石深", name = "黑石深淵", min = 52, max = 60, instance = 230, icon = "BlackrockDepths" },
     { id = "lbrs", short = "黑石下", name = "黑石塔下層", min = 55, max = 60, instance = 229, icon = "BlackrockSpire" },
+    { id = "blackmaw", short = "黑喉", name = "黑喉要塞", min = 55, max = 60, forever = true },
     { id = "ubrs", short = "黑石上", name = "黑石塔上層", min = 58, max = 60, instance = 229, icon = "BlackrockSpire" },
     { id = "dme", short = "厄運東", name = "厄運之槌：東", min = 55, max = 60, instance = 429, icon = "DireMaul" },
     { id = "dmw", short = "厄運西", name = "厄運之槌：西", min = 57, max = 60, instance = 429, icon = "DireMaul" },
     { id = "dmn", short = "厄運北", name = "厄運之槌：北", min = 57, max = 60, instance = 429, icon = "DireMaul" },
     { id = "strat", short = "斯坦", name = "斯坦索姆", min = 58, max = 60, instance = 329, icon = "Stratholme" },
     { id = "scholo", short = "通靈", name = "通靈學院", min = 58, max = 60, instance = 289, icon = "Scholomance" },
+    { id = "shaper", short = "塑造者", name = "塑造者殿堂", min = 58, max = 60, forever = true },
 }
 
 -- Fill the defaults and the index. Call again after adding lines (Data.add).
