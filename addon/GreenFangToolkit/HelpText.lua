@@ -146,9 +146,14 @@ H.TEXT = {
     adv_kind = { "種類", "只看冒險單或職工單等某一種。" },
     adv_zone = { "區域", "只看某些區域的單，可以複選。" },
     adv_room = { "只看有空位的", "只列出還缺人的單。" },
-    adv_list = { "單子清單", "每一列是一張單；右邊是你可以做的事（報名、撤回、錄取等）。" },
+    adv_list = { "單子清單", "每一列是一張單；右邊是你可以做的事（報名、撤回、錄取等）。在自己開的單上按右鍵，還有「邀請」（找人進這張單）和「撤回邀請」。" },
     adv_clear = { "清除", "刪掉你自己已經結束的單和紀錄（會先問你）。" },
     adv_next = { "下一位", "邀請下一位等著入隊的人。" },
+    -- 邀請到冒險單（自己的單按右鍵 → 邀請）
+    inv_count = { "未回應的邀請", "還沒回答的邀請最多「剩餘座位＋5」個；滿了要先撤回幾個才能再邀。" },
+    inv_recent = { "最近冒險夥伴", "之後的版本會在這裡列出最近一起冒險的公會成員，方便直接邀請。" },
+    inv_name = { "打名字", "打會友的名字（名字 姓氏；只打名字也行，同名的會請你打完整）按「邀請」。冒險單只限公會成員，不是會友時「邀請」會變灰；按「密語」會在聊天框幫你打好一句邀請的話，你自己按 Enter 才會送出（按 ESC 就不送）。" },
+    inv_roster = { "公會名冊", "每列一位會友，可以搜尋名字；有裝工具箱的只送冒險單邀請，不確定有沒有裝的另外幫你打好密語（自己按 Enter 送出）。已邀請的按「撤回」收回並通知對方，婉拒過的人再邀會先問你。" },
     -- 開單
     ticket_dest = { "活動", "選要去的地城或要做的任務。" },
     ticket_roles = { "職責", "這團要幾個坦克、治療、輸出；人數在「更多設定」裡改。" },
@@ -476,6 +481,28 @@ H.register("adventure", {
     { key = "adv_next", get = function() return ns.AdventureUI.nextInvite end },
 })
 
+-- GF-021-B: 邀請到冒險單 (a frame of its own): its 「說明」 the first time it opens.
+local function inv() return ns.AdventureUI.inviteFrame() end
+H.register("advinvite", {
+    { key = "inv_count", get = function() return inv().count end },
+    { key = "inv_recent", get = function() local f = inv(); return { f.recentHead, f.recent } end },
+    { key = "inv_name", get = function() local f = inv(); return { f.nameHead, f.name, f.nameGo, f.nameTell } end },
+    { key = "inv_roster", get = function()
+        local f = inv()
+        local out = { f.rosterHead, f.search }
+        for _, r in ipairs(f.rows) do if r:IsShown() then out[#out + 1] = r end end
+        return out
+    end },
+})
+if ns.AdventureUI and type(ns.AdventureUI.openInvite) == "function" then
+    local openInvite = ns.AdventureUI.openInvite
+    ns.AdventureUI.openInvite = function(...)
+        local f = openInvite(...)
+        if f and not f.gfHelpButton then H.attach(f, "advinvite") end
+        return f
+    end
+end
+
 H.POPUP[ns.AdventureUI.TICKET_NAME] = "ticket"
 local function ticket() return popup(ns.AdventureUI.TICKET_NAME) end
 H.register("ticket", {
@@ -557,8 +584,8 @@ H.register(SB and SB.ID or "sleepingbag", {
 
 -- GF-007-E: 野外營地, 會友的營火 and its 剩餘時間 column.
 local CU = ns.CampUI
-H.TEXT.camp_friends = { "會友的營火", "公會會友分享的營火，一列一個營火；名字或地圖太長被截掉時，滑鼠移上去看完整的。" }
-H.TEXT.camp_time = { "剩餘時間", "放營火的會友估計還剩多久，每分鐘自己往下算；寫「不明（他沒放）」是分享的人只是坐在火邊、不知道營火何時放的，「估計時間到了」是時間到了但還有人在火邊。" }
+H.TEXT.camp_friends = { "會友的營火", "有裝工具箱的會友自己放的營火（只是坐在火邊的不算），一列一個營火；名字或地圖太長被截掉時，滑鼠移上去看完整的。" }
+H.TEXT.camp_time = { "剩餘時間", "放營火的會友估計還剩多久（營火以約 14 分鐘估計，寧可估短），每分鐘自己往下算；時間到了，或放營火的會友看到營火熄了，就消失。" }
 H.TEXT.camp_mapsw = { "地圖上的營火", "勾起來，世界地圖上會標出會友的營火，標記下面的小字就是剩餘時間。" }
 H.register(ns.Camp and ns.Camp.ID or "camp", {
     { key = "camp_friends", get = function() local w = CU and CU.widgets; return w and { w.friendsHead, w.rows } end },

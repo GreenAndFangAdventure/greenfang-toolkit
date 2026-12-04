@@ -156,7 +156,7 @@ test("fresh install creates schema v2 defaults", function()
     local db = GreenFangToolkitDB
     eq(db.schema, "gf.toolkit", "schema")
     eq(db.schemaVersion, 2, "schemaVersion")
-    eq(db.addonVersion, "0.16.43", "addonVersion")
+    eq(db.addonVersion, "0.16.44", "addonVersion")
     eq(db.sync.enabled, true, "sync.enabled default")
     eq(db.sync.noticeShown, false, "noticeShown before login")
     eq(#db.sync.outbox, 0, "outbox empty")
@@ -182,7 +182,7 @@ test("TOC declares the agreed names and loads every file", function()
     ok(toc:find("## Interface: 16001", 1, true), "Interface")
     ok(toc:find("## Title: 綠皮冒險工具箱", 1, true), "Title")
     ok(toc:find("## Author: 綠皮與獠牙冒險事務所", 1, true), "Author")
-    ok(toc:find("## Version: 0.16.43", 1, true), "Version")
+    ok(toc:find("## Version: 0.16.44", 1, true), "Version")
     ok(toc:find("## SavedVariables: GreenFangToolkitDB\r?\n"), "SavedVariables")
     local listed = {}
     for line in toc:gmatch("[^\r\n]+") do
@@ -454,7 +454,7 @@ test("unknown fields in an existing v2 table are preserved", function()
         sync = { enabled = false, noticeShown = true, outbox = {} },
     } })
     eq(GreenFangToolkitDB.futureModule.keep, true, "unknown field kept")
-    eq(GreenFangToolkitDB.addonVersion, "0.16.43", "addonVersion updated")
+    eq(GreenFangToolkitDB.addonVersion, "0.16.44", "addonVersion updated")
     eq(GreenFangToolkitDB.sync.enabled, true, "old off ignored (D-015)")
 end)
 
@@ -504,7 +504,7 @@ test("TSV/JSON export keep the v0.3.1 format", function()
     local s = ns.Roster.current()
     local json = ns.Export.jsonParts(s)
     eq(#json, 1, "one part")
-    ok(json[1]:find('^{"schema":"gfguildroster.report","schemaVersion":1,"addonVersion":"0.16.43"'), "json header")
+    ok(json[1]:find('^{"schema":"gfguildroster.report","schemaVersion":1,"addonVersion":"0.16.44"'), "json header")
     ok(json[1]:find('"part":1,"partCount":1', 1, true), "parts")
     ok(json[1]:find('"onlineAtCapture":true', 1, true), "member online in manual export")
     ok(not json[1]:find('"guid":', 1, true), "no guid in v1 export")
@@ -2705,7 +2705,7 @@ test("D10 diag window: sections, sharing stats, export moved here, /gftk sync st
     ok(has(all, "GF Sync 只是補充來源"), "site note")
     ok(has(all, "記錄 ") and has(all, "這次登入：送出"), "sharing statistics")
     ok(has(all, "掃描時間："), "roster scan")
-    ok(has(all, "工具箱 0.16.43"), "version")
+    ok(has(all, "工具箱 0.16.44"), "version")
     wow.click(ns.Diag.exportJSONButton)
     ok(_G.GreenFangToolkit_ExportWindow and _G.GreenFangToolkit_ExportWindow:IsShown(), "export from the window")
     GreenFangToolkitDB.settings.minimapAngle = 10
@@ -2888,7 +2888,7 @@ local function withThird(ns, t)
     wow.state.sent = {}
 end
 
-test("D12 whisper target: a w2 request gets the data by WHISPER to Name-Realm, after a GUILD claim", function()
+test("D12 whisper target: a w2 request gets the data by WHISPER (GF-001-D28: Name without the realm), after a GUILD claim", function()
     local ns = shareLogin()
     local t = wow.state.now - 600
     withThird(ns, t)
@@ -2898,7 +2898,7 @@ test("D12 whisper target: a w2 request gets the data by WHISPER to Name-Realm, a
     eq(#k, 1, "one claim on GUILD")
     eq(k[1].msg, "S1~K~" .. A_PEER .. "~" .. A_THIRD .. ".B", "claim names the requester and the record")
     eq(#v, 1, "one whisper")
-    eq(v[1].target, PEER, "to the requester, full Name-Realm from the roster")
+    eq(v[1].target, (PEER:gsub("%-.*$", "")), "to the requester, without the realm first (GF-001-D28)")
     ok(k[1].i < v[1].i, "claim goes out before the whisper")
     eq(#sentOn("GUILD", "V"), 0, "no data on GUILD")
     ok(ns.Share.stats.whispered >= 1, "counted")
@@ -2944,7 +2944,7 @@ test("D12 pushes of newer copies go by WHISPER to whoever showed the older one",
     wow.advance(8)
     local v = sentOn("WHISPER", "V")
     eq(#v, 2, "B and Z whispered")
-    for _, m in ipairs(v) do eq(m.target, PEER, "to PEER") end
+    for _, m in ipairs(v) do eq(m.target, (PEER:gsub("%-.*$", "")), "to PEER (GF-001-D28: no realm)") end
     eq(#sentOn("GUILD", "K"), 1, "one claim for the batch")
     eq(#sentOn("GUILD", "V"), 0, "nothing on GUILD")
     -- An older V from a w2 member: answered by whisper too.
@@ -2993,10 +2993,24 @@ test("D12 offline target: the 'No player named' line is hidden for our whisper t
     ok(ns.Share.queuedFor(A_PEER) >= 1, "whispers held in combat")
     eq(wow.systemMessage("No player named '路人-別的伺服器' is currently playing."), false, "someone we did not whisper: shown")
     eq(wow.systemMessage("No player named '測試乙' is currently playing."), true, "our target (short name): hidden")
+    if PEER ~= "測試乙" then
+        -- GF-001-D28: 「測試乙」 was tried first; the rest goes to the next
+        -- way of writing the name (Name-Realm), and only its No player named
+        -- drops them.
+        ok(ns.Share.queuedFor(A_PEER) >= 1, "kept for the next form")
+        wow.leaveCombat()
+        wow.advance(5)
+        local w = sentOn("WHISPER")
+        eq(#w, 2, "one more whisper, to the next form")
+        eq(w[2].target, PEER, "Name-Realm")
+        eq(wow.systemMessage("No player named '" .. PEER .. "' is currently playing."), true, "hidden")
+        wow.enterCombat()
+    end
     eq(ns.Share.queuedFor(A_PEER), 0, "the rest for that member dropped (a GUILD claim may still go out)")
+    local whispered = #sentOn("WHISPER")
     wow.leaveCombat()
     wow.advance(5)
-    eq(#sentOn("WHISPER"), 1, "nothing more whispered")
+    eq(#sentOn("WHISPER"), whispered, "nothing more whispered")
     eq(wow.systemMessage("No player named '測試乙' is currently playing."), false, "only once per whisper")
 end)
 
@@ -5095,6 +5109,22 @@ assert(loadfile(ROOT .. "/tests/addon/gf001d27_tests.lua"))()({ test = test, eq 
 -- inside (no instance ID); an older client keeps the ticket and shows the id
 -- (tests/addon/gf002k_tests.lua).
 assert(loadfile(ROOT .. "/tests/addon/gf002k_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
+    ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
+-- GF-001-D28: one-to-one whispers go to 「名字 姓氏」 first, then 「名字-姓氏」,
+-- then the name as written; at most 15 whispers a minute, a 60 s pause after
+-- too fast or a failed send; GUILD not held (tests/addon/gf001d28_tests.lua).
+assert(loadfile(ROOT .. "/tests/addon/gf001d28_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
+    ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
+
+-- GF-PROBE-2 (D-025): the 「探測」 window: four live probes, buttons only,
+-- listeners only while on, this computer only (tests/addon/gfprobe2_tests.lua).
+assert(loadfile(ROOT .. "/tests/addon/gfprobe2_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
+    ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
+
+-- GF-021-B: 冒險單主動邀請: roster / typed name, 撤回, the limit, asking again
+-- after a 婉拒, has-the-toolkit levels, the ready whisper, replay and the race
+-- (tests/addon/gf021b_tests.lua).
+assert(loadfile(ROOT .. "/tests/addon/gf021b_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
     ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
 ---------------------------------------------------------------------------
 

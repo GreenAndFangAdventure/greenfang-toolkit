@@ -858,6 +858,14 @@ function UI.leaderMenu(v)
         return items
     end
     items[#items + 1] = { text = tex("edit") .. " 編輯", fn = function() UI.openTicket(v) end } -- GF-FIX-D: through tex()
+    -- GF-021-B (D-023): 邀請 (招募中 / 已定案) and 撤回 for each unanswered invitation.
+    if Adv.canInviteTo(v) then
+        items[#items + 1] = { text = tex("invite") .. " 邀請", fn = function() UI.openInvite(v) end }
+    end
+    for _, i in ipairs(v.invited or {}) do
+        local mm = Adv.member(i.a)
+        items[#items + 1] = { text = tex("no") .. " 撤回邀請 " .. (mm and ns.shortName(mm.name) or "?"), fn = function() UI.uninvite(v, i.a) end }
+    end
     if v.state == "formed" or (v.state == "final" and #(v.slots or {}) > 1) then
         items[#items + 1] = { text = tex("back") .. " 退回", fn = function() UI.press(v, "back") end }
     end
@@ -1039,7 +1047,7 @@ local function questIds(w)
 end
 UI.dungeonIds, UI.questIds = dungeonIds, questIds
 
--- "死礦、影牙、黑暗淵 +8"
+-- "死礦、影牙、黑澗淵 +8"
 function UI.workerDest(w)
     local list = dungeonIds(w)
     local names = {}
@@ -4780,3 +4788,237 @@ function UI.takeDraft(kind, key)
 end
 function UI.dropDraft(kind) keptDrafts[kind] = nil end
 function UI.keptDraft(kind) return keptDrafts[kind] end
+
+---------------------------------------------------------------------------
+-- GF-021-B (D-023): 邀請 from my own ticket (招募中 or 已定案): one window,
+-- three ways in. 最近冒險夥伴 (empty until GF-021-C), a typed name (邀請 /
+-- 密語), the guild roster (search, 10 a page, 邀請 or 撤回 on each row). Built
+-- once, the first time it opens; drawn again only on a click or a typed letter
+-- (nothing each frame, no timer, no event).
+---------------------------------------------------------------------------
+UI.INVITE_NAME = "GreenFangToolkit_AdventureInvite"
+UI.INVITE_W, UI.INVITE_ROWS, UI.INVITE_ROW_H = 640, 10, 30
+UI.INVITE_RECENT_EMPTY = "（之後的版本會在這裡列出最近一起冒險的人）"
+UI.INVITE_REFUSED_ASK = " %s 婉拒過這張冒險單的邀請，確定再邀一次？"
+local inviteWin
+
+-- The roster rows for the window: not me; invited first, then online, then by name.
+function UI.inviteRoster(v, filter)
+    local snap = ns.Roster and ns.Roster.current and ns.Roster.current()
+    local my = S().selfAuthor()
+    local key = ns.keyName(str(filter):match("^%s*(.-)%s*$"))
+    local out = {}
+    for _, m in ipairs(snap and snap.members or {}) do
+        local a = m.guid and S().authorOf(m.guid)
+        if a and a ~= my and (key == "" or ns.keyName(m.name):find(key, 1, true)) then
+            out[#out + 1] = { a = a, m = m, invited = A().invitedNow(v, a) ~= nil }
+        end
+    end
+    table.sort(out, function(x, y)
+        if x.invited ~= y.invited then return x.invited end
+        if (x.m.online or false) ~= (y.m.online or false) then return x.m.online == true end
+        return ns.keyName(x.m.name) < ns.keyName(y.m.name)
+    end)
+    return out
+end
+
+-- The words after a name: 已邀請 / 已在單上 / 婉拒過, and 有裝 / 不確定.
+function UI.inviteNote(v, c)
+    local A_ = A()
+    local parts = {}
+    if c.why == "invited" then parts[#parts + 1] = "已邀請，等回應"
+    elseif c.why == "already" then parts[#parts + 1] = "已在這張單上" end
+    if c.refused then parts[#parts + 1] = "婉拒過" end
+    if c.reach then parts[#parts + 1] = A_.REACH_NAME[c.reach] end
+    return table.concat(parts, "，")
+end
+
+-- Invite (asking first when they said no before). Returns what happened (tests):
+-- "invited", "invited+whisper", "whisper", "confirm", or the Adv.INVITE_WHY key.
+function UI.invitePerson(v, who)
+    local Adv = A()
+    local c = Adv.inviteCheck(v, who)
+    local function go()
+        local r = Adv.invitePerson(v, c)
+        local name = ns.shortName(c.name)
+        -- GF-021-B review: the whisper's own result decides the words (never 「打好了」 when it failed).
+        local said = r.whisperHow and Adv.WHISPER_SAY[r.whisperHow] or nil
+        if r.invited and said then UI.inviteSay("已邀請 " .. name .. "；不確定他有沒有裝工具箱：" .. said)
+        elseif r.invited then UI.inviteSay("已邀請 " .. name .. "，等他回應")
+        elseif said then UI.inviteSay(Adv.INVITE_WHY["not-member"] .. "：" .. said)
+        elseif r.why then UI.inviteSay(Adv.INVITE_WHY[r.why] or "沒有邀請成功") end
+        UI.refresh()
+        if inviteWin and inviteWin:IsShown() then inviteWin.draw() end
+        return (r.invited and r.whisper and "invited+whisper") or (r.invited and "invited") or (r.whisper and "whisper") or r.why or c.why or "none"
+    end
+    if c.can and c.refused then
+        ns.Widgets.confirm(tex("invite", 18) .. string.format(UI.INVITE_REFUSED_ASK, ns.shortName(c.name)), go)
+        return "confirm"
+    end
+    if c.can or c.why == "not-member" then return go() end
+    UI.inviteSay(UI.whyText(c))
+    return c.why
+end
+-- 撤回 (before an answer). Returns Adv.leader's result.
+-- The plain reason for a check that cannot invite; several members with that 名字: who they are.
+function UI.whyText(c)
+    if c.why == "ambiguous" then
+        return string.format("有 %d 位會友叫「%s」：%s。請打完整名字（名字 姓氏），或在下面的名冊搜尋", #c.same, c.name, table.concat(c.same, "、"))
+    end
+    return A().INVITE_WHY[c.why] or ""
+end
+function UI.uninvite(v, a)
+    local okU, why = A().leader(v.id, "uninvite", a)
+    local m = A().member(a)
+    UI.inviteSay(okU and ("已撤回對 " .. ns.shortName(m and m.name or "?") .. " 的邀請") or (A().INVITE_WHY[why] or "對方已經回應了"))
+    UI.refresh()
+    if inviteWin and inviteWin:IsShown() then inviteWin.draw() end
+    return okU, why
+end
+function UI.inviteSay(text)
+    if inviteWin then inviteWin.say:SetText(text or "") end
+end
+
+function UI.openInvite(v)
+    if not (v and A().canInviteTo(v)) then return nil end
+    if ns.Framework.closeMenu then ns.Framework.closeMenu() end
+    local O, T = ns.OrdersUI, ns.Theme
+    if not inviteWin then
+        local f = CreateFrame("Frame", UI.INVITE_NAME, UIParent)
+        f:SetFrameStrata("TOOLTIP")
+        if f.SetFrameLevel then f:SetFrameLevel(60) end
+        ns.makeOpaque(f, 0)
+        f:EnableMouse(true)
+        ns.escRegister(f, ns.ESC_LEVEL.menu)
+        ns.Widgets.closeButton(f)
+        local function label(font)
+            local fs = ns.freeText(f:CreateFontString(nil, "ARTWORK", font or ns.LABEL_FONT))
+            fs:SetJustifyH("LEFT")
+            return fs
+        end
+        f.title = label(ns.TITLE_FONT); f.title:SetPoint("TOPLEFT", f, "TOPLEFT", 16, -12)
+        f.count = label(); f.count:SetPoint("TOPLEFT", f, "TOPLEFT", 16, -42)
+        -- 最近冒險夥伴 (GF-021-C).
+        f.recentHead = label(ns.FIELD_FONT); f.recentHead:SetPoint("TOPLEFT", f, "TOPLEFT", 16, -72)
+        f.recentHead:SetText("最近冒險夥伴"); f.recentHead:SetTextColor(1, 0.82, 0)
+        f.recent = label(); f.recent:SetPoint("TOPLEFT", f, "TOPLEFT", 16, -98); f.recent:SetWidth(UI.INVITE_W - 32)
+        -- 打名字.
+        f.nameHead = label(ns.FIELD_FONT); f.nameHead:SetPoint("TOPLEFT", f, "TOPLEFT", 16, -128)
+        f.nameHead:SetText("打名字"); f.nameHead:SetTextColor(1, 0.82, 0)
+        f.name = T.editBox(f, 240, 28)
+        f.name:SetPoint("TOPLEFT", f, "TOPLEFT", 16, -154)
+        f.nameGo = O.textButton(f, tex("invite", 18) .. " 邀請", function() UI.invitePerson(f.v, f.name:GetText()) end, 90)
+        f.nameGo:SetPoint("LEFT", f.name, "RIGHT", 8, 0)
+        f.nameGo.fieldNamed = "打名字 邀請"
+        f.nameTell = O.textButton(f, "密語", function()
+            local c = A().inviteCheck(f.v, f.name:GetText())
+            if c.why == "ambiguous" then UI.inviteSay(UI.whyText(c))
+            elseif c.name and c.name ~= "" and c.why ~= "self" then
+                local okW, how = A().openWhisper(A().whisperTarget(c), A().inviteWhisperText(f.v))
+                UI.inviteSay(A().WHISPER_SAY[okW and how or "fail"])
+            end
+        end, 70)
+        f.nameTell:SetPoint("LEFT", f.nameGo, "RIGHT", 8, 0)
+        f.nameWhy = label(); f.nameWhy:SetPoint("LEFT", f.nameTell, "RIGHT", 10, 0); f.nameWhy:SetWidth(180)
+        f.name:SetScript("OnTextChanged", function() f.drawName() end)
+        f.name:SetScript("OnEnterPressed", function(self) self:ClearFocus(); UI.invitePerson(f.v, self:GetText()) end)
+        -- 公會名冊.
+        f.rosterHead = label(ns.FIELD_FONT); f.rosterHead:SetPoint("TOPLEFT", f, "TOPLEFT", 16, -196)
+        f.rosterHead:SetText("公會名冊"); f.rosterHead:SetTextColor(1, 0.82, 0)
+        f.search = T.editBox(f, 200, 28)
+        f.search:SetPoint("TOPLEFT", f, "TOPLEFT", 110, -190)
+        f.search:SetScript("OnTextChanged", function() f.page = 1; f.drawRoster() end)
+        f.searchHint = label(); f.searchHint:SetPoint("LEFT", f.search, "RIGHT", 8, 0); f.searchHint:SetText("搜尋名字")
+        f.rows = {}
+        for i = 1, UI.INVITE_ROWS do
+            local r = CreateFrame("Frame", nil, f)
+            r:SetSize(UI.INVITE_W - 32, UI.INVITE_ROW_H)
+            r:SetPoint("TOPLEFT", f, "TOPLEFT", 16, -226 - (i - 1) * UI.INVITE_ROW_H)
+            r.bg = r:CreateTexture(nil, "BACKGROUND"); r.bg:SetAllPoints()
+            T.stripe(r.bg, i)
+            r.name = r:CreateFontString(nil, "ARTWORK", ns.LABEL_FONT)
+            r.name:SetPoint("LEFT", r, "LEFT", 6, 0); r.name:SetWidth(170); r.name:SetJustifyH("LEFT"); r.name:SetWordWrap(false)
+            r.note = r:CreateFontString(nil, "ARTWORK", ns.LABEL_FONT)
+            r.note:SetPoint("LEFT", r, "LEFT", 180, 0); r.note:SetWidth(320); r.note:SetJustifyH("LEFT"); r.note:SetWordWrap(false)
+            r.go = O.textButton(r, "", function(self)
+                if self.mode == "uninvite" then UI.uninvite(f.v, self.a) else UI.invitePerson(f.v, { a = self.a }) end
+            end, 90, 90)
+            r.go:SetPoint("RIGHT", r, "RIGHT", -4, 0)
+            f.rows[i] = r
+        end
+        f.prev = O.textButton(f, "上一頁", function() f.page = math.max(1, f.page - 1); f.drawRoster() end, 80)
+        f.next = O.textButton(f, "下一頁", function() f.page = math.min(f.pages, f.page + 1); f.drawRoster() end, 80)
+        f.pageText = label()
+        local y = -226 - UI.INVITE_ROWS * UI.INVITE_ROW_H - 8
+        f.prev:SetPoint("TOPLEFT", f, "TOPLEFT", 16, y)
+        f.pageText:SetPoint("LEFT", f.prev, "RIGHT", 10, 0)
+        f.next:SetPoint("LEFT", f.pageText, "RIGHT", 10, 0)
+        f.say = label(); f.say:SetPoint("TOPLEFT", f, "TOPLEFT", 16, y - 40); f.say:SetWidth(UI.INVITE_W - 32)
+        f.page, f.pages = 1, 1
+        function f.drawName()
+            local c = A().inviteCheck(f.v, f.name:GetText())
+            local typed = c.name and c.name ~= ""
+            -- §5.2: not in the guild: 邀請 grey with its reason; 密語 stays.
+            ns.Widgets.setEnabled(f.nameGo, typed and (c.can or false))
+            ns.Widgets.setEnabled(f.nameTell, typed and c.why ~= "self" and c.why ~= "closed" and c.why ~= "ambiguous")
+            if not typed then f.nameWhy:SetText("")
+            elseif c.can then f.nameWhy:SetText(UI.inviteNote(f.v, c))
+            elseif c.why == "ambiguous" then f.nameWhy:SetText("請打完整名字"); UI.inviteSay(UI.whyText(c))
+            else f.nameWhy:SetText(c.why == "unknown" and "" or (A().INVITE_WHY[c.why] or "")) end
+            return c
+        end
+        function f.drawRoster()
+            local list = UI.inviteRoster(f.v, f.search:GetText())
+            f.list = list
+            f.pages = math.max(1, math.ceil(#list / UI.INVITE_ROWS))
+            f.page = math.min(math.max(1, f.page), f.pages)
+            f.pageText:SetText(string.format("%d／%d 頁（%d 人）", f.page, f.pages, #list))
+            ns.Widgets.setEnabled(f.prev, f.page > 1)
+            ns.Widgets.setEnabled(f.next, f.page < f.pages)
+            for i, r in ipairs(f.rows) do
+                local x = list[(f.page - 1) * UI.INVITE_ROWS + i]
+                if x then
+                    local c = A().inviteCheck(f.v, { a = x.a })
+                    local cc = Icons.classColor(x.m.classToken)
+                    r.name:SetText(ns.shortName(x.m.name))
+                    r.name:SetTextColor(cc[1], cc[2], cc[3])
+                    r.note:SetText((x.m.online and "在線" or "離線") .. "，" .. UI.inviteNote(f.v, c)
+                        .. ((not c.can and c.why ~= "invited" and c.why ~= "already") and ("，" .. (A().INVITE_WHY[c.why] or "")) or ""))
+                    r.go.a = x.a
+                    if c.why == "invited" then
+                        r.go.mode = "uninvite"; r.go:SetText(tex("no", 18) .. " 撤回"); ns.Widgets.setEnabled(r.go, true)
+                    else
+                        r.go.mode = "invite"; r.go:SetText(tex("invite", 18) .. " 邀請"); ns.Widgets.setEnabled(r.go, c.can or false)
+                    end
+                    r.x = x
+                    r:Show()
+                else r.x = nil; r:Hide() end
+            end
+        end
+        function f.draw()
+            local v = A().get(f.v.id) or f.v
+            f.v = v
+            f.title:SetText(tex("invite", 20) .. " 邀請到冒險單：" .. plainDest(v))
+            f.count:SetText(string.format("未回應的邀請 %d／上限 %d（剩餘座位＋%d）", #(v.invited or {}), A().inviteLimit(v), A().INVITE_EXTRA))
+            local recent = A().recentPartners()
+            f.recent:SetText(#recent == 0 and UI.INVITE_RECENT_EMPTY or "")
+            f.drawName()
+            f.drawRoster()
+        end
+        f:Hide()
+        inviteWin = f
+    end
+    local f = inviteWin
+    f.v, f.page = v, 1
+    f.name:SetText(""); f.search:SetText("")
+    f.say:SetText("")
+    f.draw()
+    local h = 226 + UI.INVITE_ROWS * UI.INVITE_ROW_H + 80
+    f:SetSize(UI.INVITE_W, h)
+    f:ClearAllPoints()
+    f:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
+    UI.fitScreen(f, UI.INVITE_W, h)
+    f:Show()
+    return f
+end
+function UI.inviteFrame() return inviteWin end

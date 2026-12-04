@@ -9,7 +9,7 @@
 --   page (看地圖), so that button still shows where it is. Only this client
 --   is affected.
 -- GF-007-E: the time left in small outlined words under each pin (「7 分」,
--- 「<1 分」, 「不明」, 「時間到」: Camp.fireTime), above it when that place is
+-- 「<1 分」: Camp.fireTime), above it when that place is
 -- taken by another pin or its words, not shown when both are (the tooltip
 -- still has it). The words are the pin's own child, so they grow and shrink
 -- with the map exactly as the pins do and keep their places among them.
@@ -28,7 +28,6 @@ M.COLOR = { 1.00, 0.55, 0.10 }
 M.FOCUS_COLOR = { 0.30, 1.00, 0.30 }
 M.LABEL_H = 14 -- the words' height on the canvas (GameFontHighlightSmall, 12 px)
 M.LABEL_COLOR = { 1.00, 0.82, 0.00 }
-M.LABEL_FAINT = { 0.80, 0.80, 0.80 }
 
 local function fn(t, k) return type(t) == "table" and type(t[k]) == "function" end
 local function call(f, ...)
@@ -57,7 +56,8 @@ local function tooltip(self)
     GameTooltip:AddLine(str(d.name) .. " 的營火", 1, 0.82, 0)
     GameTooltip:AddLine(ns.Camp.fireTimeText(d), 1, 1, 1)
     GameTooltip:AddLine(ns.Camp.fireTimeWhy(d), 0.8, 0.8, 0.8, true) -- GF-007-E
-    if d.tier and ns.Camp.TIER_TEXT[d.tier] then GameTooltip:AddLine(ns.Camp.TIER_TEXT[d.tier], 1, 1, 1) end
+    local tierName = d.tier and ns.Camp.tierName(d.tier) -- GF-007-G: the game's name
+    if tierName then GameTooltip:AddLine(tierName, 1, 1, 1) end
     if d.objects and #d.objects > 0 then GameTooltip:AddLine("這個營地有：" .. ns.Camp.objectNames(d.objects), 1, 1, 1, true) end
     GameTooltip:Show()
 end
@@ -171,10 +171,10 @@ function M.placeLabels(n)
     local now = ns.Camp.now()
     for i = 1, n do
         local p = pins[i]
-        local kind, _, text = ns.Camp.fireTime(p.fire, now)
+        local _, _, text = ns.Camp.fireTime(p.fire, now)
         local fs = p.label
         fs:SetText(text)
-        local c = kind == "left" and M.LABEL_COLOR or M.LABEL_FAINT
+        local c = M.LABEL_COLOR -- GF-007-G: always a placer's estimate
         if fs.SetTextColor then fs:SetTextColor(c[1], c[2], c[3]) end
         local lw = M.labelWidth(fs) / 2
         local below = { l = p.px - lw, r = p.px + lw, t = p.py - half, b = p.py - half - M.LABEL_H }

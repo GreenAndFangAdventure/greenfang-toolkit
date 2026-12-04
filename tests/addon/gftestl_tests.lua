@@ -953,20 +953,21 @@ return function(T)
         C.mapName = function(id) return MAPS[id] or ("地圖 " .. tostring(id)) end
         C.fires = function()
             local out = {}
-            local kinds = { { estimate = now + 7 * 60 + 30 }, { estimate = now + 30 }, { pastEstimate = now - 60 }, {} }
+            -- GF-007-G: every fire is a placer's (no 「估計時間到了」 or 「不明（他沒放）」).
+            local kinds = { { estimate = now + 7 * 60 + 30 }, { estimate = now + 30 }, { estimate = now + 59 * 60 }, { estimate = now + 13 * 60 + 30 } }
             for i = 1, C.MAX_ROWS do
                 local k = kinds[(i - 1) % #kinds + 1]
                 out[i] = { a = "Player-0000-0000" .. string.format("%04d", i), authors = {},
                     names = i % 2 == 1 and NAMES or { NAMES[1] }, name = i % 2 == 1 and (NAMES[1] .. " 等 3 人") or NAMES[1],
                     mapID = 1400 + (i - 1) % 3 + 1, x = 500, y = 500, endAt = now + 450, estimate = k.estimate,
-                    pastEstimate = k.pastEstimate, objects = {}, tier = 1 }
+                    objects = {}, tier = 1 }
             end
             return out
         end
         U.wide = false
         U.refresh()
         checkAll(p, "營地 GF-007-E", { mouse = true, buttons = 3, min = 20 })
-        local want = { "約剩 7 分", "不到 1 分", "估計時間到了", "不明（他沒放）" }
+        local want = { "約剩 7 分", "不到 1 分", "約剩 59 分", "約剩 13 分" }
         for i, row in ipairs(U.widgets.rows) do
             ok(row:IsShown(), "row " .. i)
             eq(row.time:GetText(), want[(i - 1) % 4 + 1], "row " .. i .. " time")

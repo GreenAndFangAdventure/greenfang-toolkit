@@ -59,7 +59,7 @@ N.MODULES = {
     { key = "order_status", text = "委託狀態改變", tip = "對方接單、交貨、放棄、退回、成交或取消我的委託" },
     { key = "order_remind", text = "委託逾期／可結案", tip = "委託太久沒有進展，或交貨滿 14 天可以結案" }, -- GF-014-05
     { key = "adv_signup", text = "有人報名我的冒險單", tip = "我開的冒險單有人報名或接受邀請" },
-    { key = "adv_result", text = "錄取／遞補／邀請", tip = "隊長錄取、邀請或移出我，或我從候補遞補上" },
+    { key = "adv_result", text = "錄取／遞補／邀請", tip = "隊長錄取、邀請或移出我、撤回給我的邀請，或我從候補遞補上" },
     { key = "adv_final", text = "冒險單定案或取消", tip = "我報名的冒險單定案了時間，或被取消" },
     -- GF-014-05: the time and leader reminders the ❗ already shows.
     { key = "adv_update", text = "冒險單改內容或結束", tip = "隊長改了我報名的冒險單，或冒險單過期、未成行（成行不通知）" },

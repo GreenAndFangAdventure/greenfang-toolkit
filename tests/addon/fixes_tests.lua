@@ -108,6 +108,13 @@ return function(T)
         ok(sentOf("GFTKP") >= 1, "one went out")
         local hidden = wow.systemMessage(string.format(ERR_CHAT_PLAYER_NOT_FOUND_S, "測試乙"))
         ok(hidden, "'No player named ...' hidden")
+        if NAME[B] ~= "測試乙" then
+            -- GF-001-D28: 「測試乙」 is tried first; then the name as heard.
+            wow.advance(3)
+            local last = wow.state.sent[#wow.state.sent]
+            eq(last.target, NAME[B], "next: the name as heard")
+            ok(wow.systemMessage(string.format(ERR_CHAT_PLAYER_NOT_FOUND_S, NAME[B])), "hidden too")
+        end
         eq(L:queued(), 0, "the rest dropped")
     end)
 

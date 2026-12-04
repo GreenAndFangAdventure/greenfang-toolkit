@@ -12,7 +12,7 @@ return function(T)
     local B = "0000-0000000B"
     local NEW = {
         { "thanes", "族長之廳", 13, 18 }, { "lordr", "羅德隆廢墟", 15, 20 },
-        { "excav", "挖掘場", 24, 29 }, { "dalaran", "達拉然城", 28, 33 },
+        { "excav", "挖掘場：濕地", 24, 29 }, { "dalaran", "達拉然城", 28, 33 },
         { "drowned", "沉沒之城", 35, 40 }, { "kroldok", "克羅多克要塞", 40, 45 },
         { "alcaz", "奧卡茲監獄", 48, 53 }, { "blackmaw", "黑喉要塞", 55, 60 },
         { "shaper", "塑造者殿堂", 58, 60 },
@@ -118,7 +118,7 @@ return function(T)
             inside(n[2], nil)
             eq(ids(Adv.currentDungeon()), n[1], "by name, no ID: " .. n[2])
         end
-        inside("監獄", nil); eq(ids(Adv.currentDungeon()), "stk", "監獄 alone: the Stockades, not 奧卡茲監獄")
+        inside("暴風城監獄", nil); eq(ids(Adv.currentDungeon()), "stk", "暴風城監獄: the Stockades, not 奧卡茲監獄")
         inside("x", 34); eq(ids(Adv.currentDungeon()), "stk", "the Stockades by ID")
         inside("奧卡茲監獄", 34); eq(ids(Adv.currentDungeon()), "stk", "an ID match comes first")
         inside("達拉然", nil); eq(ids(Adv.currentDungeon()), "dalaran", "a shorter form of 達拉然城")
@@ -173,5 +173,39 @@ return function(T)
         ns = login()
         peer(ns, B, "T", { ticket("t1", "thanes", t - 60) })
         eq(ns.AdventureUI.destText(ns.Adventure.get("t1")), "族長之廳", "new client: the name")
+    end)
+
+    -- GF-002-K2 (owner 2026-12-04): the names as the zh-TW client writes them
+    -- (foreverchanges.pro and wowf.io agree); ids, levels and the wire unchanged.
+    test("GF-002-K2 1 five names follow the game; ids and levels unchanged; found inside by name", function()
+        local ns = login()
+        local Data, Adv = ns.AdventureData, ns.Adventure
+        local want = {
+            { "bfd", "黑澗深淵", "黑澗淵", 24, 32, 48 }, { "stk", "暴風城監獄", "監獄", 24, 32, 34 },
+            { "excav", "挖掘場：濕地", "挖掘場", 24, 29, nil }, { "st", "沉沒的神廟", "神廟", 50, 56, 109 },
+            { "sma", "血色修道院：軍械庫", "軍械庫", 32, 42, 189 },
+        }
+        for _, w in ipairs(want) do
+            local d = Data.byId[w[1]]
+            eq(d.name, w[2], "name " .. w[1]); eq(d.short, w[3], "short " .. w[1])
+            eq(d.min .. "-" .. d.max, w[4] .. "-" .. w[5], "levels unchanged " .. w[1]); eq(d.instance, w[6], "ID unchanged " .. w[1])
+        end
+        for _, d in ipairs(Data.DUNGEONS) do
+            for _, old in ipairs({ "黑暗深淵", "黑暗淵", "阿塔哈卡神廟", "武器庫" }) do
+                ok(not d.name:find(old, 1, true) and d.short ~= old, "old name gone: " .. old .. " in " .. d.id)
+            end
+        end
+        -- Inside, with no usable ID: the client's names.
+        local function at(name) inside(name, nil); return ids(Adv.currentDungeon()) end
+        eq(at("黑澗深淵"), "bfd", "黑澗深淵"); eq(at("暴風城監獄"), "stk", "暴風城監獄")
+        eq(at("沉沒的神廟"), "st", "沉沒的神廟 (not 沉沒之城)"); eq(at("沉沒之城"), "drowned", "沉沒之城 (not the temple)")
+        eq(at("挖掘場：濕地"), "excav", "挖掘場：濕地"); eq(at("挖掘場"), "excav", "挖掘場 alone")
+        eq(at("血色修道院"), "smg,sml,sma,smc", "the SM wings")
+        inside("x", 34); eq(ids(Adv.currentDungeon()), "stk", "the Stockades by ID")
+        outside()
+        -- A ticket for st (an id every version knows) shows the new name.
+        local id = Adv.open({ dungeon = "st", leaderRole = "d" })
+        eq(ns.AdventureUI.destText(Adv.get(id)), "沉沒的神廟", "row name")
+        eq(Data.short("sma"), "軍械庫", "short on a row")
     end)
 end
