@@ -1266,6 +1266,7 @@ Adv.INVITE_WHY = {
     invited = "已經邀請了，等對方回應",
     already = "已經在這張冒險單上",
     limit = "未回應的邀請太多了，請先撤回幾個",
+    ambiguous = "有好幾位會友叫這個名字，請打完整名字（名字 姓氏）",
 }
 Adv.REACH_NAME = { yes = "有裝工具箱", maybe = "不確定有沒有裝工具箱", no = "不是公會成員" }
 Adv.ROLE_WORD = { t = "坦克", h = "補師", d = "輸出" }
@@ -1290,27 +1291,38 @@ function Adv.canInviteTo(v)
         and (v.state == "open" or v.state == "final")
 end
 
--- A guild member by name: the full name ("名字-伺服器") first, else the only one
--- with that name (without the server). Returns member, author.
+-- A guild member by name. Forever names are 「名字 姓氏」 (the roster: 「名字 姓氏-伺服器」).
+-- Best match first: the full name, the name without the server, then only the
+-- 名字 (the first word). Returns member, author; or nil, nil, the names that
+-- matched when more than one did (GF-021-B review: ask for the whole name).
 function Adv.findMember(name)
     name = str(name):match("^%s*(.-)%s*$")
     if name == "" then return nil end
     local snap = ns.Roster and ns.Roster.current and ns.Roster.current()
     if not (snap and snap.members) then return nil end
-    local key, short = ns.keyName(name), ns.keyName(ns.shortName(name))
+    local key = ns.keyName(name)
     local hasRealm = name:find("-", 1, true) ~= nil
-    local found, count
+    local tiers = { {}, {}, {} } -- full, without the server, 名字 only
     for _, m in ipairs(snap.members) do
         local a = m.guid and S().authorOf(m.guid)
         if a then
-            if ns.keyName(m.name) == key then return m, a end
-            if not hasRealm and ns.keyName(ns.shortName(m.name)) == short then
-                count = (count or 0) + 1
-                found = found or { m, a }
+            local short = ns.keyName(ns.shortName(m.name))
+            if ns.keyName(m.name) == key then tiers[1][#tiers[1] + 1] = { m, a }
+            elseif not hasRealm and short == key then tiers[2][#tiers[2] + 1] = { m, a }
+            elseif not hasRealm and not key:find("%s") and short:match("^(%S+)%s") == key then
+                tiers[3][#tiers[3] + 1] = { m, a }
             end
         end
     end
-    if count == 1 then return found[1], found[2] end
+    for _, list in ipairs(tiers) do
+        if #list == 1 then return list[1][1], list[1][2] end
+        if #list > 1 then
+            local names = {}
+            for _, x in ipairs(list) do names[#names + 1] = ns.shortName(x[1].name) end
+            table.sort(names)
+            return nil, nil, names
+        end
+    end
     return nil
 end
 
@@ -1353,8 +1365,10 @@ function Adv.inviteCheck(v, who, t)
         out.name = (m and m.name) or who.name
     else
         out.name = str(who):match("^%s*(.-)%s*$")
-        m, a = Adv.findMember(out.name)
+        local same
+        m, a, same = Adv.findMember(out.name)
         if m then out.name = m.name end
+        if same then out.why, out.same = "ambiguous", same; return out end
     end
     out.a, out.member = a, m
     if not out.name or out.name == "" then out.why = "unknown"; return out end
@@ -1418,18 +1432,37 @@ function Adv.whisperTarget(c)
     if c and c.member and S().whisperName then name = S().whisperName(name) or name end
     return name
 end
--- Put 「/w 名字 句子」 in the chat box; never sends it (the player presses Enter).
+-- Open a whisper to name with text in the box; never sends it (the player
+-- presses Enter). GF-021-B review: Forever names have a space (「名字 姓氏」), so
+-- the game's SendTellWithMessage first (as OrdersUI.whisperOther); 「/w 名字 句子」
+-- only for a name without a space (the game would cut it at the space); last,
+-- only the whisper box (no sentence). Returns true and "text" / "name", or false.
+local function chatFn(modern, legacy)
+    if type(ChatFrameUtil) == "table" and type(ChatFrameUtil[modern]) == "function" then return ChatFrameUtil[modern] end
+    if type(_G[legacy]) == "function" then return _G[legacy] end
+    return nil
+end
 Adv.lastWhisper = nil
 function Adv.openWhisper(name, text)
-    name = str(name)
-    if name == "" or name:find("%s") then return false end
-    local line = "/w " .. name .. " " .. str(text)
-    Adv.lastWhisper = { name = name, text = str(text), line = line }
-    if type(ChatFrame_OpenChat) == "function" then
-        return (pcall(ChatFrame_OpenChat, line)) and true or false
+    name, text = str(name):match("^%s*(.-)%s*$"), str(text)
+    if name == "" then return false end
+    Adv.lastWhisper = { name = name, text = text }
+    local withText = chatFn("SendTellWithMessage", "ChatFrame_SendTellWithMessage")
+    if withText and pcall(withText, name, text) then return true, "text" end
+    if not name:find("%s") then
+        local open = chatFn("OpenChat", "ChatFrame_OpenChat")
+        if open and pcall(open, "/w " .. name .. " " .. text) then return true, "text" end
     end
+    local tell = chatFn("SendTell", "ChatFrame_SendTell")
+    if tell and pcall(tell, name) then return true, "name" end
     return false
 end
+-- What to say after Adv.openWhisper (plain words for the owner).
+Adv.WHISPER_SAY = {
+    text = "密語已打好，請自己按 Enter 送出（按 ESC 不送）",
+    name = "已打開密語框，但沒辦法幫你填好句子，請自己打字後按 Enter",
+    fail = "這個遊戲版本打不開密語框，請自己用 /w 加名字密語對方",
+}
 
 -- Invite after Adv.inviteCheck (the UI asks first when c.refused): the
 -- invitation (yes / maybe), and the ready whisper (maybe / no).
@@ -1449,7 +1482,8 @@ function Adv.invitePerson(v, c, slots)
         if not okI then return res end
     end
     if c.whisper and (c.can or c.why == "not-member") then
-        res.whisper = Adv.openWhisper(Adv.whisperTarget(c), Adv.inviteWhisperText(v))
+        local okW, how = Adv.openWhisper(Adv.whisperTarget(c), Adv.inviteWhisperText(v))
+        res.whisper, res.whisperHow = okW, okW and how or "fail"
     end
     return res
 end
