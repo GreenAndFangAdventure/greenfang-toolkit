@@ -1971,8 +1971,8 @@ test("D18 roster: icon + skill points, primary then secondary, － without data"
     -- Own icons are the file IDs GetProfessionInfo returns.
     eq(rowTexts(own), "136241:34|136248:50|135966:10|136245:20|133971:1", "own: primary first, then secondary")
     local peer = rowFor(ns, PEER)
-    eq(rowTexts(peer), "Trade_Mining:300|Trade_BlackSmithing:280|Trade_Fishing:150|INV_Misc_Food_15:90|Spell_Holy_SealOfSacrifice:75",
-        "peer: every profession fits as icon + points")
+    eq(rowTexts(peer), "Trade_Mining:300|Trade_BlackSmithing:280|Spell_Holy_SealOfSacrifice:75|Trade_Fishing:150|INV_Misc_Food_15:90",
+        "peer: every profession fits as icon + points (GF-ROSTER-PROF: 急救, 釣魚, 烹飪 in their own slots)")
     eq(peer.profSlots[3].label._color[1], 0.72, "secondary points in the secondary colour")
     eq(peer._h, 36, "GF-UI-B: 36 px rows")
     eq(rowTexts(rowFor(ns, "測試丙-測試伺服器")), "Trade_Tailoring|Trade_Engraving", "names only: icons without points")
@@ -2000,21 +2000,21 @@ test("D18 roster: a reused row measures its new text in full (the 0.9.2 「剝�
     -- Same row, longer content each time: no data -> peer -> names only -> icons missing (text).
     wow.state.missingFiles = {}
     ns.UI.fillRow(row, members[PEER])
-    eq(rowTexts(row), "Trade_Mining:300|Trade_BlackSmithing:280|Trade_Fishing:150|INV_Misc_Food_15:90|Spell_Holy_SealOfSacrifice:75", "peer after no data")
+    eq(rowTexts(row), "Trade_Mining:300|Trade_BlackSmithing:280|Spell_Holy_SealOfSacrifice:75|Trade_Fishing:150|INV_Misc_Food_15:90", "peer after no data")
     for _, path in pairs(ns.Icons.PROFESSION) do wow.state.missingFiles[path] = true end
     ns.UI.fillRow(row, members["測試丁-測試伺服器"])
     ns.UI.fillRow(row, members["測試丙-測試伺服器"])
     eq(rowTexts(row), "裁縫|附魔", "no icon in the client: the name instead")
     ns.UI.fillRow(row, members[PEER])
-    -- GF-UI-B: 16 px text: four fit, 急救 is left to the tooltip.
-    eq(rowTexts(row), "採礦 300|鍛造 280|釣魚 150|烹飪 90", "no icon: name and points")
+    -- GF-ROSTER-PROF: no icon: the name alone in its fixed slot (points in the tooltip).
+    eq(rowTexts(row), "採礦|鍛造|急救|釣魚|烹飪", "no icon: the names")
     for k, s in ipairs(row.profSlots) do
         ok(not s.label:IsTruncated(), "slot " .. k .. " not cut: " .. s.label:GetText())
     end
     wow.state.missingFiles = nil
 end)
 
-test("D18 roster: secondary professions only while they fit; hidden primaries are counted", function()
+test("D18 roster: a third primary (old data) is counted as +N (GF-ROSTER-PROF: fixed slots)", function()
     wow.reset({ player = crafter() })
     local ns = wow.login(ADDON_DIR)
     sendFrom(ns, PEER, peerData())
@@ -2022,21 +2022,114 @@ test("D18 roster: secondary professions only while they fit; hidden primaries ar
     local peer = rowFor(ns, PEER)
     local member
     for _, m in ipairs(ns.Roster.current().members) do if m.name == PEER then member = m end end
-    local width = peer.profW
-    peer.profW = 120 -- GF-UI-B: 2 icons with 3 digits fit (54 + 8 + 54), a third does not
-    ns.UI.fillRow(peer, member)
-    eq(rowTexts(peer), "Trade_Mining:300|Trade_BlackSmithing:280", "secondaries left to the tooltip, not counted")
     sendFrom(ns, PEER, peerData({ professions = {
         { name = "採礦", skillLineID = 186, rank = 300, max = 300 },
         { name = "鍛造", skillLineID = 164, rank = 280, max = 300 },
         { name = "工程學", skillLineID = 202, rank = 5, max = 75 },
         { name = "釣魚", skillLineID = 356, rank = 150, max = 225 } } }), "a2")
-    peer.profW = 80
     ns.UI.fillRow(peer, member)
-    eq(rowTexts(peer), "Trade_Mining:300|+2", "room kept for +N while primaries remain")
-    peer.profW = width
+    eq(rowTexts(peer), "Trade_Mining:300|Trade_BlackSmithing:280|Trade_Fishing:150|+1", "two primaries, 釣魚 in its slot, +1")
+    local L = ns.UI.profSlotLayout(peer)
+    eq(peer.profMore._points[1][4], peer.profX + L.x[5], "+N in the empty 烹飪 slot")
+    ok(not peer.profSlots[3].icon:IsShown() and not peer.profSlots[5].icon:IsShown(), "急救 and 烹飪 slots empty")
+end)
+
+-- GF-ROSTER-PROF (owner 2026-12-05, 0.16.45 screenshot): the icons follow
+-- no points width any more: 主專業 1, 主專業 2, 急救, 釣魚, 烹飪 each at a
+-- fixed place; an unlearnt profession leaves its slot empty.
+local function slotIconX(row, k)
+    local s = row.profSlots[k]
+    if not s.icon:IsShown() then return nil end
+    return s.icon._points[1][4] - row.profX
+end
+
+test("GF-ROSTER-PROF roster: five fixed slots, the same x on every row whatever the points", function()
+    wow.reset({ player = crafter() })
+    local ns = wow.login(ADDON_DIR)
+    sendFrom(ns, PEER, peerData())
+    ns.Framework.open("roster")
+    local peer = rowFor(ns, PEER)
+    local L = ns.UI.profSlotLayout(peer)
+    -- Mock 16 px font: "300" is 24 px; a slot is 28 + 2 + 24 = 54; 5 × 54 = 270
+    -- of the 296 px column; 26 px left: gaps of 6 and 2 more before 急救.
+    eq(L.digitsW, 24, "\"300\" measured in the label font")
+    eq(L.slotW, 54, "slot = icon + gap + \"300\"")
+    eq(L.gap, 6, "gaps shrunk from 8 to fit")
+    eq(L.groupGap, 2, "a little more before the secondaries")
+    eq(table.concat(L.x, ","), "0,60,122,182,242", "slot x")
+    ok(L.x[5] + L.slotW <= peer.profW, "five slots fit the 專業 column (no other column changed)")
+    eq(peer.profW, 296, "column width unchanged")
+    local member
+    for _, m in ipairs(ns.Roster.current().members) do if m.name == PEER then member = m end end
+    for k = 1, 5 do eq(slotIconX(peer, k), L.x[k], "full row: slot " .. k) end
+    -- 1 / 20 / 255 points (the owner's screenshot): same places; 急救 not learnt, its slot empty.
+    sendFrom(ns, PEER, peerData({ professions = {
+        { name = "採礦", skillLineID = 186, rank = 1, max = 75 },
+        { name = "鍛造", skillLineID = 164, rank = 20, max = 75 },
+        { name = "烹飪", skillLineID = 185, rank = 255, max = 300 },
+        { name = "釣魚", skillLineID = 356, rank = 1, max = 75 } } }), "b2")
     ns.UI.fillRow(peer, member)
-    eq(rowTexts(peer), "Trade_Mining:300|Trade_BlackSmithing:280|Trade_Engineering:5|Trade_Fishing:150", "full width again")
+    eq(rowTexts(peer), "Trade_Mining:1|Trade_BlackSmithing:20|Trade_Fishing:1|INV_Misc_Food_15:255", "points kept")
+    eq(slotIconX(peer, 1), L.x[1], "主專業 1 in place")
+    eq(slotIconX(peer, 2), L.x[2], "主專業 2 in place after a 1-digit primary")
+    eq(slotIconX(peer, 3), nil, "急救 not learnt: slot empty")
+    eq(peer.profSlots[3].entry, nil, "empty slot: no tooltip / click")
+    eq(slotIconX(peer, 4), L.x[4], "釣魚 in its own slot")
+    eq(slotIconX(peer, 5), L.x[5], "烹飪 in its own slot (listed before 釣魚 in the data)")
+    -- The hover follows the fixed slots.
+    eq(ns.UI.slotAt(peer, peer.profX + L.x[5] + 1), peer.profSlots[5], "cursor over 烹飪")
+    eq(ns.UI.slotAt(peer, peer.profX + L.x[3] + 1), nil, "cursor over the empty 急救 slot: none")
+end)
+
+test("GF-ROSTER-PROF roster: only secondaries, one primary, names only", function()
+    wow.reset({ player = crafter() })
+    local ns = wow.login(ADDON_DIR)
+    sendFrom(ns, PEER, peerData({ professions = {
+        { name = "急救", skillLineID = 129, rank = 300, max = 300 } } }))
+    ns.Framework.open("roster")
+    local peer = rowFor(ns, PEER)
+    local L = ns.UI.profSlotLayout(peer)
+    local member
+    for _, m in ipairs(ns.Roster.current().members) do if m.name == PEER then member = m end end
+    eq(rowTexts(peer), "Spell_Holy_SealOfSacrifice:300", "only 急救")
+    for _, k in ipairs({ 1, 2, 4, 5 }) do eq(slotIconX(peer, k), nil, "slot " .. k .. " empty") end
+    eq(slotIconX(peer, 3), L.x[3], "急救 stays in the 急救 slot (not moved to the left)")
+    sendFrom(ns, PEER, peerData({ professions = {
+        { name = "裁縫", skillLineID = 197, rank = 120, max = 150 },
+        { name = "烹飪", skillLineID = 185, rank = 5, max = 75 } } }), "c2")
+    ns.UI.fillRow(peer, member)
+    eq(slotIconX(peer, 1), L.x[1], "one primary: slot 1")
+    eq(slotIconX(peer, 2), nil, "主專業 2 empty")
+    eq(slotIconX(peer, 5), L.x[5], "烹飪 slot")
+    -- Names only (guild roster, no points): the same slots, icons alone.
+    local named = rowFor(ns, "測試丙-測試伺服器")
+    eq(rowTexts(named), "Trade_Tailoring|Trade_Engraving", "names only")
+    eq(slotIconX(named, 1), L.x[1], "names only: slot 1")
+    eq(slotIconX(named, 2), L.x[2], "names only: slot 2")
+end)
+
+test("GF-ROSTER-PROF roster: three-digit points fit their slot, never under the next icon", function()
+    wow.reset({ player = crafter() })
+    local ns = wow.login(ADDON_DIR)
+    sendFrom(ns, PEER, peerData({ professions = {
+        { name = "採礦", skillLineID = 186, rank = 300, max = 300 },
+        { name = "鍛造", skillLineID = 164, rank = 300, max = 300 },
+        { name = "急救", skillLineID = 129, rank = 300, max = 300 },
+        { name = "釣魚", skillLineID = 356, rank = 300, max = 300 },
+        { name = "烹飪", skillLineID = 185, rank = 300, max = 300 } } }))
+    ns.Framework.open("roster")
+    local peer = rowFor(ns, PEER)
+    local L = ns.UI.profSlotLayout(peer)
+    for k = 1, 5 do
+        local s = peer.profSlots[k]
+        eq(s.label:GetText(), "300", "slot " .. k .. " shows 300")
+        ok(not s.label:IsTruncated(), "slot " .. k .. " not cut")
+        local right = s.label._points[1][4] + s.label:GetStringWidth()
+        ok(right <= peer.profX + L.x[k] + L.slotW, "slot " .. k .. " points inside the slot")
+        if k < 5 then ok(right < peer.profX + L.x[k + 1], "slot " .. k .. " ends before the next icon") end
+    end
+    ok(peer.profX + L.x[5] + L.slotW <= peer.profX + peer.profW, "inside the 專業 column")
+    for _, t in ipairs(wow.allTexts()) do ok(not t:find("…", 1, true), "no ellipsis: " .. t) end
 end)
 
 test("D18 roster: sorting by 專業技能 still uses the profession names", function()
@@ -3904,7 +3997,7 @@ test("D19 roster tooltips: one profession over its icon, short member tooltip el
     eq(ns.UI.slotAt(peer, smith.x1 + 3), nil, "between icons: none")
     ns.UI.showRowTooltip(peer, smith)
     eq(tipText(), "鍛造\n280 / 300\n配方 2 個", "that profession only")
-    ns.UI.showRowTooltip(peer, peer.profSlots[3])
+    ns.UI.showRowTooltip(peer, peer.profSlots[4]) -- GF-ROSTER-PROF: 釣魚 is slot 4
     eq(tipText(), "釣魚\n150 / 225", "fishing: name and rank / max")
     ns.UI.showRowTooltip(peer, nil)
     local tip = ns.UI.rosterCardText() -- GF-UI-I: the member tooltip is a card
