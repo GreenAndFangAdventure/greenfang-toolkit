@@ -96,7 +96,17 @@ Share.CAPABLE_KEEP = 600          -- a w2 mark is trusted this long
 Share.TARGET_FRESH = 120          -- only whisper someone heard from this recently
 Share.MAX_QUEUE = 300             -- queued replies beyond this are dropped
 Share.MAX_PER_TARGET = 60         -- queued whispers per member
-Share.GONE_HIDE = 30              -- seconds a "player not found" may follow our whisper
+-- GF-001-D28: was 30. On this realm the "No player named" line comes about
+-- 110 s after the whisper (GF-020-B §2), too late to be matched, so the next
+-- way of writing the name was never tried and the line showed in chat.
+Share.GONE_HIDE = 150             -- seconds a "player not found" may follow our whisper
+-- GF-001-D28 (GF-020-B 丙, D-025): one-to-one whispers (Share and the
+-- ledgers together) go at most WHISPER_PER_MIN in any minute; when the
+-- server says too fast, or a whisper fails, whispers wait WHISPER_PAUSE.
+-- GUILD messages are not held by this. To undo: a large WHISPER_PER_MIN
+-- and WHISPER_PAUSE = 0.
+Share.WHISPER_PER_MIN = 15
+Share.WHISPER_PAUSE = 60
 -- GF-001-D16: this realm writes names 「名字 姓氏」 (no realm). A whisper goes
 -- to the name the server itself put on that member's last message; when the
 -- server answers "No player named", the next way of writing it is tried
@@ -944,8 +954,27 @@ function Share.loadWhisperOff()
     return whisperOff
 end
 
+-- GF-001-D28 (GF-020-B 甲): the ways to write one name for WHISPER, best
+-- first: without the realm (「名字 姓氏」, what other addons on this realm
+-- whisper and what reaches people), then 「名字-姓氏」, then as given
+-- (「名字 姓氏-伺服器」, which this realm drops without a word). Works when
+-- the realm name cannot be read: everything after the first "-" is dropped.
+-- To undo: return { n } first again.
+function Share.nameForms(n)
+    n = str(n)
+    if n == "" then return {} end
+    local short = n:match("^(.-)%-") or n
+    short = short:match("^%s*(.-)%s*$")
+    if short == "" then short = n end
+    local list = { short }
+    if short:find("%s") then list[#list + 1] = (short:gsub("%s+", "-")) end
+    if n ~= short then list[#list + 1] = n end
+    return list
+end
+
 -- The ways to write a member's name for WHISPER, best first: as the server
--- wrote it on their last message, the roster name, the part before a space.
+-- wrote it on their last message, the roster name (each without the realm
+-- first, GF-001-D28), the part before a space.
 local function formsOf(a, m)
     local list, seen = {}, {}
     local function add(n)
@@ -953,8 +982,8 @@ local function formsOf(a, m)
         local k = ns.keyName(n)
         if n ~= "" and not seen[k] then seen[k] = true; list[#list + 1] = n end
     end
-    add(heardAs[a])
-    add(m and m.name)
+    for _, n in ipairs(Share.nameForms(heardAs[a])) do add(n) end
+    for _, n in ipairs(Share.nameForms(m and m.name)) do add(n) end
     add(m and str(m.name):match("^(%S+)%s"))
     return list
 end
@@ -971,13 +1000,17 @@ Share.usableForm = usableForm
 
 -- GF-001-D16: the name to WHISPER a member the ledgers (orders, adventure,
 -- prices) heard as name: the best form the server has not refused.
+-- GF-001-D28: the forms of that name in Share.nameForms order come first.
 function Share.whisperName(name)
     local m = ns.Comm.memberFor(name)
     local a = m and Share.authorOf(m.guid)
     local bad = a and badForm[a]
-    local at = bad and bad[ns.keyName(name)]
-    if not at or ns.now() - at > Share.BAD_FORM_KEEP then return name end
-    return usableForm(a, m) or name
+    local now = ns.now()
+    for _, n in ipairs(Share.nameForms(name)) do
+        local at = bad and bad[ns.keyName(n)]
+        if not at or now - at > Share.BAD_FORM_KEEP then return n end
+    end
+    return (a and usableForm(a, m)) or name
 end
 
 local function canSend()
@@ -1004,6 +1037,40 @@ end
 
 Share.isThrottled = throttledCode
 
+-- GF-001-D28 (GF-020-B 丙): the one-to-one whisper pace, shared by Share and
+-- the ledgers. sent = times of the whispers of the last minute.
+local whisperGate = { sent = {}, pausedUntil = 0, reason = nil, pauses = 0 }
+Share.whisperGate = whisperGate
+
+-- Code 12 (the player is not online) is about that one member, not the pace.
+local function whisperFailed(r)
+    if r == false then return true end
+    return type(r) == "number" and r ~= 0 and r ~= 12
+end
+
+-- May a whisper go now? (GUILD messages never ask.)
+function Share.whisperReady(now)
+    now = now or ns.now()
+    if now < whisperGate.pausedUntil then return false end
+    local s = whisperGate.sent
+    while s[1] and now - s[1] >= 60 do table.remove(s, 1) end
+    return #s < Share.WHISPER_PER_MIN
+end
+
+-- After each WHISPER SendAddonMessage (r = its result): count it, or pause.
+function Share.whisperSent(r, now)
+    now = now or ns.now()
+    if whisperFailed(r) then
+        whisperGate.pausedUntil = now + Share.WHISPER_PAUSE
+        whisperGate.reason = throttledCode(r) and "throttle" or "fail"
+        whisperGate.pauses = whisperGate.pauses + 1
+        return false
+    end
+    local s = whisperGate.sent
+    s[#s + 1] = now
+    return true
+end
+
 -- GF-006-B2 (review 1-3): a ledger whispered name: hide its "No player named
 -- X" line like ours, and drop the ledgers' queues when it comes.
 -- GF-001-D16: whispers to one name within GONE_HIDE are counted, so each
@@ -1019,8 +1086,10 @@ noteSentWhisper = function(key, a, name)
     end
 end
 
-function Share.noteWhisper(name)
-    local m = ns.Comm.memberFor(name)
+-- GF-001-D28: heard = the name the ledger heard them as ("名字-姓氏" alone
+-- may not find the member).
+function Share.noteWhisper(name, heard)
+    local m = ns.Comm.memberFor(heard or name) or ns.Comm.memberFor(name)
     local a = m and Share.authorOf(m.guid)
     noteSentWhisper(ns.keyName(name), a, name)
 end
@@ -1060,10 +1129,20 @@ drain = function()
     if #queue == 0 then return end
     if canSend() then
         while #queue > 0 and allowance >= 1 do
-            local item = queue[1]
+            -- GF-001-D28: the first item that may go; whispers wait for the
+            -- whisper pace, GUILD messages behind them go meanwhile.
+            local idx, wOk
+            for i, it in ipairs(queue) do
+                if not it.to then idx = i; break end
+                if wOk == nil then wOk = Share.whisperReady(now) end
+                if wOk then idx = i; break end
+            end
+            if not idx then break end
+            local item = queue[idx]
             local r
             if item.to then
                 r = ns.call(C_ChatInfo.SendAddonMessage, Share.PREFIX, item.msg, "WHISPER", item.to.name)
+                Share.whisperSent(r, now)
             else
                 r = ns.call(C_ChatInfo.SendAddonMessage, Share.PREFIX, item.msg, "GUILD")
             end
@@ -1072,7 +1151,7 @@ drain = function()
                 allowance = 0; stats.throttled = stats.throttled + 1
                 break
             end
-            table.remove(queue, 1)
+            table.remove(queue, idx)
             if not item.to and item.kind ~= "data" then controlQueued = math.max(0, controlQueued - 1) end
             if item.tag then tagged[item.tag] = (tagged[item.tag] or 1) - 1 end
             allowance = allowance - 1
@@ -1088,6 +1167,30 @@ drain = function()
 end
 
 function Share.queued() return #queue end
+
+-- GF-001-D28: true when all that is queued is whispers waiting for the
+-- whisper pace (the ledgers then do not wait for Share).
+function Share.whispersHeld()
+    if #queue == 0 or Share.whisperReady() then return false end
+    for _, item in ipairs(queue) do if not item.to then return false end end
+    return true
+end
+
+-- GF-001-D28 (同步與診斷): one-to-one whispers waiting (Share and the
+-- ledgers) and why whispers last paused. No names.
+Share.PAUSE_TEXT = { throttle = "伺服器說太快", fail = "送出失敗" }
+function Share.whisperQueueText()
+    local n = 0
+    for _, item in ipairs(queue) do if item.to then n = n + 1 end end
+    for _, l in ipairs(ns.Ledger and ns.Ledger.list or {}) do
+        for _, item in ipairs(l.queue or {}) do if item.to then n = n + 1 end end
+    end
+    local why = whisperGate.reason and Share.PAUSE_TEXT[whisperGate.reason] or "沒有"
+    local left = whisperGate.pausedUntil - ns.now()
+    local now = left > 0 and string.format("（暫停中，還要 %d 秒）", math.ceil(left)) or ""
+    return string.format("一對一密語：排隊 %d 則（每分鐘最多 %d 則）｜上次暫停：%s%s",
+        n, Share.WHISPER_PER_MIN, why, now)
+end
 
 local function queuedFor(a)
     local n = 0
@@ -2117,6 +2220,7 @@ function Share.resetSession()
     digestCache, totalsCache = {}, {}
     for k in pairs(pending) do pending[k] = nil end
     allowance, lastTick, draining = Share.ALLOWANCE, nil, false
+    whisperGate.sent, whisperGate.pausedUntil, whisperGate.reason, whisperGate.pauses = {}, 0, nil, 0 -- GF-001-D28
     qid, catalogParts, wantIndex, wantRecords = nil, {}, {}, {}
     lastZoneAt, flushPending = nil, false
     for _, t in ipairs({ ownDue, quickAt, sentT }) do for k in pairs(t) do t[k] = nil end end -- GF-001-D25

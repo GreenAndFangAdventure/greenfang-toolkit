@@ -2888,7 +2888,7 @@ local function withThird(ns, t)
     wow.state.sent = {}
 end
 
-test("D12 whisper target: a w2 request gets the data by WHISPER to Name-Realm, after a GUILD claim", function()
+test("D12 whisper target: a w2 request gets the data by WHISPER (GF-001-D28: Name without the realm), after a GUILD claim", function()
     local ns = shareLogin()
     local t = wow.state.now - 600
     withThird(ns, t)
@@ -2898,7 +2898,7 @@ test("D12 whisper target: a w2 request gets the data by WHISPER to Name-Realm, a
     eq(#k, 1, "one claim on GUILD")
     eq(k[1].msg, "S1~K~" .. A_PEER .. "~" .. A_THIRD .. ".B", "claim names the requester and the record")
     eq(#v, 1, "one whisper")
-    eq(v[1].target, PEER, "to the requester, full Name-Realm from the roster")
+    eq(v[1].target, (PEER:gsub("%-.*$", "")), "to the requester, without the realm first (GF-001-D28)")
     ok(k[1].i < v[1].i, "claim goes out before the whisper")
     eq(#sentOn("GUILD", "V"), 0, "no data on GUILD")
     ok(ns.Share.stats.whispered >= 1, "counted")
@@ -2944,7 +2944,7 @@ test("D12 pushes of newer copies go by WHISPER to whoever showed the older one",
     wow.advance(8)
     local v = sentOn("WHISPER", "V")
     eq(#v, 2, "B and Z whispered")
-    for _, m in ipairs(v) do eq(m.target, PEER, "to PEER") end
+    for _, m in ipairs(v) do eq(m.target, (PEER:gsub("%-.*$", "")), "to PEER (GF-001-D28: no realm)") end
     eq(#sentOn("GUILD", "K"), 1, "one claim for the batch")
     eq(#sentOn("GUILD", "V"), 0, "nothing on GUILD")
     -- An older V from a w2 member: answered by whisper too.
@@ -2993,10 +2993,24 @@ test("D12 offline target: the 'No player named' line is hidden for our whisper t
     ok(ns.Share.queuedFor(A_PEER) >= 1, "whispers held in combat")
     eq(wow.systemMessage("No player named '路人-別的伺服器' is currently playing."), false, "someone we did not whisper: shown")
     eq(wow.systemMessage("No player named '測試乙' is currently playing."), true, "our target (short name): hidden")
+    if PEER ~= "測試乙" then
+        -- GF-001-D28: 「測試乙」 was tried first; the rest goes to the next
+        -- way of writing the name (Name-Realm), and only its No player named
+        -- drops them.
+        ok(ns.Share.queuedFor(A_PEER) >= 1, "kept for the next form")
+        wow.leaveCombat()
+        wow.advance(5)
+        local w = sentOn("WHISPER")
+        eq(#w, 2, "one more whisper, to the next form")
+        eq(w[2].target, PEER, "Name-Realm")
+        eq(wow.systemMessage("No player named '" .. PEER .. "' is currently playing."), true, "hidden")
+        wow.enterCombat()
+    end
     eq(ns.Share.queuedFor(A_PEER), 0, "the rest for that member dropped (a GUILD claim may still go out)")
+    local whispered = #sentOn("WHISPER")
     wow.leaveCombat()
     wow.advance(5)
-    eq(#sentOn("WHISPER"), 1, "nothing more whispered")
+    eq(#sentOn("WHISPER"), whispered, "nothing more whispered")
     eq(wow.systemMessage("No player named '測試乙' is currently playing."), false, "only once per whisper")
 end)
 
@@ -5095,6 +5109,11 @@ assert(loadfile(ROOT .. "/tests/addon/gf001d27_tests.lua"))()({ test = test, eq 
 -- inside (no instance ID); an older client keeps the ticket and shows the id
 -- (tests/addon/gf002k_tests.lua).
 assert(loadfile(ROOT .. "/tests/addon/gf002k_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
+    ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
+-- GF-001-D28: one-to-one whispers go to 「名字 姓氏」 first, then 「名字-姓氏」,
+-- then the name as written; at most 15 whispers a minute, a 60 s pause after
+-- too fast or a failed send; GUILD not held (tests/addon/gf001d28_tests.lua).
+assert(loadfile(ROOT .. "/tests/addon/gf001d28_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
     ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
 ---------------------------------------------------------------------------
 

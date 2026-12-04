@@ -364,15 +364,27 @@ function L:drain()
     end
     if #self.queue == 0 then return end
     local Share = S()
+    -- GF-001-D28: not for Share's whispers that only wait for the whisper pace.
     local yield = cfg.yieldToShare and Share.queued and Share.queued() > 0
+        and not (Share.whispersHeld and Share.whispersHeld())
     if canSend() and not yield then
         while #self.queue > 0 and self.allowance >= 1 do
-            local item = table.remove(self.queue, 1)
+            -- GF-001-D28: whispers keep the shared whisper pace (Share.whisperReady);
+            -- GUILD messages behind them go meanwhile.
+            local idx, wOk
+            for i, it in ipairs(self.queue) do
+                if not it.to then idx = i; break end
+                if wOk == nil then wOk = not Share.whisperReady or Share.whisperReady(now) end
+                if wOk then idx = i; break end
+            end
+            if not idx then break end
+            local item = table.remove(self.queue, idx)
             local r
             -- GF-001-D16: the form of their name the server has not refused.
             local target = item.to and (Share.whisperName and Share.whisperName(item.to) or item.to)
             if item.to then
                 r = ns.call(C_ChatInfo.SendAddonMessage, cfg.prefix, item.msg, "WHISPER", target)
+                if Share.whisperSent then Share.whisperSent(r, now) end
             else
                 r = ns.call(C_ChatInfo.SendAddonMessage, cfg.prefix, item.msg, "GUILD")
             end
@@ -380,7 +392,7 @@ function L:drain()
             -- Review 1-4: same throttle codes as Share (false, 3, 8, the Enum values).
             local throttled = Share.isThrottled and Share.isThrottled(r) or (r == 3 or r == 8)
             if throttled then
-                table.insert(self.queue, 1, item)
+                table.insert(self.queue, idx, item)
                 self.allowance = 0
                 self.stats.throttled = self.stats.throttled + 1
                 break
@@ -390,7 +402,7 @@ function L:drain()
             self.stats.lastSentAt = now -- GF-001-D25
             self.sentThisSession = self.sentThisSession + 1
             -- Review 1-3: Share hides "No player named X" for names we just whispered.
-            if item.to and Share.noteWhisper then Share.noteWhisper(target) end
+            if item.to and Share.noteWhisper then Share.noteWhisper(target, item.to) end
         end
     end
     if #self.queue > 0 then self:schedule(1 / math.max(refill, 0.05)) end
