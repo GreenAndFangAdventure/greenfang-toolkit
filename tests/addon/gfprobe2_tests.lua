@@ -372,9 +372,9 @@ return function(T)
         eq(#layer.log, 3, "not in combat")
         eq(layer.counts.skipped, 1, "counted as skipped")
         wow.leaveCombat()
-        local secret = "Creature-0-6871-0-4321-2222-0000000004"
-        wow.state.secrets[secret] = true
-        wow.state.units = { target = secret }
+        local hiddenGuid = "Creature-0-6871-0-4321-2222-0000000004"
+        wow.state.secrets[hiddenGuid] = true
+        wow.state.units = { target = hiddenGuid }
         wow.fireRaw("PLAYER_TARGET_CHANGED")
         eq(layer.log[4].e, "SECRET", "a secret GUID noted")
         eq(layer.log[4].zone, nil, "without its parts")
