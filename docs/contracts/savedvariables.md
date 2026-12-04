@@ -7,6 +7,16 @@
   - **2026-11-20 claude-addon：GF-001-D14（AddOn 0.10.0，claude-pm 指派）**。第 4 段上線：開始寫 `member.share`、`recipe.names`、`capturedAtServer`、`character.self.recipes`，不再寫 `member.report`。outbox 上限改成依名冊人數（§2f）。`member.share` 的寫入時機和配方 ID 的分批（§member.share）。GFTKS 的目錄分桶（§遊戲內互傳）。格式（欄位、形狀）沒有改
   - **2026-11-23 claude-pm：GF-006-B（AddOn 0.11.0，製作與訂單）**。`character.self` 和 `member.share` 的 payload 多一個選填欄位 `crafting`（§crafting）；GF Sync 的 `member.share` 白名單要加上它（§3 第 8 點）。其餘格式不變。依據：規格 `GF-006_crafting-orders_v1.0.md`（內部 repo）R-4.x～R-9.3
   - **2026-11-23 claude-pm：GF-002-B（AddOn 0.12.0，冒險單與職工單）**。`character.self` 和 `member.share` 的 payload 多一個選填欄位 `adventure`（§adventure）；GF Sync 的白名單要加上它。`crafting` 補一句：結案結果每次從所有半份重新計算。依據：規格 `GF-002_adventure-tickets_v1.0.md`（內部 repo）
+  - **2026-12-02 claude-pm（GF-018）：v1.7 草案（`guild.bankMoney`；待 GearBot 與 claude-sync 確認，未定稿）**。對應 upload-api v1.7 草案。`schemaVersion` 仍是 2。改了這些：
+    - 新 kind `guild.bankMoney`：公會銀行金幣收支，只有上傳電腦寫（§guild.bankMoney）
+    - `roster.snapshot.members[].guildRankIndex`（§roster.snapshot）
+    - §2b kind 列表、§2f outbox 上限、§3 第 1、5 點、新的 §3 第 12 點、§4、附註
+
+    待確認的問題見 upload-api §9.10。
+    **2026-12-02 依 GearBot 審閱修正（PR #62）**：
+    - §guild.bankMoney：定期重送（`round`，寫進 entry `id`）；版本規則與 upload-api §9.3 一致（寫出的內容改變才升版，未到門檻照舊輸出原值）；觀測加 `digest`、同一 `obsID` 內容不變；`merged` 觀測只當診斷證據；`actorGUID` 不是身分證明；`revisedAt` 必填
+    - 移除回執上線前的過渡刪除；佇列滿改記溢位紀錄 `overflow`
+    - §3 第 12 點：白名單加 `round`、`overflow`；回執帶作用域與 `held`
 - 依據：D-003（兩者解耦，只透過 SavedVariables 交換資料）、D-008、D-009、D-011、D-014、D-015
 - 負責方：AddOn 負責寫，GF Sync 只讀。要改這份契約，必須先在 `collab/QUESTIONS.md` 提出，並同時通知 AddOn 和 GF Sync 兩邊的負責人
 
@@ -56,7 +66,8 @@ GreenFangToolkitDB = {
 ```lua
 {
   id = "Player-1234-ABCDEF01:1763370000:character.self",  -- 掃描者GUID:capturedAt:kind，全域唯一
-  kind = "character.self" | "roster.snapshot" | "member.report" | "member.share" | "recipe.names",
+  kind = "character.self" | "roster.snapshot" | "member.report" | "member.share" | "recipe.names"
+       | "guild.bankMoney",          -- v1.7 草案：只有上傳電腦會寫（§guild.bankMoney）
   capturedAt = 1763370000,        -- Unix 秒，遊戲客戶端的 time()
   capturedAtServer = 1763370004,  -- 0.9.0 起：GetServerTime()。網站比新舊、檢查「未來」時優先用這個；沒有時退回 capturedAt
   game = { world = "forever", interface = 16001, realm = "...", locale = "zhTW" },
@@ -104,12 +115,18 @@ payload = {
 payload = {
   total = 115,
   members = { { name = "Name-Realm", guid = "...", level = 30, classToken = "...",
-                race = "...", raceID = 6, guildRank = "...",
+                race = "...", raceID = 6, guildRank = "...", guildRankIndex = 3,   -- guildRankIndex：v1.7 草案
                 professions = { "採礦", "鍛造" }, professionSource = "guild" } },
 }
 ```
 
 **不包含 `zone` 和 `online`**（D-003）。AddOn 遊戲內的名冊畫面仍可顯示這兩項，只是不會寫進 outbox。
+
+- **`guildRankIndex`（v1.7 草案，待確認：Q5a、Q5b）**：
+  - 遊戲 `GetGuildRosterInfo` 的階級序號，選填，整數 0..9，0＝會長。讀不到就不寫（不寫 0）。
+  - `guildRank` 照舊是階級名稱。
+  - 網站只把 **owner 指定裝置**上傳的名冊階級用來判斷誰是幹部（upload-api §9.8）。其他裝置的名冊照舊只補缺漏。
+  - GF Sync 對名冊成員只移除 `zone`、`online`、`location`（§3 第 6 點），這個欄位照傳，不用改 GF Sync。
 
 ### kind = `member.report`（0.8.0 起，D-011；0.9.x 第 4 段起由 `member.share` 取代）
 
@@ -194,6 +211,193 @@ payload = {
 - 客戶端還不知道名稱的 ID 不放（之後再放）。一次登出最多讀 60 份配方清單找新名稱。
 - 有新名稱要併入時，`capturedAt` 和 `id` 都換新（§2a 第 2 點）。
 - `names` 是空的就不寫這一筆。
+
+### kind = `guild.bankMoney`（v1.7 草案，GF-018 第一期：公會銀行金幣收支；GearBot 2026-12-02 審閱後修正，待再確認，未定稿）
+
+遊戲的公會銀行金幣紀錄（`GetGuildBankMoneyTransaction`）只給種類、名字、金額，和「幾年幾月幾天幾小時前」：
+- 沒有精確時間、沒有編號，也沒有 GUID
+- 只留最近幾十行
+
+工具箱把每一行換算成「大約時間 ± 誤差」，在**上傳電腦**上給一個穩定的事件 ID，經 GF Sync 上傳。網站怎麼收、怎麼去重、誰能看，見 upload-api §9。
+
+（遊戲內的長期保存與匯出不需要 GF Sync，所有電腦都有；那些存在 `guildBank` 子表、不上傳，見附註。）
+
+**誰會寫**：只有「上傳電腦」寫這個 kind。上傳電腦的條件：
+- 工具箱在這次登入讀得到 GF Sync 寫的 `GreenFangToolkit_Inbox`（`WebOrders.gfSyncSignal()` 是 `inbox` 或 `folder`）
+- 角色在目標公會（和其他 kind 一樣）
+- 不是測試版
+- 不在戰鬥中
+
+其他電腦不建立上傳佇列、不寫這個 kind。
+
+**資料從哪來**（第一期）：
+- 上傳電腦自己打開公會銀行讀到的紀錄
+- 會友在遊戲內分享來的 `GB` 記錄（GFTKS 群組，格式不變）
+
+工具箱把兩者合併成同一份紀錄，每一行就是一個事件。
+
+**寫入時機**：登出時（§4）。內容是佇列裡**所有還沒確認的事件**（`held` 的也算未確認）。
+
+**分批**：
+- 一個 entry 最多 500 個事件，而且估計的 JSON 不超過 600,000 bytes（每個事件以最長可能的值估）。
+- 超過就分成多個 entry：`payload.part = 1..parts`，最多 6 個（3,000 個事件＝佇列上限）。
+- 事件依 `firstSeenAt`、再依 `eventID` 排序後切。
+- outbox 裡這個 kind 只保留**這次登出寫的那一組**：舊的全部移除再寫新的。未確認的事件還在佇列，下次登出會再帶，所以不會丟。
+
+**定期重送**（回執遺失或過期時能自己修好；upload-api §2b、§2c）：
+- `payload.round` 是重送輪次（整數，從 0 起）。
+- 佇列裡最舊的未確認事件，若它目前的版本第一次寫進 outbox 已超過 **7 天**還沒有確認回執，`round + 1`。之後每 7 天最多再 +1。
+- `round` 寫在 entry `id` 裡，所以內容沒變也會換 `id`，GF Sync 的「已回覆」紀錄擋不住，會再送一次。
+- 網站對已處理過的事件重回完整逐事件結果（upload-api §2b），GF Sync 再把結果寫進回執（upload-api §2c）。
+
+**entry `id`**：`<上傳者 GUID>:guild.bankMoney:r<round>:<part>/<parts>:<內容雜湊>`
+- 內容雜湊：`payload` 依固定順序序列化後，算兩段 24 位元雜湊，用 base36 寫。
+- 內容與 `round` 都一樣，`id` 就一樣，GF Sync 回覆過就不再送。
+- 內容有任何改變（多一個事件、任一事件升版、觀測或區段變了）或 `round` 改變，`id` 就變（§2a 第 2 點）。
+- 長度在 256 字元以內。
+
+```lua
+{
+  id = "Player-0000-0000000A:guild.bankMoney:r0:1/2:k3x9q0m2a",
+  kind = "guild.bankMoney",
+  capturedAt = 1764660000, capturedAtServer = 1764660004,
+  game = {...}, uploader = {...},          -- 同 §2b
+  payload = {
+    schemaVersion = 1,
+    round = 0,
+    part = 1, parts = 2,
+    events = { <事件>, ... },              -- 1..500
+    observations = { <觀測>, ... },        -- 只放這個 part 的事件提到的，1..1,000 個，obsID 不重複
+    coverage = { <涵蓋區段>, ... },        -- 每個 part 都帶完整的一份，最多 50 段
+    overflow = { <溢位紀錄>, ... },        -- 每個 part 都帶完整的一份，最多 50 段；沒有就不寫
+  },
+}
+```
+
+**事件**（一行遊戲紀錄；選填欄位缺少就是「沒提供」）：
+
+| 欄位 | 型別 | 必填 | 範圍／格式 | 說明 |
+|---|---|---|---|---|
+| `eventID` | 字串 | 是 | `^m[0-9a-z]{2,10}$` | 上傳電腦第一次把這行加進合併紀錄時給的 ID，之後不變 |
+| `revision` | 整數 | 是 | 1..1,000,000 | 寫出的內容改變就 +1（見「版本」） |
+| `status` | 字串 | 是 | `active`、`revoked` | |
+| `revokedReason` | 字串 | `revoked` 時必填 | `duplicate` | 只在 `revoked` 時出現 |
+| `dupOf` | 字串 | 否 | 同 `eventID` 格式，不等於自己 | `duplicate` 時被保留的那一筆 |
+| `kind` | 字串 | 是 | `deposit`、`depositSummary`、`withdraw`、`repair`、`withdrawForTab`、`buyTab`、`buyRename`、`refundRename`、`other` | 遊戲紀錄的種類；收支方向見 upload-api §9.4 |
+| `rawKind` | 字串 | 否 | 1..32 個可列印 ASCII | 只在 `kind = other` 時：遊戲給的原字串 |
+| `amount` | 整數 | 是 | 0..9,007,199,254,740,991（非負安全整數），單位銅 | |
+| `actorName` | 字串 | 是 | 0..48 bytes UTF-8；不得含控制字元（U+0000–U+001F、U+007F–U+009F）與 `\|` | 遊戲紀錄裡的名字。`depositSummary` 一定是 `""` |
+| `actorGUID` | 字串 | 否 | `Player-<數字>-<十六進位>` | **讀取當時**用那時的公會名冊、以名字配出來的：名冊完整而且只找到一人時才帶，不猜。**不是事件發生當時的身分證明**（upload-api §9.7）。`depositSummary` 不帶 |
+| `at` | 整數 | 是 | Unix 秒（伺服器時間），≥ 1,577,836,800 | 大約時間：真實時間在 `at ± atError` 之間 |
+| `atError` | 整數 | 是 | 60..34,560,000 | 誤差半寬（秒）。剛讀到時至少 1,800（遊戲只到小時），合併後可能縮小 |
+| `firstSeenAt` | 整數 | 是 | Unix 秒 | 第一次被看到；所有版本都一樣 |
+| `lastSeenAt` | 整數 | 是 | Unix 秒，≥ `firstSeenAt` | 最近一次被看到（網站取所有收到的最大值） |
+| `obs` | 陣列 | 是 | 1..4 個不重複的觀測 ID | 看過這一行的觀測，最多 4 個：最早的 1 個加最近的 3 個。網站把所有版本、所有重送的 `obs` 取聯集 |
+| `revisedAt` | 整數 | `revision ≥ 2` 時必填；`revision = 1` 時不可有 | Unix 秒 | 這一版產生的時間 |
+
+- **`actorName` 是這個 kind 的例外**（owner 2026-12-02 決定）：遊戲紀錄只給名字、沒有 GUID，所以這個 kind 一定帶原始名字。網站怎麼綁定角色見 upload-api §9.7。其他新增的上傳仍照「不帶名字」的原則。
+
+**觀測**（`observations`；「同一批」的證據，upload-api §9.5）：一次觀測是一份「同時存在的紀錄清單」。
+
+| 欄位 | 型別 | 必填 | 範圍 | 說明 |
+|---|---|---|---|---|
+| `obsID` | 字串 | 是 | `^o[0-9a-z]{2,10}$` | `by`、`at`、`src`、`n`、`digest` 的雜湊。**同一個 `obsID` 的內容永遠不變**（upload-api §9.3） |
+| `src` | 字串 | 是 | `read`、`merged` | `read`：上傳電腦自己開銀行，一次讀完的清單。`merged`：一位會友分享的 `GB` 記錄（他電腦裡合併後最新的 20 行） |
+| `by` | 字串 | 是 | 作者 id（GUID 去掉 `Player-`） | 觀測者 |
+| `at` | 整數 | 是 | Unix 秒 | `read`：讀的時間；`merged`：那筆記錄的作者時間 |
+| `n` | 整數 | 是 | 0..200 | 那份清單的行數 |
+| `digest` | 字串 | 是 | `^[0-9a-z]{2,10}$` | 清單內容的雜湊：每行的種類、名字、金額、`t`、`p`，依清單順序串起來算兩段 24 位元雜湊 |
+
+- **共同出現**：兩個不同的 `eventID` 列在同一個 `obsID` 底下，代表它們同時出現在同一份清單。
+  - **`read`**：一次讀到的每一行都是不同的行，所以這是「兩行」的**直接證據**。
+  - **`merged`**：第一期**只是診斷證據**，不取得「永遠不是重複」的效力（upload-api §9.5 第 3 點）。工具箱的合併在兩次讀到的估計區間不重疊時，可能把同一行留成兩行，所以不能保證。
+- 觀測只說「誰在什麼時候看到這些行同時存在」，**不說**那段期間的紀錄是完整的。完整與否看 `coverage` 與 `overflow`。
+
+**涵蓋區段**（`coverage`）：
+
+| 欄位 | 型別 | 必填 | 說明 |
+|---|---|---|---|
+| `from`、`to` | 整數 | 是 | Unix 秒，`from < to` |
+| `src` | 字串 | 是 | 第一期只有 `read` |
+| `reads` | 整數 | 是 | 組成這段的讀取次數 |
+| `merged` | 布林 | 否 | `true`：為了守住 50 段的上限，把舊的空隙填起來了（有損） |
+
+- 一次 `read`（遊戲有回答，而且 `n ≥ 1`）產生一段 `[最舊那行的 at + atError, 讀的時間]`。清單照時間排，所以最舊那行之後的紀錄一定都在這次清單裡。
+- 重疊或相接的段合併成一段。
+- `n = 0`、遊戲沒回答、只有會友分享（`merged` 觀測）：**不產生涵蓋區段**。
+- 「連續」**只表示上傳電腦自己讀到的日誌是連續的**，不表示公會真的沒有別的收支。兩段之間的空隙、`merged = true` 的段、以及溢位紀錄的時段，都要當成「可能有漏」。
+- 最多 50 段。超過時把最舊的兩段之間的空隙填起來，並標 `merged = true`。
+
+**溢位紀錄**（`overflow`；佇列滿時沒排進上傳的行）：
+
+| 欄位 | 型別 | 必填 | 說明 |
+|---|---|---|---|
+| `from`、`to` | 整數 | 是 | 沒排進佇列的那些行的時間範圍（`at − atError` 的最小值到 `at + atError` 的最大值） |
+| `count` | 整數 | 是 | 行數 |
+
+- 那些行**還在工具箱自己的紀錄裡**（近期或封存，見附註），不是只在遊戲的日誌裡。佇列空出位子後，工具箱給它們事件 ID 排進佇列，並把對應的溢位紀錄縮小或拿掉。
+- 這些行如果在補排前就超過工具箱自己的保存期限被清掉，溢位紀錄就**永久保留**，網站照「可能有漏」顯示。
+
+**工具箱的行為**（讓網站知道 ID 與版本怎麼來）：
+
+- **事件 ID**：
+  - 在上傳電腦的合併「新增一行」時給：流水號 +1，`eventID = "m"` 加上「上傳者作者 id、公會、`firstSeenAt`、流水號、這行的種類／名字／金額」的兩段雜湊。
+  - 帶 `firstSeenAt`，所以存檔被刪、流水號從 1 重來，也不會撞到舊 ID。
+  - 同一行之後被配對到，沿用原 ID。
+- **版本**（和 upload-api §9.3 一致）：
+  - **寫出的內容值**（事件表裡 `obs`、`lastSeenAt` 以外的欄位）一改變就 `revision + 1`，並寫 `revisedAt`。
+  - 工具箱內部持續縮小時間誤差，但**只在**以下情況才把新值寫出（升版）：
+    - 新的 `atError` ≤ 目前已寫出版本的一半
+    - `at` 移動超過 1 小時
+    - 後來才對到 `actorGUID`
+    - 撤銷
+  - 還沒到門檻時，照舊輸出目前版本的 `at`、`atError`。所以**同一個版本永遠送出同樣的內容**。
+- **證據**：
+  - `obs` 與 `lastSeenAt` 改變不升版，下次 entry 帶新的值。
+  - 網站取聯集與最大值，所以工具箱只留最多 4 個 `obs` 也不會讓網站的證據變少。
+  - 每個 `obsID` 一經產生，內容不再改。
+- **修剪**：
+  - 上傳電腦不修剪還沒確認的行。
+  - 已確認的行修掉後留一份精簡索引（180 天、最多 10,000 行），晚到的同一行沿用舊 ID。
+- **撤銷重複**：同種類、同名字、同金額、區間重疊，而且**從來沒有共同 `read` 觀測**的兩個 ID，視為同一行。撤銷 `firstSeenAt` 較晚的那個（`revokedReason = duplicate`、`dupOf`）並升版。有共同 `read` 觀測的永遠不合併。
+- **佇列**：
+  - 每個公會最多 3,000 個未確認事件，2,400 個時在同步與診斷頁和業務通知告警。
+  - **滿了不收新事件，也不刪任何未確認事件**。沒排進去的行寫進 `overflow`（見上），並在同步與診斷顯示「n 行因上傳佇列已滿暫未排入」。
+- **回執**：讀 `GreenFangToolkit_Receipts`（upload-api §2c），只處理作用域是自己公會鍵的行。只確認回執列出的**確切版本**，舊版回執不能確認新版。
+  - `a`、`d`：確認。
+  - `h`（待解析）：**不確認**，照常定期重送。
+  - `x`＋`test_data`：清掉。
+  - 其他 `x`：留在佇列、不再放進一般 outbox，在同步與診斷顯示原因。
+- **沒有回執的時候**（GF Sync 還沒實作回執、或回執一直沒來）：事件**一律留在佇列**，靠定期重送；佇列滿了照上面的溢位處理。**沒有任何會刪除未確認事件的過渡規則**。
+
+**存放位置**（GF Sync 不讀，見附註）：
+
+```lua
+GreenFangToolkitDB.guildBank = {
+  v = 1,
+  guilds = { [<公會鍵>] = { money, moneyAt, logRead, log = { { k, t, p, a, n, id }, ... } } },
+                         -- GF-017 既有；v1.7 草案多 id：上傳電腦給的事件 ID（其他電腦沒有）
+                         -- 遊戲內長期保存（封存、每月合計，GF-018 1a）也在這個公會表底下，不上傳
+  upload = {             -- v1.7 草案，只有上傳電腦有
+    v = 1,
+    guilds = { [<公會鍵>] = {
+      seq = 0, round = 0, roundAt = 0,
+      events = { [<eventID>] = { <事件欄位>, q = { rev, sentRev, sentAt, tries, ackRev, held } } },
+      obs = { [<obsID>] = { src, by, at, n, digest } },
+      coverage = { { from, to, src, reads, merged }, ... },
+      overflow = { { from, to, count }, ... },
+      known = "<精簡索引>",
+      receipts = { at, n },
+      stats = { overflow, rejected, revoked, conflicts, held },
+    } },
+  },
+}
+```
+
+**沒有 GF Sync 的電腦**：
+- `guildBank.upload` 不建立。
+- 已經建立過的（例如 GF Sync 被移除）保留不刪，只是不再收新事件、不寫 outbox。
+- 同步與診斷顯示「這台電腦沒有 GF Sync：公會銀行收支只存在這台電腦並和會友互傳，不會上傳到網站」。
 
 ### 欄位 `crafting`（0.11.0 起，GF-006-B；`character.self` 和 `member.share` 共用）
 
@@ -319,6 +523,9 @@ adventure = {
   - 115 人：`member.share` 150、總共 200（和 0.9 的數字一樣）
   - 1,000 人：`member.share` 1,000、總共 1,050
 - 超過時：`member.report` 最舊的先刪，然後是最舊的 `member.share`，然後才是其他 kind 最舊的。`member.share` 超過自己的上限時，只刪最舊的 `member.share`。
+- **`guild.bankMoney`（v1.7 草案）**：
+  - 最多 6 筆，算在「其他 kind 的 50 筆」裡。
+  - 每次登出整組換掉，所以被上限刪掉的舊 entry 不會丟資料：事件還在佇列，下次登出會再帶。
 - **給 GF Sync**：一台電腦第一次登出最多可能有一千多筆 `member.share`（1,000 人的公會），之後每次登出只有變動的成員換新 `id`。GF Sync 照 `id` 去重，只送新的。
 - **檔案大小**（GF Sync 解析上限 32 MB、2,000,000 個 Lua 值）：AddOn 的分享資料把配方清單存成字串（一份清單是一個值），outbox 的配方 ID 每次登出最多 50,000 個，帶過的下個 session 拿掉。1,000 人離線量測的最高點約 8.2 MB、47 萬個值（每個表格、鍵、值都算），見 `docs/research/share-performance.md`。
 
@@ -350,10 +557,19 @@ adventure = {
 ## 3. GF Sync 的義務
 
 1. **只讀，不寫**：絕不修改 SavedVariables，也絕不碰 `Interface/AddOns/`。
+   - **例外（v1.7 草案寫明；D-018、D-020）**：`Interface/AddOns/` 底下只能寫 `GreenFangToolkit_Inbox/` 這一個資料夾，而且只能寫下列固定檔名：
+     - `GreenFangToolkit_Inbox.toc`
+     - `Inbox.lua`（網站訂單，網站簽章；D-018）
+     - `Receipts.lua`（上傳回執，GF Sync 依上傳回應寫，不經網站簽章；upload-api §2c。**owner 2026-12-02 已同意，D-020，修訂 D-018**）
+   - 還沒生效：`Digest.lua`（公會摘要，`guild-digest` 草案）**待決，需 owner 修訂 D-018**。
+   - 其他檔案與資料夾一律不碰。
 2. **安全解析**：只解析 Lua 的表格字面值（字串、數字、布林、巢狀表），絕不執行 Lua 程式。
 3. **觸發時機**：檔案修改時間變更後，等 5 秒確認不再變動才讀。遊戲只在登出、`/reload`、斷線時寫檔。
 4. **`sync.enabled ~= true` 時**整個檔案都不上傳（這條不改）。0.9.x 起 AddOn 一定寫 `true`：每次載入都寫 `true`（舊存檔的 `false` 在升級時改成 `true`，依 D-015，裝了工具箱就代表同意），登出前再寫一次。這個欄位保留是為了相容舊版 AddOn 和舊版 GF Sync。
 5. **版本相容**：目前只有 `schemaVersion = 2`。`GreenFangToolkitDB` 沒有 v1 版本，舊的 `GFGuildRosterDB`（v0.3.1）沒有 outbox，GF Sync 不讀它。之後推出 v3 時，GF Sync 要能同時讀 v2 與 v3。其他版本值一律略過，並在 GF Sync 視窗顯示「請更新 GF Sync」。未知欄位與未知 kind 一律忽略（**不記成已回覆**，更新 GF Sync 之後仍然會送）。
+   - **v1.7 草案補充**：「忽略」就是**不送**。
+   - GF Sync 認得的 kind：`character.self`、`roster.snapshot`、`member.report`、`member.share`、`recipe.names`，以及新版 GF Sync 起的 `guild.bankMoney`（第 12 點）。
+   - 契約已有、但 GF Sync 還沒加入的 kind（例如 `adventure.event`），在 GF Sync 加入前也是不送。
 6. **雙重保險**：上傳前，GF Sync 會再移除 entry 本身、payload 與 `payload.members[*]` 裡的 `zone`、`online`、`location`。例外：
    - `character.self`、`member.report` 的 `payload.location`：以 `{ zone, subZone }` 重建後保留（D-009、D-011）。
    - `member.share`：見第 8 點的白名單。
@@ -373,6 +589,21 @@ adventure = {
 9. **`capturedAtServer`**：不是數字就拿掉這個欄位，不要讓整筆失敗。
 10. `character.self.recipes` 和 `recipe.names` 沒有隱私欄位，原樣傳；頂層的 `zone`、`online` 仍然移除。
 11. **`character.self.crafting`**（GF-006-B）：GF Sync 0.1.0 起 `character.self` 的 payload 就是原樣傳（只移除隱私欄位），所以不用改也會送出。新版 GF Sync 要用和第 8 點相同的規則檢查 `crafting`。
+12. **`guild.bankMoney` 用白名單重建 payload**（v1.7 草案，GF-018；Q9：仍待 GF Sync 實作）：
+    - **只保留列出的**：
+      - payload 的 `schemaVersion`、`round`、`part`、`parts`、`events`、`observations`、`coverage`、`overflow`
+      - 事件、觀測、涵蓋區段、溢位紀錄也只留 §guild.bankMoney 表裡列的欄位
+    - **字串**：只接受列出的格式與列舉值。`actorName` 是唯一的自由文字，規則和工具箱、網站相同：不得含控制字元（U+0000–U+001F、U+007F–U+009F）與 `|`，最多 48 bytes。不合格的事件丟掉，**不修改內容**，以免同一版本送出不同內容。
+    - **數字**：必須是非負整數，`amount` 不超過 2^53−1。
+    - **不合格時**：
+      - 只丟那一個事件、觀測、區段或溢位紀錄，並在 GF Sync 記錄裡計數
+      - `events` 丟到 0 個：整個 entry 不送，記成已處理並記錄
+      - 一個 entry 超過 500 個事件：整筆不送並記錄
+    - 同一組的各個 part 不必在同一次請求送。網站以事件為單位處理。
+    - **回執**：上傳回應的逐事件結果（含 `held`），依 upload-api §2c 帶作用域寫進 `Receipts.lua`（owner 2026-12-02 已同意，D-020，修訂 D-018）。
+      - 只有 `index`、沒有 `eventID` 的結果（`invalid_key`）不寫，只記在 GF Sync 記錄裡。
+      - entry 本身照現行規則記成已回覆；`archived_unparsed` 也記成已回覆，靠工具箱的定期重送換 `id` 再送。
+      - 網站回 `device_not_allowed`、`unparsed_quota` 時不記成已回覆，24 小時後再試。
 
 ## 4. AddOn 的義務
 
@@ -384,8 +615,14 @@ adventure = {
 - 戰鬥中不掃描、不寫入。
 - outbox 有大小上限（§2f），避免 SavedVariables 一直變大、拖慢載入。
 - 遵守 §2a 的通則：共通欄位、內容改變就換 `id`、空表格不寫鍵、字串鍵。
+- **`guild.bankMoney`（v1.7 草案）**：
+  - 只在上傳電腦寫（§guild.bankMoney）。
+  - 佇列滿了不收新事件，不丟還沒確認的事件。
+  - 待上傳、已確認、被拒、溢位的數量在「同步與診斷」看得到。
+  - 第一次載入的說明（`Sync.NOTICE`）要加一句告知：公會銀行收支會上傳並長期保存（upload-api §9.7），並升 `noticeVersion`。
 
 ## 附註：GF Sync 不讀的本機資料（0.16.6）
 
 - `GreenFangToolkitDB.supply.listings[<guid>].list[<id>]` 新增兩個選填欄位：`terms`（"negotiable"、"free"、"price"、"swap"；沒有＝未標示）和 `price`（每個的價格，單位銅，整數 1～2,147,483,647，只有 `terms = "price"` 時才有）。GF Sync 不讀 `supply`。
 - 公會內分享用 GFTKS 群組 `M`（交易條件）與 `T`（天賦），都不上傳。
+- `GreenFangToolkitDB.guildBank`（GF-017 公會銀行金幣；v1.7 草案起多了 `upload` 佇列）：GF Sync 不讀。上傳的內容只透過 outbox 的 `guild.bankMoney`。GFTKS 群組 `GB` 仍然不上傳。

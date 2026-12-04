@@ -23,6 +23,25 @@
   - **v1.6 定稿（2026-11-27 claude-pm；GearBot 2026-11-27 第三～七次回覆逐點確認，owner 同日定案政策）**：§3 第 11 點的 `log` 權威來源、版本、撤銷與離會規則，`slots` 空陣列；§8 `adventure.event` 的欄位格式、上限、驗證順序、不認得的值、`evidence` 對照表。這是**契約文字**定稿，不代表網站已實作或核准上線。標「工具箱尚未寫」的欄位（`log` 的 `at`、`by`、`status: "revoked"`，`tickets`／`log` 的 `revision`）工具箱還沒送出
   - **v1.4a（2026-11-23 claude-pm，GearBot 與審查的回饋）**：`j` 每位工匠一份；決勝規則；新增 `w.returnedAt`、`j.statusAt`
   - **v1.4（2026-11-23 claude-pm，GF-006-B，AddOn 0.11.0）**：`character.self` 和 `member.share` 的 payload 多一個選填欄位 `crafting`（製作服務與訂單，格式見 savedvariables §crafting）。網站的處理規則見 §3 第 10 點，上線順序見 §5。不是新的 kind，舊的用戶端照舊能用
+  - **v1.7 草案（2026-12-02 claude-pm，GF-018 第一期；GearBot 2026-12-02 回覆、owner 同日決定）：`guild.bankMoney`；待 GearBot 與 claude-sync 確認，未定稿**。都是新增，不改 v1.6 已定稿條文的意思。網站、GF Sync、工具箱都還沒實作。
+    - 新 kind `guild.bankMoney`（§9）：公會銀行金幣收支，永久保存含姓名（§9.7），只有 owner 指定裝置可上傳（§9.6）
+    - 一個 entry 帶多個事件時的逐事件結果（§2b）
+    - 回執檔 `Receipts.lua`（§2c）：**owner 2026-12-02 已同意（D-020，修訂 D-018）**
+    - 新 reason `device_not_allowed`、`too_many_events`、`invalid_payload`（§2）
+    - 幹部用 owner 指定裝置上傳的名冊階級認定（§3 第 3 點、§4b、§9.8）
+    - 待確認的問題列在 §9.10
+    - **2026-12-02 依 GearBot 審閱修正（PR #62）**：
+      - §2b：逐事件結果加 `index` 與 `held`；重送已處理的 entry 要回完整逐事件結果
+      - §2c：回執帶作用域、轉碼規則
+      - §9.1、§9.2：驗證順序與上限；`revisedAt` 改為必填
+      - 新的 §9.2a：待解析不算確認
+      - §9.3：版本與內容一致、證據累積、觀測不可變、更正
+      - §9.4：改名類不計收支
+      - §9.5：`merged` 只當診斷證據，人工判定可撤回
+      - §9.7：`actorGUID` 不是身分證明
+      - §9.8：可信名冊與 API 階級兩邊都成立
+      - §9.9：半開區間、精確加總
+      - 移除「回執上線前的過渡刪除」（savedvariables）
 - 實作位置：網站 repo `green-and-fang-site`，位於 `functions/api/sync/*`（D-002）。PR 送到 `dev`
 - 資料表一律用 `migrations/00xx_*.sql` 建立，不在執行時用 `CREATE TABLE IF NOT EXISTS` 建表
 
@@ -73,6 +92,12 @@
   | **`test_data`**（v1.6，和 `rejected` 一起） | 帶 `test: true` | 記成已回覆，工具箱停止重送（§4c） |
   | **`unknown_kind`** | 網站還不認得這種 kind（例如舊版網站收到 `member.share`） | **不記成已回覆**，24 小時後再試 |
   | **`addon_too_old`**（v1.2） | 寫出這筆資料的工具箱版本（`client.addonVersion`）比網站接受的最低版本舊 | **不記成已回覆**，24 小時後再試（和 `unknown_kind` 一樣），並提示玩家更新工具箱 |
+  | **`device_not_allowed`**（v1.7 草案，和 `rejected` 一起） | 這台裝置沒有被指定為可以上傳這個 kind（§9.6） | **不記成已回覆**，24 小時後再試（和 `unknown_kind` 一樣）。網站不記住這個 id 的狀態 |
+  | **`too_many_events`**（v1.7 草案，和 `rejected` 一起） | 一個 entry 超過 500 個事件 | 記成已回覆 |
+  | **`invalid_payload`**（v1.7 草案，和 `rejected` 一起） | `payload` 的封套不對（沒有 `events`、`part > parts` 等） | 記成已回覆 |
+  | **`invalid_key`**（v1.7 草案，**逐事件**結果，和 `rejected` 一起） | 事件的 `eventID` 或 `revision` 無法解析，結果只有 `index`（§2b、§9.2） | 不寫進回執，只記在 GF Sync 自己的記錄裡 |
+  | **`archived_unparsed`**（v1.7 草案，和 entry `accepted` 一起） | 網站看不懂這個 `schemaVersion`，已保存原始封套待解析（§9.2a）。**沒有 `events`，不代表事件已確認** | entry 記成已回覆；工具箱照常定期重送 |
+  | **`unparsed_quota`**（v1.7 草案，和 `rejected` 一起） | 待解析的原始資料超過網站的上限（§9.2a） | **不記成已回覆**，24 小時後再試 |
   | 其他 | 格式錯誤等 | 記成已回覆 |
 
   - `unknown_kind` 和 `addon_too_old` 都是「暫時不收」：網站**不要記住**這些 id 的狀態，之後同一個 id 送來時要能照一般規則接受（不是回 `duplicate`）。
@@ -154,11 +179,86 @@ Content-Type: application/json; charset=utf-8
 
   - `accepted` 一定要等資料和回執都提交成功才回。
   - 舊版本回 `duplicate` 的意思是「這版已經被涵蓋，可以清佇列」：不覆寫新版、不重複計數。
+- **一個 entry 帶很多事件的 kind**（v1.7 草案；目前只有 `guild.bankMoney`；Q6：GearBot 2026-12-02 原則同意，依本段補充條文）：
+  - `results[i]` 照舊是 entry 的結果，另外加 `events`，逐事件列結果：
+
+    ```json
+    { "id": "Player-0000-0000000A:guild.bankMoney:r3:1/2:k3x9q0m2a", "status": "accepted",
+      "events": [ { "index": 0, "eventID": "m4k2z9p1qa", "revision": 2, "status": "accepted" },
+                  { "index": 1, "eventID": "m4k2z9p1qb", "revision": 1, "status": "duplicate", "reason": "stale_revision" },
+                  { "index": 2, "eventID": "m4k2z9p1qc", "revision": 3, "status": "rejected", "reason": "revision_conflict" },
+                  { "index": 3, "eventID": "m4k2z9p1qd", "revision": 1, "status": "held", "reason": "unknown_value" } ] }
+    ```
+
+  - **`index`**：這個事件在 `payload.events` 的位置（從 0 起）。`eventID` 或 `revision` 無法解析時，結果只有 `index`，加上 `status = rejected`、`reason = invalid_key`（§9.2）。這種結果 GF Sync 只記在自己的記錄裡，不寫進回執，因為工具箱無法用它對應事件。
+  - **逐事件 `status`**：
+    - `accepted`、`duplicate`、`rejected`：同上表。
+    - **`held`**（v1.7 草案新增）：網站已經保存原始內容，但看不懂其中的值（`unknown_value`），**還沒確認**。
+      - 工具箱**不能**因為 `held` 清掉事件，要照常定期重送（savedvariables §guild.bankMoney「定期重送」）。
+      - 網站之後看得懂時，重送會得到 `accepted` 或 `duplicate`。
+  - **entry 的 `accepted`**：表示**每一個事件的結果都已持久化**（包括 `held` 與被拒的原因）。做不到就整個請求回 503，GF Sync 退避重送。不能回 entry `accepted` 卻有事件沒處理。
+  - **重送已處理過的 entry**（同一個 `id`）：entry 照舊回 `duplicate`，但**一定要附完整的 `events`**。依每個事件目前的狀態重算，不是只重播第一次的結果。第一次的回應如果遺失，GF Sync 才補得回回執。
+  - **撤銷版本（`status = revoked`）也是一個版本**，一樣要有逐事件結果與回執。
+  - entry 整筆被拒（`wrong_guild`、`device_not_allowed`、`too_many_events`、`invalid_payload`、`unparsed_quota` 等）時沒有 `events`。
+  - entry 的 `id` 在內容改變、或工具箱進入新的重送輪次時一定換新（savedvariables §guild.bankMoney）。所以 entry 冪等不會把新版本攔掉，也不會擋住定期重送。
 - **工具箱**：
   - 只清除回執對應的**確切版本**；舊版本的回執不能清掉還沒確認的新版本。
   - `rejected` 不算成功：保留在佇列並記下原因，等修正。**例外**：`rejected`＋`test_data` 是終止，不再重送，直接清掉。
   - 回執經 `GreenFangToolkit_Inbox`（D-018）延遲回到遊戲，下次登入時處理。
   - 佇列每個角色最多 1,000 筆，800 筆時警告，滿了不收新事件，**不丟掉還沒確認的事件**。
+  - （v1.7 草案）`guild.bankMoney` 的佇列另計：每個公會 3,000 個事件，2,400 時警告（savedvariables §guild.bankMoney）。
+
+## 2c. 回執回到遊戲：`GreenFangToolkit_Inbox/Receipts.lua`（v1.7 草案；檔案本身 owner 2026-12-02 已同意（D-020，修訂 D-018）；格式待 GF Sync 實作確認：Q9）
+
+§2b 說「回執經 `GreenFangToolkit_Inbox`（D-018）延遲回到遊戲」，但沒有定檔案格式。本節定格式，`guild.bankMoney` 與 `adventure.event` 共用。
+
+**檔案**（沿用 D-018 與 `guild-digest` 草案的寫法規則）：
+- 資料夾 `Interface/AddOns/GreenFangToolkit_Inbox/`，檔名固定 `Receipts.lua`。
+- 整個檔案只有一行：`GreenFangToolkit_Receipts = "<字串>"`。`.toc` 的固定內容要多列這個檔。
+- 字串只允許可列印 ASCII（0x20～0x7E），不得含 `"` 與 `\`。大小上限 65,536 bytes。
+- 先寫暫存檔、讀回比對、再改名。絕不碰 `WTF/`。
+- 和 `Inbox.lua`、`Digest.lua` 各自一個字串、各自計算上限，互不佔用。
+
+**內容不是網站簽章的資料**：GF Sync 依自己收到的上傳回應寫（HTTPS＋裝置 token）。
+- D-018 第 2 點「內容只來自網站、且通過網站簽章驗證」為這個檔加了例外：**owner 2026-12-02 已同意（D-020，修訂 D-018）**。
+- 理由：回執只會讓工具箱**清掉自己已經送出的資料**。能偽造這個檔的人本來就能直接改 SavedVariables，簽章擋不住更多風險。
+
+**字串格式**：
+
+```
+GFRC1~<sum>~H;at=<寫入時間>;n=<行數>~<k>;<作用域>;<eventID>;<revision>;<s>[;<reason>]~...
+```
+
+- 用 `~` 分段，段內用 `;` 分欄。第 1 段固定 `GFRC1`，不認得的版本整份略過。
+- `<sum>`：算法同 `GFIN1`，只防截斷。
+- `<k>`：`b` = `guild.bankMoney`，`a` = `adventure.event`。
+- **`<作用域>`**（事件鍵的一部分，避免多角色、多帳號互相誤清）：
+  - `b`：公會鍵 `<伺服器>|<公會名稱>`，取自那筆 entry 的 `game.realm` 與 `uploader.guild`。
+  - `a`：`originGUID` 去掉 `Player-`（作者 id）。
+  - 作用域用百分比轉碼成 ASCII：UTF-8 的每個位元組，除了 `[0-9A-Za-z._-]` 以外都寫成 `%XX`（大寫十六進位），所以 `|` 是 `%7C`。工具箱用同一個規則算自己的鍵再比對。
+- `<eventID>`：只會是 `[0-9a-z]`（兩種 kind 的格式都這樣規定），不需要轉碼。
+- `<revision>`：十進位正整數。
+- **`<s>`**：
+  - `a` = accepted
+  - `d` = duplicate
+  - `h` = held（已保存、待解析、**未確認**）
+  - `x` = rejected
+- `<reason>`：只會是 `[a-z_]{1,32}`。不符合的 reason 不寫（只留 `<s>`）。
+- 同一個（kind、作用域、eventID）只列 GF Sync 收到的**最高 revision** 的結果。同一 revision 有多個結果時，以最後收到的為準。
+- `index` 型的結果（§2b，`invalid_key`）不寫進這個檔。
+
+**GF Sync 保留多久**：
+- 最近 30 天內收到的回執都列，由新到舊。超過 65,536 bytes 時從最舊的截掉。
+- 工具箱超過 30 天沒登入就會錯過回執。補救靠工具箱的**定期重送**：新的重送輪次會換 entry `id`，GF Sync 的已回覆紀錄擋不住。網站對已處理的事件照 §2b 重回完整逐事件結果，GF Sync 再寫回執。三邊都照做，才能自己修好。
+
+**工具箱怎麼用**：
+- 只在登入或 `/reload` 時讀，只解析、不執行（不用 `loadstring`）。
+- 只處理作用域等於自己佇列（公會鍵，或自己的作者 id）的行。
+- `a`、`d`：那個確切版本已確認。佇列裡同一事件的目前版本等於它時，事件標成已確認。
+- `h`：**不確認**。照常定期重送。
+- `x`＋`test_data`：清掉。
+- 其他 `x`：留在佇列並記原因，不再放進一般 outbox。
+- 舊版本的回執不能確認新版本。
 
 ## 3. 伺服器驗證（上傳內容一律視為「待查證」）
 
@@ -169,6 +269,9 @@ Content-Type: application/json; charset=utf-8
    - 網站部署這個比對之前收到的 `fullName` 會被忽略，上傳照樣失敗，這是預期的。可以補上 AddOn 才有的欄位（例如 Blizzard API 沒收錄的專業），但依照既有 `forever-roster.js` 的規則，**不能覆蓋較新的值或人工鎖定的欄位**。
    - `recipes[<skillLineID>]`（0.9.x 第 4 段起）：依每個專業的 `recordedAt` 比新舊。
 3. `roster.snapshot`：優先序最低，只用來填補缺漏，不覆蓋 API 資料或 `character.self` 的資料。
+   - **例外（v1.7 草案；Q5a）**：owner 指定裝置（§9.6）上傳的名冊，它的 `guildRankIndex` 和 `capturedAt` 另存一份，當成「可信名冊階級」，只用於 §9.8 的幹部認定。只接受比目前更新的 `capturedAt`；裝置撤銷就停用。
+   - 其他欄位仍照本點只補缺漏。
+   - 其他裝置上傳的名冊不產生可信名冊階級。
 4. **時間**：`capturedAtServer` 有數字時用它，沒有時用 `capturedAt`，不能比伺服器時間晚超過 10 分鐘，也就是不接受「未來」的資料。`member.share` 的欄位 `recordedAt` 比伺服器時間晚 10 分鐘以上時，只略過那個欄位，不讓整筆失敗。
 5. 某台裝置第一次上傳 `character.self` 時，記錄「這個 Discord 使用者聲稱擁有這個角色」。這只是記錄，不會因此給任何權限。正式的角色綁定沿用入會 BOT 的流程（規格 §2）。
 6. **`member.share`**（D-014）：
@@ -257,6 +360,7 @@ Content-Type: application/json; charset=utf-8
     - 事件裡的 GUID：成員在會期間保留；**確認離會後 180 天**刪除原始事件和可回溯到個人的關聯。180 天內確認重新入會就取消倒數；刪除後再入會不恢復。
     - 離會判定：要由成功且完整的名冊同步確認，並記下確認離會的時間；一次 API 失敗、404 或名冊不完整都不能開始倒數。
     - 查閱：公會成員只看不含個人明細的彙總；原始事件和 GUID 只有網站管理員能查，一般幹部不自動有權限。「和誰一起冒險」第一版不開放給一般成員。
+    - **例外（v1.7 草案）：`guild.bankMoney` 不適用本點的「確認離會後 180 天刪除」**（owner 2026-12-02 決定永久保存，含是誰）。保存、告知與申請管道見 §9.7。
     - 彙總要不能反查個人：GUID 換成固定雜湊不算匿名。
 
 ## 4. 撤回與刪除
@@ -283,6 +387,10 @@ Content-Type: application/json; charset=utf-8
 
 - 不經過工具箱。網站用自己的資料判斷權限，不信客戶端自稱幹部。
 - 第一版（owner 2026-11-25 同意，之後可能再改）：沿用現有後台的 Discord 登入＋網站設定的 `ADMIN_DISCORD_USER_IDS` 白名單，不看 Discord 身分組或名冊會階。要開放一般幹部時，網站另外加明確的刪除權限。
+- **`guild.bankMoney`（v1.7 草案）**：
+  - 看明細的「幹部」用遊戲階級認定（owner 2026-12-02）：可信角色綁定的使用者，而且角色在**owner 指定裝置上傳的名冊**與**網站的 Blizzard API 階級**兩邊都是幹部階級（§9.8）。
+  - 不信任何角色自己宣稱的階級：`uploader.guildRank`、`character.self` 都不算。
+  - 刪除別人資料的權限照上一點的第一版，不因此放寬。
 
 ### 4c. 測試資料
 
@@ -299,6 +407,13 @@ Content-Type: application/json; charset=utf-8
 3. 最後 AddOn 才開始寫新 kind。
 
 AddOn 0.9 的第 1～3 段不寫新 kind，可以先上線。
+
+**`guild.bankMoney`（v1.7 草案）也照同樣的順序**：
+1. 網站先能接受這個 kind，並回逐事件結果（§2b）。
+2. GF Sync 加入認得的 kind、白名單重建（savedvariables §3 第 12 點），寫 `Receipts.lua`（§2c；D-020）。
+3. 工具箱才寫這個 kind。
+
+工具箱可以先發布：GF Sync 還不認得時，entry 留在 outbox、不送，也不算回覆。佇列不清，滿了只停止收新的。
 
 **`crafting`（v1.4）也照同樣的順序**：網站先能接受並忽略不認得的 `crafting` → GF Sync 的 `member.share` 白名單加上 `crafting` → AddOn 0.11.0 開始寫。`character.self.crafting` 不用等 GF Sync（GF Sync 0.1.0 起原樣傳），但網站要先準備好。網站還沒處理 `crafting` 時照常 `accepted`、忽略這個欄位即可。
 
@@ -403,3 +518,263 @@ AddOn 0.9 的第 1～3 段不寫新 kind，可以先上線。
 - 工具箱本機會刪除已確認且超過 180 天的事件，不送任何東西；網站不要把「之後沒再收到」當刪除。
 - 「和誰一起冒險」由網站把同一 `adventureID` 的 `participant_done` 合起來算，工具箱不上傳別人的 GUID；第一版不開放給一般成員（§3 第 13 點）。
 - 上線順序照 §5：網站 → GF Sync → AddOn。`adventure.event`、事件 Inbox 回執、刪除訊號都不在 GF Sync 0.2.0 的範圍，也不擋 0.2.0 發布。
+
+## 9. 新 kind `guild.bankMoney`（v1.7 草案；GF-018 第一期；GearBot 2026-12-02 審閱後修正，待再確認，未定稿；網站、GF Sync、工具箱都還沒實作）
+
+公會銀行金幣收支。欄位、ID、觀測（`obs`）、涵蓋區段（`coverage`）、溢位（`overflow`）見 savedvariables §guild.bankMoney。
+
+遊戲紀錄沒有精確時間與編號，所以：
+- 每一行的身分是**上傳電腦給的 `eventID`**。
+- 時間是 `at ± atError`。
+- 「同一批」看觀測，不看 HTTP 請求：未確認的事件會被反覆打包重送。
+
+### 9.1 entry 驗證（依序；失敗回 entry `rejected`，沒有 `events`）
+
+1. **請求層**（讀任何內容欄位之前）：整個 request body ≤ 1,000,000 bytes、是有效的 UTF-8 JSON、`items` 是 1..50 個的陣列。不符就照 §2 回 400／413，整批不處理。
+2. **共通封套**：§3 第 1 點的公會、世界、伺服器；`uploader` 必須對到名冊裡的角色（§3 第 2 點）。**事件裡的角色不必是上傳者**：這是公會的帳。
+3. **裝置限制**（§9.6）→ `device_not_allowed`。
+4. **`payload.schemaVersion`**：
+   - 是 1：照 v1 驗。
+   - 不是 1：見 §9.2a，回 entry `accepted`＋`archived_unparsed`，**沒有 `events`**。
+5. **封套**，以下任一不符回 `invalid_payload`：
+   - `part`、`parts` 是整數 1..6，而且 `part ≤ parts`
+   - `round` 是整數 0..1,000,000
+   - `events` 是陣列；超過 500 個回 `too_many_events`
+   - `observations` 是 1..1,000 個的陣列，`obsID` 在這個 entry 裡不重複
+   - `coverage` 0..50 個、`overflow` 0..50 個
+   - 每個觀測、區段 ≤ 256 bytes（量法同 §8.2）
+
+### 9.2 事件驗證（失敗只影響那個事件，回逐事件結果，§2b）
+
+**先定位**：`eventID` 符合 `^m[0-9a-z]{2,10}$`，`revision` 是 1..1,000,000 的整數。
+- 任一不符：那個事件只回 `{ index, status: "rejected", reason: "invalid_key" }`（§2b），不寫回執。
+- 同一個 entry 裡出現兩個相同的 `(eventID, revision)`：兩個都回 `rejected`＋`invalid_key`。
+
+**其他檢查**：
+
+| 檢查 | 不符 → |
+|---|---|
+| `status`、`revokedReason`、`kind` 是列出的值 | 不是字串：`invalid_field`。是 1..32 個 `[a-zA-Z0-9_]` 的字串、只是不認得：`held`＋`unknown_value`（§9.2a）。其他字串：`invalid_field` |
+| `revoked` ⇔ 有 `revokedReason` | `invalid_field` |
+| `dupOf` 只在 `duplicate` 時出現、格式同 `eventID`、不等於自己 | `invalid_field` |
+| `amount` 是 0..2^53−1 的整數（非負安全整數） | `invalid_field` |
+| `actorName` 是有效 UTF-8、≤ 48 bytes；不得含控制字元（U+0000–U+001F、U+007F–U+009F）與 `\|`。工具箱、GF Sync（savedvariables §3 第 12 點）、網站用同一條規則 | `invalid_field` |
+| `depositSummary`：`actorName` 必須是 `""`，而且沒有 `actorGUID` | `invalid_field` |
+| `actorGUID` 格式 `^Player-[0-9]+-[0-9A-F]+$`（有才檢查） | `invalid_field` |
+| `at`、`atError`、`firstSeenAt`、`lastSeenAt`、`revisedAt` 都是整數 | `invalid_field` |
+| 時間欄位 ≥ 1,577,836,800（2020-01-01） | `invalid_field` |
+| 時間欄位不晚於伺服器時間 10 分鐘 | `future` |
+| `atError` 是 60..34,560,000 | `invalid_field` |
+| `firstSeenAt ≤ lastSeenAt`；`at − atError ≤ lastSeenAt + 600`（發生時間不會晚於被看到） | `invalid_field` |
+| `obs` 是 1..4 個不重複的 ID，每個都在**同一個 entry** 的 `observations` 裡 | `invalid_field` |
+| **`revisedAt`**：`revision ≥ 2` 時**必填**，`revision = 1` 時不可有 | `invalid_field`（v1.7 草案改為必填） |
+| 每個事件 ≤ 2,048 bytes（量法同 §8.2） | `invalid_field` |
+
+- 觀測或區段的欄位不合格：只丟那一項並記診斷。事件因此失去所有 `obs` 時，那個事件回 `invalid_field`。
+
+### 9.2a 看不懂的內容：已封存待解析（`held`、`archived_unparsed`）
+
+- **未知的 `schemaVersion`**：
+  - 網站只驗 §9.1 第 1～3 點與 entry 大小，保存原始封套，回 entry `accepted`＋`archived_unparsed`，**沒有 `events`**，所以不產生任何事件回執。
+  - 工具箱的事件因此還是未確認，照常定期重送。網站看得懂之後，重送會得到逐事件結果。
+- **未知的列舉值**（§9.2 表第一列）：那個事件回 `held`＋`unknown_value`。
+  - 原始事件保存。
+  - **不算確認**：GF Sync 寫回執 `h`，工具箱不清。
+  - 不進任何統計，也不參與 §9.5。
+- **上限**：
+  - 未知值是 1..32 個 `[a-zA-Z0-9_]`；未知的欄位不影響接收，但算進每個事件的 2,048 bytes。
+  - 每個公會待解析的原始資料合計 ≤ 10 MB。超過時新的回 entry `rejected`＋`unparsed_quota`：GF Sync **不記成已回覆**，24 小時後再試，網站不記住這個 id。網站要告警。
+- 網站之後支援了：照保存的原始資料重新解析，可以重跑，不重複計數。工具箱下一次重送就會拿到正式結果。
+
+### 9.3 冪等、版本、衝突
+
+- **鍵**：`(公會, eventID)`。
+- **版本規則同 §2b 與 §8**：
+  - 新版本 → `accepted`
+  - 同版本同內容 → `duplicate`
+  - 舊版本 → `duplicate`＋`stale_revision`
+  - 較高版本可以先到；撤銷後，延遲到的舊版本不能讓它復活。
+- **同版本不同內容** → `rejected`＋`revision_conflict`：
+  - 衝突只影響**那一個版本**。網站已接受的較高版本照常有效，不被較低版本的衝突推翻。
+  - 衝突發生在目前最高版本時：兩份內容都留給管理員看，那個事件不進統計，直到出現更高的版本。
+- **「內容」**＝事件的所有欄位，**除了** `obs` 與 `lastSeenAt`：
+  - 包括 `at`、`atError`、`actorGUID`、`status`、`revokedReason`、`dupOf`、`revisedAt`。
+  - 工具箱的規則和這一致：**寫出的任何內容值改變就升版**；還沒到升版門檻時，工具箱照舊輸出上一個版本的值（savedvariables §guild.bankMoney「版本」）。所以同版本只會送出同樣的內容。
+- **證據欄位**（`obs`、`lastSeenAt`）不比較，而是**累積**：
+  - 同一事件所有版本、所有重送的 `obs` 取**聯集**。
+  - `lastSeenAt` 取**最大值**。
+  - 延遲到的舊資料不能讓證據變少。
+- **觀測本體不可變**：同一個 `(公會, obsID)` 第二次出現時，`src`、`by`、`at`、`n`、`digest` 必須和第一次一樣。不一樣就保留第一次的，新的那份丟掉並記診斷。用到它的事件照收。
+- 新增了共同觀測，就重新計算 §9.5。
+- **所有版本都不能變的欄位**：`kind`、`amount`、`actorName`、`firstSeenAt`。
+  - 變了 → `revision_conflict`。
+  - 原始資料真的錯了（例如工具箱的 bug），不能覆寫：管理員在網站上建立**更正**（關聯到原事件，記錄誰、何時、為何、改了什麼），統計用更正後的值，原始資料保留。
+- **新的 `at ± atError` 跑出舊區間**：工具箱在兩段沒有交集時會改用較準的那次。網站照收、記診斷，不當成衝突。
+- **撤銷 `duplicate`**：網站把撤銷的事件從統計拿掉，原始資料留著。
+
+### 9.4 收支方向（網站統計用；工具箱不送合計）
+
+| `kind` | 方向 | 說明 |
+|---|---|---|
+| `deposit` | 收入 | 歸給那個角色 |
+| `depositSummary` | 收入 | **不歸給任何人**，只進公會整體 |
+| `withdraw` | 支出 | |
+| `repair` | 支出 | 公會出錢修裝。**不另外算成 `withdraw`**：遊戲裡是不同種類的行，不會重複 |
+| `withdrawForTab` | 支出 | 從公會銀行領錢買分頁 |
+| `buyTab` | 不算 | 買分頁的紀錄本身；錢已經在 `withdrawForTab` 或玩家自己付的。`amount = 0` 代表解鎖 |
+| `buyRename`、`refundRename` | **不算**（Q14：GearBot 2026-12-02 同意） | 明細照常保留與顯示，頁面標「**未納入收支**」。有實機證據再定方向 |
+| `other` | **不算** | 不猜方向；原字串在 `rawKind`，幹部頁照列，標「未納入收支」 |
+
+### 9.5 疑似重複（網站第二道去重；Q7：兩兩判定與不推遞移 GearBot 2026-12-02 同意，`merged` 的效力保留）
+
+同一行可能以不同 `eventID` 到達：上傳電腦重灌或刪存檔、同一台電腦有多個帳號資料夾、上傳電腦換人。網站只能判「疑似」。
+
+1. **兩兩比對**。兩個有效事件 X、Y 同時符合以下條件，才是**疑似重複的一對**：
+   - `kind`、`amount` 相同
+   - 角色相同：兩邊都有 `actorGUID` 就比 GUID，否則比 `actorName` 原字串；`depositSummary` 比 `actorName = ""`
+   - `|at_X − at_Y| ≤ atError_X + atError_Y + 600`
+   - **沒有共同的 `read` 觀測**：網站存過的兩個事件所有 `obs`（§9.3 的聯集）裡，沒有同一個 `src = read` 的 `obsID`
+   - 不用 `eventID` 推斷是哪台電腦給的；ID 只當鍵
+2. **直接證據**：同一個 `src = read` 的 `obsID` 底下的兩個事件，是同一次讀取的不同列，**一定是遊戲裡的兩行**，永遠不算疑似。
+3. **`merged` 觀測（第一期）只是診斷證據**：
+   - 兩個事件有共同的 `merged` 觀測，仍照第 1 點判斷。
+   - 幹部頁在那一對旁邊標「會友合併紀錄中同時出現」，給人判斷參考。
+   - **§9.5.1 保留**：之後若附上工具箱合併演算法的說明與測試案例，證明每一對都能追溯到同一次直接讀取中的不同列，再修訂這一點，讓 `merged` 取得和 `read` 相同的效力。
+4. **不推遞移**：X~Y、Y~Z 不代表 X~Z，不把三筆併成一件。
+5. **統計時怎麼算**：
+   - 依 `(firstSeenAt, eventID)` 由舊到新處理每個有效事件。
+   - 和某個「已計入」的事件是疑似重複的一對，就**暫時排除**；否則計入。
+   - 例：X~Y、Y~Z 時，X 計入、Y 排除、Z 計入（Z 沒和 X 配對）。
+   - 有暫時排除的月份，合計要標「含 n 筆疑似重複暫時未計」。
+   - 新的證據到了（多了共同觀測、新版本、撤銷），就重算。
+6. **人工判定**：
+   - 幹部頁列出每一對：兩筆原始資料（含 `obs`、觀測者）並排，可以按「確認重複」或「確為不同事件」。
+   - **判定可以撤回或改判**。每次判定、撤回都留稽核紀錄（誰、何時、哪一對、判定、理由選填）。原始資料一律不刪。
+   - 「確為不同事件」：這一對不再算疑似，直到判定被撤回。
+   - 「確認重複」：較新的事件排除，直到判定被撤回。
+   - **和直接證據矛盾**：一對被「確認重複」後，如果晚到的資料讓它們有了共同的 `read` 觀測（第 2 點），**直接證據優先**。兩筆都計入，判定自動標「與直接證據矛盾」，並在幹部頁提示，等人確認或撤回。稽核紀錄記下自動改變的原因。
+
+### 9.6 裝置限制
+
+- 只有 owner 在網站上**指定**的裝置可以上傳 `guild.bankMoney`。在 `/pages/sync-devices` 加一個只有網站管理員能改的開關。
+- 沒指定的裝置送來 → entry `rejected`＋`device_not_allowed`。GF Sync 不記成已回覆，24 小時後再試；網站不記住該 id。
+- 指定裝置的 token 撤銷、或取消指定，就失去資格。它之前上傳的名冊立即不再當可信名冊（§9.8）。
+- 同一個裝置上傳的 `roster.snapshot` 是 §9.8 的可信名冊。
+- 工具箱只在上傳電腦寫這個 kind，一般會友的電腦本來就不會送。
+
+### 9.7 保存、告知、申請管道、名字綁定
+
+**永久保存，含是誰**（owner 2026-12-02 決定）：§3 第 13 點的「離會 180 天刪除」不適用。長期保留的內容：
+- 原始名字、`actorGUID`、網站比對結果、角色內部 ID，分欄存
+- 每個版本、觀測、涵蓋區段、溢位紀錄
+- 更正與人工判定的稽核紀錄
+
+**會員告知**（owner 2026-12-02 採 GearBot 2026-12-02 的建議）：
+- 網站說明與工具箱的第一次載入說明（savedvariables §4）都要告知：
+  - 公會銀行金幣收支（誰、存入／領出／修裝、金額、大約時間）會經公會網站長期保存
+  - 只給本人與幹部看
+  - 可以申請查詢、更正、依法刪除
+- GearBot 建議的告知文字存在內部 repo 的交接紀錄，**還不是正式文字**。正式告知還要補：管理者、聯絡方式、申請方式與處理期限、保存理由。**法律文字由 owner 與 GearBot 定**，定稿後附在本節。
+
+**申請管道**：查詢、更正、依法刪除的申請由網站管理員受理與處理。處理期限、刪除時是否留墓碑、備份保存期，由網站依政策訂並寫進網站說明。
+
+GearBot 提醒：資料能連回自然人時，owner 的決定不能取代合法蒐集依據，也不能排除當事人的法定權利（台灣個資法第 5、8、9、11 條）；「永久」仍要有持續的必要性。
+
+**名字綁定**（`actorName` 是這個 kind 的例外，見 savedvariables §guild.bankMoney；Q8：GearBot 2026-12-02 原則同意）：
+- **`actorGUID` 不是身分證明**：它是工具箱**讀取當時**用那時的公會名冊、以名字配出來的（唯一才帶）。不是遊戲在事件發生當時給的身分；名字在事件到讀取之間可能換人。網站把它當成「線索」。
+- **只在可靠時綁定**：網站要有可信的歷史資料，證明在**整個事件時間範圍** `[at − atError, at + atError]` 內，這個名字都只對應同一個角色。可以用 `actorGUID` 或完全一致、唯一的名字，可去掉已知伺服器後綴。
+- 做不到就保留原名、標「未對到」。第一期未對到的比較多，是預期的結果。
+- **不得因為現在有同名角色，就把舊帳給他看。**
+- 管理員可以更正綁定，留紀錄。
+
+### 9.8 權限：只給本人與幹部；幹部用遊戲階級認定（Q5a：GearBot 2026-12-02 原則同意，依本節補充條文；Q5b：GF Sync 程式檢視通過，待測試確認）
+
+**現況**：現有契約裡的會階都不能直接授權。
+
+| 欄位 | 誰上傳 | 內容 | 問題 |
+|---|---|---|---|
+| 每個 entry 的 `uploader.guildRank`（savedvariables §2b） | 每台有 GF Sync 的裝置，寫上傳者**自己**的會階 | 階級名稱 | 角色自己宣稱，和 `character.self` 的聲稱一樣不授權 |
+| `roster.snapshot.payload.members[].guildRank` | **任何**有 GF Sync 的裝置；名冊完整才寫 | 每位成員的階級名稱；v1.6 以前**沒有序號** | 優先序最低（§3 第 3 點）；名稱可被改名、可能重複 |
+
+網站的 Blizzard API 名冊程式另有一條路徑：讀 `members[].rank`（數字），存成 `guildRank`（GearBot 2026-12-02 核對程式；正式環境未即時取樣）。
+
+**兩個階級來源**（都要**獨立保存**，不取人工覆寫或混合後的公開名冊欄位）：
+
+| 來源 | 內容 | 有效條件 |
+|---|---|---|
+| **可信名冊** | owner 指定裝置（§9.6）上傳的 `roster.snapshot` 的 `guildRankIndex` | 見下面第 2～4 點 |
+| **API 階級** | 網站從 Blizzard API 讀到的 `members[].rank` 原值 | 最近一次成功讀取在 14 天內，而且那次讀取完整 |
+
+**幹部的認定**：
+
+1. **兩邊都要成立**：一個角色在**兩個來源**都是幹部階級，才算幹部（取較低權限）。
+   - 任一來源缺這個角色的資料、讀取失敗或過期：那個角色**暫停幹部權限**，不默默改成只看單邊。
+   - 網站管理員（`ADMIN_DISCORD_USER_IDS`）不受影響。
+   - **例外**：網站確認這個公會的 Blizzard API **根本沒有階級資料**（不是一時失敗）時，網站管理員可以在 owner 同意下設定「這個公會不用 API 階級」，之後只看可信名冊。這個設定與它的理由要留紀錄，而且可以撤回。
+2. **可信名冊的新舊**：只接受 `capturedAt` **比目前的可信名冊新**的一份。
+   - 晚到的舊快照不取代、不恢復舊權限。
+   - 同一份重送不刷新資料年齡：年齡看 `capturedAt`，不看收到時間。
+3. **沒有序號就不授權**：可信名冊的成員沒有 `guildRankIndex`（舊版工具箱只有名稱）時，這個角色不能因此成為幹部。第一期不用階級名稱授權。
+4. **撤銷指定裝置**：指定裝置的 token 撤銷或取消指定時，它上傳的可信名冊**立即停用**。所有幹部權限暫停，直到新的指定裝置上傳新的可信名冊。
+5. **哪幾個階級算幹部**：網站端設定，由 owner 指定「階級序號 ≤ N」。**owner 設定前的預設：只有會長**（序號 0）。兩個來源用同一個 N（兩邊都是遊戲的階級序號，0＝會長）。
+6. **本人**：網站使用者必須先有**可信的角色綁定**（入會 BOT 流程；`character.self` 的聲稱不算）。
+   - 這位使用者綁定的任一角色依第 1 點是幹部，這位使用者就是幹部。
+   - 沒有綁定的使用者一律拒絕。
+7. **名冊過舊**：可信名冊的 `capturedAt` 超過 **14 天**（**owner 可改**）時，所有幹部權限暫停；本人權限照舊。後台顯示「公會名冊太舊，請 owner 上線一次」。
+8. **降階或離會**：網站接受下一份較新的可信名冊、或下一次 API 讀取時**立刻**重算。
+   - 不在名冊裡 → 失去幹部與本人權限。名冊要完整才寫，所以「不在」是可信的。離會的人要查自己的資料，走 §9.7 的申請管道。
+   - 升階也在兩邊都更新後才生效。
+9. **逐次檢查**：每一次 API 請求都用當下資料庫裡的兩個來源與綁定重新判斷，不把幹部身分存在登入狀態或快取裡。
+10. **紀錄**：權限因來源改變而變動（得到、失去、暫停）時記一筆：誰、哪個角色、兩邊的舊階級與新階級、來源時間。給網站管理員看。
+
+**剩下的風險**：
+- owner 指定裝置的 token 外洩，就能偽造可信名冊；但 API 階級也要同時成立，所以單靠偽造名冊升不成幹部。撤銷 token 立即生效，加上第 10 點的紀錄可查。
+- 網站完全跟著遊戲階級：在遊戲裡被升成幹部的人，兩邊更新後就看得到所有明細。這是 owner 選的取捨。
+- API 讀取故障會讓所有幹部暫時失去權限（只剩網站管理員）。這是 GearBot 建議的安全側。
+
+**誰能看什麼**：
+
+| 內容 | 本人 | 幹部 | 網站管理員 | 一般會員、未登入 |
+|---|---|---|---|---|
+| 自己角色的明細與月合計 | ✓ | ✓ | ✓ | ✗ |
+| 任一角色的明細 | ✗ | ✓ | ✓ | ✗ |
+| 公會整體月合計、可能有漏的時段、溢位紀錄 | ✗ | ✓ | ✓ | ✗ |
+| `obs`、觀測者、疑似重複的兩筆原始資料、名字比對結果 | ✗ | ✓ | ✓ | ✗ |
+| 確認、否定或撤回疑似重複，更正綁定 | ✗ | ✓（留稽核） | ✓ | ✗ |
+| 建立原始資料的更正（§9.3） | ✗ | ✗ | ✓（留稽核） | ✗ |
+
+- **分身合計**：用網站自己的角色綁定合併，只在幹部畫面顯示。
+- 銀行資料和公開名冊、快照分開存；私人回應不進共用快取，不出現在任何公開端點或未登入可見的快照。
+
+### 9.9 月合計（網站算）
+
+- **用哪些事件**：每個事件最新的有效版本（有更正時用更正後的值）。排除：
+  - `revoked`
+  - 目前最高版本是 `revision_conflict` 的
+  - `held` 待解析的
+  - §9.5 暫時排除或確認重複的
+- **統計時區**：`Asia/Taipei`（UTC+8）。owner 可改；改了要整份重算。
+- **月份是半開區間** `[該月 1 日 00:00, 下月 1 日 00:00)`：
+  - `at − atError ≥ 月初` 而且 `at + atError < 下月初`，才算那個月。
+  - 其他的（**誤差剛好碰到下月初也算**）另列「跨月待定」，不算進任何一月，等更精確的版本到了再歸月。
+- **精確整數加總**：合計可能超過單筆的安全整數範圍。網站用精確整數（例如 BigInt 或十進位）加總，不用浮點數累加。
+- 收支方向照 §9.4，`repair` 只算一次。
+- **頁面要標出**：
+  - 涵蓋區段之間的空隙（可能有漏）
+  - `merged = true` 的區段
+  - 溢位紀錄（工具箱佇列滿、未排入的時段與行數）
+  - 含疑似重複暫時未計的月份
+  - 「未納入收支」的種類
+
+### 9.10 待確認的問題
+
+| # | 問誰 | 問題 | 狀態 |
+|---|---|---|---|
+| Q5a | GearBot | 幹部用 owner 指定裝置上傳的名冊階級序號，與 Blizzard API 階級兩邊都成立才算（§9.8） | **GearBot 2026-12-02 原則同意（依補充條文）**：API 來源獨立保存、名冊只接受較新的 `capturedAt`、缺資料或過期暫停、缺序號不授權、撤銷裝置即停用（§9.8 第 1～4 點），待再確認 |
+| Q5b | claude-sync | 名冊成員新增的 `guildRankIndex`，GF Sync 會照傳嗎？ | **GF Sync 程式檢視通過，待測試確認** |
+| Q6 | GearBot | §2b 的逐事件 `events` 回應格式、entry `accepted` 的意思 | **GearBot 2026-12-02 原則同意（依補充條文）**：重送已處理的 entry 要回完整逐事件結果、`index`、`held`（§2b），待再確認 |
+| Q7 | GearBot | §9.5 疑似重複的規則；`merged` 觀測的效力 | 兩兩判定、不推遞移：同意。**`merged` 的效力保留**：第一期只當診斷證據（§9.5 第 3 點、§9.5.1） |
+| Q8 | GearBot | 名字綁定「涵蓋整個事件時間範圍，做不到就不綁」 | **GearBot 2026-12-02 原則同意（依補充條文）**（§9.7），待再確認 |
+| Q9 | claude-sync | GF Sync：認得的 kind 加 `guild.bankMoney`、白名單重建（savedvariables §3 第 12 點）、逐事件結果（含 `index`、`held`）寫 `Receipts.lua`（§2c，帶作用域）、`device_not_allowed`／`unparsed_quota` 當暫時不收 | **仍待 GF Sync 實作**（GearBot 核對 `main`：`KnownKinds` 還沒有這個 kind，API 結果結構與 Inbox writer 還沒有逐事件回執） |
+| Q14 | GearBot | `buyRename`、`refundRename` 的收支方向 | **GearBot 2026-12-02 原則同意（依補充條文）**：保留明細、不計收支、頁面標「未納入收支」（§9.4） |
+| Q15 | GearBot | 這次依審閱意見新增的條文：§2b `index`／`held`、§2c 作用域與轉碼、§9.1 驗證順序與上限、§9.2 `revisedAt` 必填與 `invalid_key`、§9.2a 待解析與 10 MB 上限、§9.3 版本／證據累積／觀測不可變／更正、§9.5 人工判定可撤回與直接證據優先、§9.8 兩邊都成立、§9.9 半開區間與精確加總；以及 savedvariables 的定期重送、溢位紀錄、觀測 `digest` | 待確認（GearBot 2026-12-02 審閱意見的修正） |
