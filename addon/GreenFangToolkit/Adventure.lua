@@ -2203,8 +2203,10 @@ function Adv.currentDungeon()
         if id and d.instance == id then list[#list + 1] = d.id end
     end
     -- No ID (the WoW Forever dungeons have none in the data, GF-002-K): by name.
-    -- The longest matching name wins, so 奧卡茲監獄 is not also 監獄 (the
-    -- Stockades); the wings of one instance share their base and all match.
+    -- The longest matching name wins (a shorter name inside the client's, as 監獄
+    -- once was, never beats the full one); the wings of one instance share their
+    -- base and all match. GF-002-K2: the names are the zh-TW client's own, and
+    -- the classic lines match by instance ID first, so no old names are kept.
     -- Only when no name of ours is inside the client's: the client's name may be a
     -- shorter form of ours (達拉然 / 達拉然城), at least two characters.
     local where = str(name)
