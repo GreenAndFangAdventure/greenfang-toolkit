@@ -356,7 +356,7 @@ local ROW_HEIGHT = ns.PAGE_ROW -- GF-002-F: 36
 -- 已付款 in a small font under the amount. The state icon after it.
 UI.FEE_X, UI.FEE_W, UI.STATE_X = 466, 138, 610
 UI.PAY_FONT = "GameFontNormalSmall"
-UI.PAY_TEXT = { unpaid = "未付款", paid = "已付款", waiting = "待付款" }
+UI.PAY_TEXT = { unpaid = "未付款", paid = "已付款", waiting = "待付款", sent = "已寄款" } -- GF-019-C: sent
 -- Amount (and the coin) on the row's middle, or a little up with the payment under it.
 function UI.placeFee(row, coin, withPay)
     local x = coin and (UI.FEE_X + 24) or UI.FEE_X
@@ -546,6 +546,17 @@ end
 UI.PAY_W, UI.PAY_H = 56, 16
 UI.PAY_UNDO = "復原"
 UI.UNPAY_ASK = "把委託 %s 改回未付款？下單人會收到通知"
+-- GF-019-C: the customer's 已寄款 (gold mailed, the crafter has not taken it yet).
+UI.CLEAR_SENT_ASK = "清除委託 %s 的已寄款記號？只改你這邊的顯示，工匠不會收到通知"
+function UI.sentHint(v, sent)
+    local m = v and v.crafter and S().memberFor(v.crafter)
+    local who = m and ns.shortName(m.name) or "工匠"
+    local lines = { "已寄款", string.format("已寄 %s，等 %s 收信；對方收信後會自動變成已付款。", UI.money(sent.money), who) }
+    local short = O().priceOf(v) - sent.money
+    if short > 0 then lines[#lines + 1] = string.format("比價格少 %s。", UI.money(short)) end
+    lines[#lines + 1] = "寄錯人、或錢被退回時，點這裡清除已寄款記號（先問一次）。寄出 30 天還沒被收，會自動回到未付款。"
+    return lines
+end
 function UI.newPayButton(row)
     local b = CreateFrame("Button", nil, row)
     b.row = row
@@ -578,7 +589,10 @@ function UI.fillPayButton(row, v, action)
     end
     b.payAction = action
     local waiting = action == "paid" and pendingPress[v.id .. "|paid"] ~= nil
-    if waiting then
+    local sent = action == "clearSent" and ns.Delivery.sentFor(v) or nil
+    if sent then
+        b.hintLines = UI.sentHint(v, sent)
+    elseif waiting then
         row.pay:SetText(UI.PAY_UNDO)
         ns.setTextColor(row.pay, "warn")
         b.hintLines = UI.HINT.payUndo
@@ -587,7 +601,7 @@ function UI.fillPayButton(row, v, action)
     end
     b:EnableMouse(action ~= nil)
     if action then
-        local c = ns.COLOR[O().payState(v) == "paid" and not waiting and "good" or "warn"]
+        local c = ns.COLOR[sent and "formed" or (O().payState(v) == "paid" and not waiting and "good" or "warn")]
         if b.line.SetColorTexture then b.line:SetColorTexture(c[1], c[2], c[3], 0.8) end
         b.line:Show()
     else
@@ -598,6 +612,14 @@ end
 -- The click on the words (the crafter's own order).
 function UI.payClick(row)
     local v = row and row.view
+    -- GF-019-C: my 已寄款 (I am the customer): clear it after asking.
+    if v and v.customer == S().selfAuthor() and ns.Delivery.sentFor(v) then
+        ns.Widgets.confirm(string.format(UI.CLEAR_SENT_ASK, O().notifyItemName(v)), function()
+            ns.Delivery.clearSent(v)
+            UI.refresh()
+        end)
+        return "confirm"
+    end
     local action = v and O().payAction(v, S().selfAuthor())
     if action == "paid" then return press(row, "paid") end -- 5 s, a second click undoes it
     if action == "unpaid" then
@@ -703,6 +725,9 @@ local function fillRow(row, data, i)
     -- someone else's order only when its price is public.
     local payKey = O().payState(v)
     if isOther and not v.pricePublic then payKey = nil end
+    -- GF-019-C: I mailed the gold, the crafter has not recorded it yet: 已寄款.
+    local sent = (payKey == "unpaid" and not isOther and v.customer == me) and ns.Delivery.sentFor(v) or nil
+    if sent then payKey = "sent" end
     if isOther and not O().priceVisible(v, me, ns.Data.player().guid) then
         row.coin:Hide()
         row.fee:SetText(UI.TEXT.hidden)
@@ -718,12 +743,12 @@ local function fillRow(row, data, i)
     row.payKey = payKey
     if payKey then
         row.pay:SetText(UI.PAY_TEXT[payKey])
-        if payKey == "paid" then ns.setTextColor(row.pay, "good") else ns.setTextColor(row.pay, "warn") end
+        ns.setTextColor(row.pay, payKey == "paid" and "good" or (payKey == "sent" and "formed" or "warn"))
         row.pay:Show()
     else
         row.pay:SetText(""); row.pay:Hide()
     end
-    UI.fillPayButton(row, v, (not isOther) and O().payAction(v, me) or nil) -- GF-019-B
+    UI.fillPayButton(row, v, (not isOther) and (sent and "clearSent" or O().payAction(v, me)) or nil) -- GF-019-B, GF-019-C
     -- State icon; a crafter's close carries a small hammer, a cancel the canceller's class.
     setIcon(row.state.tex, v.state)
     row.state.badge:Hide()
@@ -742,7 +767,7 @@ local function fillRow(row, data, i)
     row.state.tip = UI.STATE_NAME[v.state] .. (days >= 1 and ("  " .. days .. " 天") or "")
     -- GF-006-I: 成交 and not paid: 待付款 (it stays on the list until paid).
     local stateName = UI.STATE_NAME[v.state]
-    if O().awaitingPay(v) and not (isOther and not v.pricePublic) then stateName = UI.PAY_TEXT.waiting end
+    if O().awaitingPay(v) and not (isOther and not v.pricePublic) then stateName = UI.PAY_TEXT[sent and "sent" or "waiting"] end
     row.state.tip = stateName .. (days >= 1 and ("  " .. days .. " 天") or "")
     setLabel(row.state, stateName) -- GF-002-D
     -- Buttons this viewer may press (R-6.2).
