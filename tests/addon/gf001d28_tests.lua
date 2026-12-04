@@ -150,7 +150,11 @@ return function(T)
         wow.advance(2)
         ok(not S.whisperReady(), "paused after a failed send")
         ok(S.whisperQueueText():find("送出失敗", 1, true), S.whisperQueueText())
+        ok(S.whisperQueueText():find("排隊 1 則", 1, true), "the failed whisper is kept: " .. S.whisperQueueText())
+        answer = nil
         for _ = 1, 13 do wow.advance(5); hear(ns) end
+        eq(whispers(state, start), 2, "it went after the pause")
+        eq(state.sent[#state.sent].msg, "S1~X~2", "the same message")
         answer = 12
         S.enqueue("S1~X~3", "data", { a = a, name = "測試乙 姓乙" })
         wow.advance(2)
@@ -176,6 +180,70 @@ return function(T)
         led.lastHeard[ns.keyName("測試乙 姓乙")] = ns.now() + 60
         wow.advance(55)
         eq(whispers(state, start), 1, "then it went")
+    end)
+
+    test("GF-001-D28 7 a quiet requester gets all 60 whispers (Share 40, ledger 20) though the pace holds them minutes", function()
+        local ns, state = login()
+        local S = ns.Share
+        hear(ns) -- heard once, then quiet
+        local a = S.authorOf(GUID_B)
+        local led = ns.Ledger.list[1]
+        local heard = "測試乙 姓乙-測試伺服器"
+        led.lastHeard[ns.keyName(heard)] = ns.now()
+        local start = #state.sent
+        for i = 1, 40 do ok(S.enqueue("S1~X~" .. i, "data", { a = a, name = "測試乙 姓乙" }), "queued " .. i) end
+        for i = 1, 20 do led:enqueue("L1~X~" .. i, heard, true) end
+        wow.advance(55)
+        eq(whispers(state, start), 15, "15 in the first minute")
+        wow.advance(205) -- past TARGET_FRESH (120 s) since they were heard
+        eq(whispers(state, start), 60, "all 60 went in about four minutes, none dropped")
+        eq(S.stats.dropped, 0, "Share dropped none")
+        eq(led.stats.dropped, 0, "the ledger dropped none")
+        -- Not held by the pace: someone quiet for 120 s is still not whispered.
+        wow.enterCombat()
+        S.enqueue("S1~X~late", "data", { a = a, name = "測試乙 姓乙" })
+        wow.advance(130)
+        wow.leaveCombat()
+        wow.advance(5)
+        eq(whispers(state, start), 60, "a member quiet for 2 minutes (not held by the pace) is not whispered")
+        eq(S.stats.dropped, 1, "dropped as before")
+    end)
+
+    test("GF-001-D28 8 a whisper that keeps failing is tried 3 times, then dropped; the ledger keeps it too", function()
+        local ns, state = login()
+        local S = ns.Share
+        hear(ns)
+        local a = S.authorOf(GUID_B)
+        local real = C_ChatInfo.SendAddonMessage
+        local tries = 0
+        C_ChatInfo.SendAddonMessage = function(p, m, ch, to)
+            if ch == "WHISPER" then tries = tries + 1; return 9 end
+            return real(p, m, ch, to)
+        end
+        S.enqueue("S1~X~1", "data", { a = a, name = "測試乙 姓乙" })
+        for _ = 1, 30 do wow.advance(5); hear(ns) end
+        eq(tries, 3, "tried three times, a minute apart")
+        eq(S.whisperQueueText():find("排隊 0 則", 1, true) ~= nil, true, S.whisperQueueText())
+        eq(S.stats.dropped, 1, "then dropped")
+        -- The ledger: one failure, then it goes.
+        tries = 0
+        local led = ns.Ledger.list[1]
+        S.whisperGate.pausedUntil = 0
+        local fail = true
+        C_ChatInfo.SendAddonMessage = function(p, m, ch, to)
+            if ch == "WHISPER" and fail then tries = tries + 1; fail = false; return 11 end
+            return real(p, m, ch, to)
+        end
+        local start = #state.sent
+        led.lastHeard[ns.keyName("測試乙 姓乙")] = ns.now()
+        led:enqueue("L1~X~w", "測試乙 姓乙", true)
+        wow.advance(5)
+        eq(tries, 1, "failed once")
+        eq(led:queued(), 1, "kept in the ledger queue")
+        wow.advance(65)
+        eq(whispers(state, start), 1, "sent after the pause")
+        eq(led:queued(), 0, "and gone from the queue")
+        C_ChatInfo.SendAddonMessage = real
     end)
 
     test("GF-001-D28 6 同步與診斷 has the whisper line, no names", function()
