@@ -7,6 +7,9 @@
 --   order     sort order in the list (smaller first)
 --   available optional function() -> boolean; false hides the entry
 --             (not released yet, no permission, wrong faction, ...)
+--   noGuild   optional key of ns.NO_GUILD_TEXT (GF-026-A): without a guild the
+--             page shows that one sentence instead of itself (create/show
+--             are not called).
 --   create    function(panel) builds the module's widgets into panel, once
 --   show      optional function(panel) called every time the module is shown
 --   hide      optional function(panel)
@@ -326,6 +329,29 @@ local function setTitle(def)
     if window and window.TitleText then window.TitleText:SetText(F.windowTitle(def)) end
 end
 F.refreshTitle = function() if currentId then setTitle(byId[currentId]) end end
+
+-- GF-026-A: the one panel a page closed to a character in no guild shows.
+local closedPanel
+local function showClosed(text)
+    if not closedPanel then
+        local p = CreateFrame("Frame", nil, window)
+        p:SetPoint("TOPLEFT", window, "TOPLEFT", F.NAV_WIDTH, -F.SUBTAB_H)
+        p:SetSize(F.PANEL_WIDTH, F.PANEL_HEIGHT)
+        local fs = p:CreateFontString(nil, "ARTWORK", ns.LABEL_FONT)
+        fs:SetPoint("TOP", p, "TOP", 0, -120)
+        fs:SetWidth(F.PANEL_WIDTH - 120)
+        if fs.SetJustifyH then fs:SetJustifyH("CENTER") end
+        p.text = fs
+        closedPanel = p
+    end
+    closedPanel.text:SetText(text)
+    closedPanel:Show()
+    return closedPanel
+end
+function F.closedPanel() return closedPanel end
+function F.closedText(def)
+    return def and def.noGuild and ns.noGuildClosed(def.noGuild) or nil
+end
 
 local function panelFor(def)
     if panels[def.id] then return panels[def.id] end
@@ -717,10 +743,19 @@ function F.select(id)
         panels[currentId]:Hide()
         if old and type(old.hide) == "function" then pcall(old.hide, panels[currentId]) end
     end
+    if closedPanel then closedPanel:Hide() end
     if not def then currentId = nil; rebuildNav(); setTitle(nil); return nil end
     currentId = def.id
     ns.settings().lastModule = def.id
     lastPage[F.entryOf(def)] = def.id -- GF-UI-E: the entry reopens this page
+    local closed = F.closedText(def)
+    if closed then
+        if panels[def.id] then panels[def.id]:Hide() end
+        showClosed(closed)
+        setTitle(def)
+        rebuildNav()
+        return def
+    end
     local p = panelFor(def)
     p:Show()
     setTitle(def)

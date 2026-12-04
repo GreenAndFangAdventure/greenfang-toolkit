@@ -201,7 +201,7 @@ end
 
 -- Returns true, parts or false, reason. force skips the throttle.
 function Comm.broadcast(force)
-    if ns.guildState() ~= "target" then return false, "other-guild" end
+    if ns.guildState() ~= "guild" then return false, "other-guild" end
     if not Comm.available() then return false, "no-api" end
     if ns.inCombat() then Comm.queueBroadcast(); return false, "combat" end
     if restricted() then return false, "restricted" end
@@ -359,7 +359,7 @@ function Comm.onMessage(prefix, text, channel, sender)
     -- GF-001-D15: /gftk probe share test messages are never data.
     if Comm.onProbe(text, sender) then return false, "probe" end
     if isSelf(sender) then return false, "self" end
-    if ns.guildState() ~= "target" then return false, "other-guild" end
+    if ns.guildState() ~= "guild" then return false, "other-guild" end
     local version, msgID, part, total, chunk = str(text):match("^([^~]+)~([^~]+)~(%d+)~(%d+)~(.*)$")
     if not version then return false, "malformed" end
     if version ~= Comm.VERSION then return false, "version" end
@@ -441,7 +441,7 @@ function Comm.sendResultText(r)
     return string.format("失敗（%s%s）", name and (name .. "，") or "", "代碼 " .. tostring(r))
 end
 
-local STATE_TEXT = { target = "本公會", other = "別的公會", loading = "載入中", none = "沒有公會" }
+local STATE_TEXT = { guild = "在公會", loading = "載入中", none = "沒有公會" }
 
 local function rosterCounts()
     local snap = ns.Roster and ns.Roster.current()
@@ -475,7 +475,7 @@ end
 function Comm.rxText()
     local n, withGuid, _, online = rosterCounts()
     local last = Comm.lastSend
-    return string.format("收訊（這次登入）：工具箱訊息 %d 則，自己回音 %d｜已收下 %d、寄件人不在名冊 %d、不是本公會 %d、版本不同 %d、其他 %d｜聽到的線上會友 %d 位",
+    return string.format("收訊（這次登入）：工具箱訊息 %d 則，自己回音 %d｜已收下 %d、寄件人不在名冊 %d、自己不在公會 %d、版本不同 %d、其他 %d｜聽到的線上會友 %d 位",
         rx.total, rx.self, rx.ok + rx.probe, rx.roster, rx.guild, rx.version, rx.other, online)
         .. "\n" .. string.format("檢查：前綴註冊 %s｜最後送出 %s｜公會狀態 %s｜名冊 %d 人（有 GUID %d）",
         Comm.prefixText(), last and Comm.sendResultText(last.r) or "還沒送過",
@@ -578,7 +578,7 @@ end
 function Comm.probeShare()
     if probe and not probe.done then ns.say("分享測試：上一次還在等回音，請稍候。"); return false end
     if not Comm.available() then ns.say("分享測試：這個客戶端沒有 C_ChatInfo.SendAddonMessage。"); return false end
-    if ns.guildState() ~= "target" then ns.say("分享測試：這個角色不在本公會，不送。"); return false end
+    if ns.guildState() ~= "guild" then ns.say("分享測試：這個角色沒有加入公會，不送。"); return false end
     Comm.register()
     msgCounter = msgCounter + 1
     local token = string.format("%x%x", math.floor(ns.now()) % 0x100000, msgCounter % 0x100)

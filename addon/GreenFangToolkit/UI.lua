@@ -990,13 +990,12 @@ ns.Share.onUpdate(refreshSoon)
 UI.EMPTY = {
     loading = { art = "loading", text = "讀取中" },
     none = { art = "noguild", text = "未入會" },
-    other = { art = "tabard", text = "非本會", grey = true },
     noRoster = { art = "refresh", text = "" }, -- the 更新 button itself sits under the icon
     noMatch = { art = "person", text = "沒有", grey = true },
 }
 function UI.emptyState(s)
     local state = ns.guildState()
-    if state ~= "target" then return state end
+    if state ~= "guild" then return state end
     if not s then return "noRoster" end
     if #matching == 0 then return "noMatch" end
     return nil
@@ -1005,12 +1004,9 @@ end
 -- Message for chat and 同步與診斷 when the roster is not available, or nil.
 function UI.unavailableText()
     local state = ns.guildState()
-    if state == "target" then return nil end
+    if state == "guild" then return nil end
     if state == "loading" then return "公會資料讀取中，請稍候。" end
-    if state == "none" then
-        return string.format("這個角色沒有加入公會。職工名冊只提供給%s的職工使用。", ns.targetGuildName())
-    end
-    return string.format("這個角色不在%s，無法使用職工名冊。", ns.targetGuildName())
+    return ns.NO_GUILD_TEXT.roster
 end
 
 local function setEnabled(w, on)
@@ -2088,7 +2084,7 @@ ns.Framework.register({
     create = build,
     -- GF-UI-B: the guild's name in the window title (it left the page).
     windowTitle = function()
-        local s = ns.guildState() == "target" and ns.Roster.current() or nil
+        local s = ns.guildState() == "guild" and ns.Roster.current() or nil
         return s and str(s.guild) ~= "" and s.guild or nil
     end,
     show = function() if ns.GuildAdmin then ns.GuildAdmin.invalidate() end UI.refresh(true) end,

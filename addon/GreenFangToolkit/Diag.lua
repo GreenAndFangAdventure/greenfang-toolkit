@@ -253,7 +253,7 @@ function Diag.auctionText()
     if (ah.seenFromWindow or 0) > 0 then s = s .. string.format("、沒事件靠視窗發現 %d 次", ah.seenFromWindow) end
     if (ah.blocked or 0) > 0 then
         s = s .. string.format("、被擋下 %d 次（%s）", ah.blocked,
-            ah.blockedState == "loading" and "公會資料載入中" or "不在綠皮公會")
+            ah.blockedState == "loading" and "公會資料載入中" or "沒有公會")
     end
     if #missing > 0 then s = s .. "、這台客戶端沒有：" .. table.concat(missing, "、") end
     s = s .. "，拍賣場" .. (ah.open and "開著" or "關著")

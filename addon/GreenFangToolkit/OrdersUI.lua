@@ -1067,7 +1067,8 @@ ns.Framework.register({
     flow = "orders", -- GF-UI-AB: 流程 in the sub-tab row (FlowText.lua)
     title = "訂單",
     order = 13,
-    available = function() return ns.guildState() == "target" end,
+    available = function() return ns.guildState() ~= "loading" end, -- GF-026-A
+    noGuild = "orders",
     create = build,
     show = function() UI.focusId = nil; O().markSeen(); UI.refresh() end,
     -- GF-014 / GF-016: 業務通知 opens this page, then focus(id) finds the row.
@@ -2750,7 +2751,7 @@ function UI.updateBadge(count)
             if path then pcall(fs.SetFont, fs, path, size, "OUTLINE") end
         end
     end
-    local n = ns.guildState() ~= "target" and 0 or count or O().attentionCount()
+    local n = ns.guildState() ~= "guild" and 0 or count or O().attentionCount()
     b.ordersBadge:SetText(n > 0 and tostring(n) or "")
     UI.badgeCount = n
 end

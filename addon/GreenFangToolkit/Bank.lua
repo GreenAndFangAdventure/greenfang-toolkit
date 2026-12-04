@@ -79,7 +79,7 @@ end
 
 local function guildData()
     local b = root()
-    if not b or ns.guildState() ~= "target" then return nil end
+    if not b or ns.guildState() ~= "guild" then return nil end
     local guild = str((ns.call(GetGuildInfo, "player")))
     if guild == "" then return nil end
     local key = ns.guildKey(ns.realm(), guild)
@@ -134,7 +134,7 @@ end
 -- Leader only when two sources agree: IsGuildLeader() (or, without it, my
 -- rank index from GetGuildInfo) and the live roster. Anything else unknown.
 function Bank.authority()
-    if ns.guildState() ~= "target" then return "unknown", nil, "guild" end
+    if ns.guildState() ~= "guild" then return "unknown", nil, "guild" end
     local leaderA = Bank.rosterLeader()
     if not leaderA then return "unknown", nil, "roster" end
     local me = S().selfAuthor()
@@ -212,7 +212,7 @@ end
 -- the roster is read again; one page draw asks for it several times.
 function Bank.current()
     local out = { state = "unknown" }
-    if ns.guildState() ~= "target" or not S().store() then return out end
+    if ns.guildState() ~= "guild" or not S().store() then return out end
     local leaderA, leaderName = Bank.rosterLeader()
     if not leaderA then return out end
     local key = tostring(S().version) .. "|" .. tostring(cache.at) .. "|" .. leaderA
@@ -701,7 +701,7 @@ function Bank.notifyScan()
     if ns.inCombat() then Bank.notifyStats.waited = Bank.notifyStats.waited + 1; Bank.notifyPending = true; return nil end
     Bank.notifyPending = false
     local me = S().selfAuthor()
-    if not me or ns.guildState() ~= "target" then return nil end
+    if not me or ns.guildState() ~= "guild" then return nil end
     local cur = Bank.current()
     if cur.state ~= "ok" then
         -- Unknown (roster not read yet): look again when the roster comes.
@@ -789,7 +789,7 @@ end
 local officerMemo = {}
 function Bank.officers()
     local out = { state = "unknown" }
-    if ns.guildState() ~= "target" or not S().store() then return out end
+    if ns.guildState() ~= "guild" or not S().store() then return out end
     local leaderA = Bank.rosterLeader()
     if not leaderA then return out end
     local key = tostring(S().version) .. "|" .. tostring(cache.at) .. "|" .. leaderA

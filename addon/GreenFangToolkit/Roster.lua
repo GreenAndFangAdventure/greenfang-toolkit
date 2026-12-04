@@ -56,11 +56,11 @@ function Roster.snapshotFor(realm, guild)
     return s
 end
 
--- The roster window serves ns.Config.guild only (GF-001-D5): a character in
--- another guild, in no guild, or with guild info still loading gets no
--- snapshot, and no stored snapshot of any other guild is ever shown.
+-- GF-026-A: the roster window serves the character's own guild (each guild's
+-- snapshot is kept apart); a character in no guild, or with guild info still
+-- loading, gets no snapshot, and no stored snapshot of another guild is shown.
 function Roster.available()
-    return ns.guildState() == "target"
+    return ns.guildState() == "guild"
 end
 
 -- Snapshot shown in the window: the target guild's, when this character is in it.
@@ -159,9 +159,6 @@ function Roster.collect()
     local guildState = ns.guildState()
     if guildState == "loading" then return false, "公會資料讀取中" end
     if guildState == "none" then return false, "目前角色不在公會內" end
-    if guildState ~= "target" then
-        return false, string.format("目前角色不在%s", ns.targetGuildName())
-    end
     if ns.inCombat() then
         Roster.queuedAfterCombat = true
         return false, "戰鬥中，結束後再更新"

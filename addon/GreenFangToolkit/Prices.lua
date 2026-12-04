@@ -996,7 +996,7 @@ function Prices.hookWindows()
                 ns.after(Prices.SEEN_DELAY, function()
                     local ah = Prices.ah
                     if ah.open or ah.waiting or not (fn(f.IsShown) and f:IsShown()) then return end
-                    if ns.guildState() ~= "target" then return end
+                    if ns.guildState() == "loading" then return end -- GF-026-A: any guild, or none (local only)
                     ah.recovered = true
                     ah.seenFromWindow = (ah.seenFromWindow or 0) + 1
                     Prices.onAuctionShow()
@@ -1030,7 +1030,9 @@ function Prices.onAuctionEvent(event, arg1)
     ah.lastShowAt = ns.now()
     if ah.open then ah.recovered = false; return end -- the second event of the same opening
     local state = ns.guildState()
-    if state == "target" then Prices.onAuctionShow(); return end
+    -- GF-026-A: any guild, or none (then the prices stay on this computer: no
+    -- guild ledger to share them in). Only "loading" waits.
+    if state ~= "loading" then Prices.onAuctionShow(); return end
     ah.blocked = ah.blocked + 1
     ah.blockedState = state
     if state ~= "loading" or ah.waiting then return end
@@ -1038,7 +1040,7 @@ function Prices.onAuctionEvent(event, arg1)
     local i = 1
     local function check()
         if not ah.waiting then return end
-        if ns.guildState() == "target" then
+        if ns.guildState() ~= "loading" then
             ah.waiting = false
             Prices.onAuctionShow()
             return
@@ -1189,7 +1191,6 @@ Prices.SAY = {
     ["unknown-kind"] = "掃描行情：看不出這是哪一種拍賣場（聯盟、部落或中立），這次沒有掃描。",
     unsupported = "掃描行情：這台客戶端沒有可用的掃描功能，這次沒有掃描。",
     loading = "掃描行情：公會資料還在載入，等幾秒再試一次。",
-    guild = "掃描行情：這個角色不在綠皮公會裡，工具箱不掃描。",
     user = "掃描行情：已停止，這次掃到的沒有存。",
     stoppedClosed = "掃描行情：拍賣場關了，掃描中斷，這次掃到的沒有存。",
     stoppedCombat = "掃描行情：進入戰鬥，掃描中斷，這次掃到的沒有存。",
@@ -1204,7 +1205,6 @@ function Prices.scanNow()
     local state = ns.guildState()
     local why
     if state == "loading" then why = "loading"
-    elseif state ~= "target" then why = "guild"
     else
         if not Prices.ah.open and Prices.auctionFrame() then
             Prices.ah.recovered = true

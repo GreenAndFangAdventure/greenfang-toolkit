@@ -722,7 +722,7 @@ function UI.buttonsFor(v)
     local my = S().selfAuthor()
     local out = {}
     if v.leader == my then
-        if A().local_().reopen[v.id] then return { "reopen", "dismiss" } end
+        if A().part().reopen[v.id] then return { "reopen", "dismiss" } end
         -- GF-002-I (R-17.5, R-17.7): 成行 steps back; the other ends reopen.
         if v.state == "done" then return { "back" } end
         if v.closed then return { "reopen" } end
@@ -817,7 +817,7 @@ function UI.press(v, button, owner)
         -- GF-019-B (D-022): 移除 ends the whole ticket: asks first.
         return UI.askRemove(v) and "confirm" or "none"
     elseif button == "back" then r = Adv.leader(v.id, "back")
-    elseif button == "reopen" and not Adv.local_().reopen[v.id] then
+    elseif button == "reopen" and not Adv.part().reopen[v.id] then
         -- GF-002-I (R-17.5): the same contents, a new time: the ticket window opens on it.
         UI.openTicket(v, "reopen")
         return "reopen"
@@ -1881,7 +1881,8 @@ ns.Framework.register({
     id = "adventure",
     title = "冒險",
     order = 14,
-    available = function() return ns.guildState() == "target" end,
+    available = function() return ns.guildState() ~= "loading" end, -- GF-026-A
+    noGuild = "adventure",
     create = build,
     show = function() UI.focusId = nil; A().markSeen(); UI.refresh() end,
     -- GF-014 / GF-016: 業務通知 opens this page, then focus(id) finds the row.
@@ -4721,7 +4722,7 @@ function UI.updateBadge()
         b.adventureBadge:SetPoint("TOPLEFT", b, "TOPLEFT", -2, 2)
         b.adventureBadge:SetTextColor(1, 0.35, 0.3)
     end
-    local n = ns.guildState() == "target" and A().attentionCount() or 0
+    local n = ns.guildState() == "guild" and A().attentionCount() or 0
     b.adventureBadge:SetText(n > 0 and tostring(n) or "")
     UI.badgeCount = n
 end

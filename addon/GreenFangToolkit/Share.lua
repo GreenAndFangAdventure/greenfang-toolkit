@@ -683,7 +683,7 @@ local function updatePeer(a, direct)
     if type(ns.db.peers) ~= "table" then ns.db.peers = {} end
     local key = ns.keyName(m.name)
     if not recs or not next(recs) then ns.db.peers[key] = nil; return end
-    local peer = { name = m.name, guid = m.guid, guild = ns.targetGuildName(), receivedAt = ns.now() }
+    local peer = { name = m.name, guid = m.guid, guild = ns.currentGuildName(), receivedAt = ns.now() }
     peer.realm = m.name:match("^.-%-(.+)$") or ns.realm()
     local newest = 0
     for g, r in pairs(recs) do
@@ -1287,7 +1287,7 @@ end
 
 local function recordKey(a, g) return a .. "|" .. g end
 
-mayShare = function() return ns.Sync.isEnabled() and ns.guildState() == "target" end
+mayShare = function() return ns.Sync.isEnabled() and ns.guildState() == "guild" end
 
 -- Send one record (value or tombstone) unless it went out recently. With
 -- to, it goes by WHISPER to that member only (the caller sent the claim).
@@ -1705,7 +1705,7 @@ function Share.waiting()
 end
 
 function Share.login()
-    if ns.guildState() ~= "target" then return false end
+    if ns.guildState() ~= "guild" then return false end
     if not ns.Roster.current() then return false end
     Share.prune()
     asks.index, asks.records = 0, 0
@@ -1984,7 +1984,7 @@ Share.pruneSession = function(now) lastPrune = 0; pruneSession(now or ns.now()) 
 function Share.onMessage(prefix, text, channel, sender)
     if prefix ~= Share.PREFIX then return "prefix" end
     if channel ~= "GUILD" and channel ~= "WHISPER" then return "channel" end
-    if ns.guildState() ~= "target" then return "other-guild" end
+    if ns.guildState() ~= "guild" then return "other-guild" end
     local senderM = ns.Comm.memberFor(sender)
     if not senderM then return "not-in-roster" end
     local senderA = Share.authorOf(senderM.guid)

@@ -184,7 +184,7 @@ function Delivery.apply(other, received, given, how, sure)
                     O().crafter(a.view, how == "mail" and "mailed" or "delivered", how)
                 end
             else
-                O().local_().unsure[a.view.id] = ns.now()
+                O().part().unsure[a.view.id] = ns.now()
             end
         end
     end
