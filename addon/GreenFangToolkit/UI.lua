@@ -33,16 +33,27 @@ UI.SORT_KEYS = { name = true, rank = true, race = true, class = true, profession
     level = true, zone = true, online = true, roles = true }
 -- Professions cell (GF-001-D18, was text since D8): one line, the
 -- profession's built-in icon and its skill points ("[icon]300"), primary
--- first. Cooking / first aid / fishing follow only while they fit whole;
--- they are never counted, the tooltip has them. A primary that does not fit
+-- first (GF-ROSTER-PROF: in five fixed slots, see below). A third primary
 -- is counted as "+N". Members known only from the guild roster (no points)
 -- get the icon alone; a profession without an icon falls back to its name.
 -- "－" (full-width, faint) means no data. Row height is unchanged.
 -- GF-001-D19: icons 20 px (were 14), full colour for names-only members;
 -- each icon has its own short tooltip, and a click filters the roster.
 -- GF-UI-B: profession icons 28 px (were 20), the hammer 16 px (was 10).
-local LIST_SLOTS, LIST_GAP, GROUP_GAP = 6, 8, 6
-local ICON_SIZE, ICON_GAP, MORE_WIDTH = ns.ROW_ICON, 2, 24
+-- GF-ROSTER-PROF (owner 2026-12-05, 0.16.45 screenshot: each icon followed
+-- the width of the points before it, 1 / 20 / 255, so the icons did not line
+-- up from row to row): five slots at fixed places instead of one after the
+-- other. 主專業 1, 主專業 2 (in the order the data gives them, which is the
+-- order they had before), then 急救, 釣魚, 烹飪 each in a slot of its own
+-- (the owner's screenshot order). An unlearnt profession leaves its slot
+-- empty. Every slot is an icon and the widest points, "300", measured in the
+-- label font; the gaps shrink to fit the column (UI.profSlotLayout). A third
+-- primary (old data) is counted as "+N", as before.
+local LIST_SLOTS, LIST_GAP, GROUP_GAP = 5, 8, 6
+local ICON_SIZE, ICON_GAP = ns.ROW_ICON, 2
+UI.PROF_PRIMARY_SLOTS = 2
+UI.PROF_SECONDARY_ORDER = { 129, 356, 185 } -- 急救, 釣魚, 烹飪
+UI.PROF_WIDEST = "300"
 local CLASS_ICON, BADGE_SIZE, STATUS_ICON = 24, 16, 16
 UI.ICON_SIZE, UI.CLASS_ICON, UI.BADGE_SIZE, UI.STATUS_ICON = ICON_SIZE, CLASS_ICON, BADGE_SIZE, STATUS_ICON
 UI.ROLE_MAIN, UI.ROLE_CAN = 24, 16 -- GF-010
@@ -441,6 +452,9 @@ local function newRow(i)
             end
             row.profMore = row:CreateFontString(nil, "ARTWORK", ns.LABEL_FONT)
             row.profMore:SetHeight(ROW_HEIGHT)
+            -- Measures "300" for the slot width (never shown).
+            row.profProbe = row:CreateFontString(nil, "ARTWORK", ns.LABEL_FONT)
+            row.profProbe:Hide()
         end
     end
     -- Hover: over a profession, only that profession; elsewhere, the
@@ -1148,8 +1162,8 @@ function UI.layoutRows(force)
 end
 
 -- Professions cell (D18): icon + skill points per profession (own record or
--- what the member shared, D-011), primary first; secondary ones only while
--- they fit. Members without that data: dimmed icons of the names in the
+-- what the member shared, D-011), in the five fixed slots (GF-ROSTER-PROF:
+-- 主專業 ×2, 急救, 釣魚, 烹飪). Members without that data: dimmed icons of the names in the
 -- guild roster, or a faint "－". Own row: remember where each profession is
 -- so UI.placeOwnButtons can put a secure button on it.
 --
@@ -1164,31 +1178,55 @@ local function hideSlot(s)
     s.entry, s.x0, s.x1 = nil, nil, nil
 end
 
--- Put one entry into slot s at x; returns its width, or nil when it does not
--- fit in `room`. `first` may be cut to the cell (the cell is never empty).
-local function placeEntry(row, s, e, x, room, first)
+-- The five slots of the 專業 cell (GF-ROSTER-PROF): { cellW, digitsW, slotW,
+-- gap, groupGap, x = { x of slot 1..5 from the cell's left } }. Kept while
+-- the cell width is the same and the font gave a width.
+local profLayout
+function UI.profSlotLayout(row)
+    local cellW = row.profW
+    if profLayout and profLayout.cellW == cellW then return profLayout end
+    local probe = row.profProbe
+    probe:SetWidth(0)
+    probe:SetText(UI.PROF_WIDEST)
+    local measured = ns.num((probe:GetStringWidth())) or 0
+    local digitsW = measured > 0 and math.ceil(measured) or 30 -- font not ready: a guess, measured again next time
+    local slotW = ICON_SIZE + ICON_GAP + digitsW
+    local free = cellW - LIST_SLOTS * slotW
+    local gap, groupGap = 0, 0
+    if free >= 0 then
+        gap = math.min(LIST_GAP, math.floor(free / (LIST_SLOTS - 1)))
+        groupGap = math.min(GROUP_GAP, free - (LIST_SLOTS - 1) * gap)
+    else
+        slotW = math.floor(cellW / LIST_SLOTS) -- does not fit: no gaps, the points are cut
+    end
+    local L = { cellW = cellW, digitsW = digitsW, slotW = slotW, gap = gap, groupGap = groupGap, x = {} }
+    for k = 1, LIST_SLOTS do
+        L.x[k] = (k - 1) * (slotW + gap) + (k > UI.PROF_PRIMARY_SLOTS and groupGap or 0)
+    end
+    if measured > 0 then profLayout = L end
+    return L
+end
+function UI.resetProfLayout() profLayout = nil end
+
+-- Put one entry into slot s at x (from the cell's left), at most `room` wide.
+-- With an icon: the icon and the points; without one (no file in the
+-- client): the name alone, the points are in the tooltip.
+local function placeEntry(row, s, e, x, room)
     local hasIcon = e.prof and Icons.setProfessionIcon(s.icon, e.prof) or false
     local text
-    if hasIcon then
-        text = e.points or ""
-    else
-        text = e.points and (e.name .. " " .. e.points) or e.name
-    end
+    if hasIcon then text = e.points or "" else text = e.name end
     s.label:SetWidth(0)
     s.label:SetText(text)
     local textW = text ~= "" and (ns.num((s.label:GetStringWidth())) or 30) or 0
     local iconW = hasIcon and (ICON_SIZE + (textW > 0 and ICON_GAP or 0)) or 0
-    local w = iconW + textW
-    if w > room and not first then
-        hideSlot(s)
-        return nil
-    end
     local left = row.profX + x
     if hasIcon then
         s.icon:ClearAllPoints()
         s.icon:SetPoint("LEFT", row, "LEFT", left, 0)
         s.icon:SetAlpha(e.alpha)
         s.icon:Show()
+    else
+        s.icon:Hide()
     end
     if s.badge then
         local skill = e.prof and ns.Professions.skillLineOf(e.prof)
@@ -1201,7 +1239,7 @@ local function placeEntry(row, s, e, x, room, first)
     if textW > 0 then
         s.label:ClearAllPoints()
         s.label:SetPoint("LEFT", row, "LEFT", left + iconW, 0)
-        if w > room then s.label:SetWidth(math.max(1, room - iconW)) end
+        if iconW + textW > room then s.label:SetWidth(math.max(1, room - iconW)) end
         s.label:SetTextColor(e.color[1], e.color[2], e.color[3])
         s.label:Show()
     else
@@ -1209,8 +1247,27 @@ local function placeEntry(row, s, e, x, room, first)
     end
     -- Where this profession is, for its tooltip and click (not the "－").
     s.entry = e.prof and e or nil
-    s.x0, s.x1 = left, left + math.min(w, room)
-    return math.min(w, room)
+    s.x0, s.x1 = left, left + room
+end
+
+-- Slot of each entry: primaries 1 and 2 in their order, secondaries by
+-- UI.PROF_SECONDARY_ORDER. Returns the slot list and the primaries left over.
+function UI.profSlotsFor(entries)
+    local bySlot, primaries, extra = {}, 0, 0
+    local secondarySlot = {}
+    for i, id in ipairs(UI.PROF_SECONDARY_ORDER) do secondarySlot[id] = UI.PROF_PRIMARY_SLOTS + i end
+    for _, e in ipairs(entries) do
+        if e.secondary then
+            local k = secondarySlot[ns.Professions.skillLineOf(e.prof)]
+            if k and not bySlot[k] then bySlot[k] = e end
+        elseif primaries < UI.PROF_PRIMARY_SLOTS then
+            primaries = primaries + 1
+            bySlot[primaries] = e
+        else
+            extra = extra + 1
+        end
+    end
+    return bySlot, extra
 end
 
 local function fillProfessions(row, cell, m, own)
@@ -1245,44 +1302,32 @@ local function fillProfessions(row, cell, m, own)
     local slots = row.profSlots
     if #entries == 0 then
         for k = 2, #slots do hideSlot(slots[k]) end
-        placeEntry(row, slots[1], { name = NO_DATA, color = NO_DATA_COLOR }, 0, row.profW, true)
+        placeEntry(row, slots[1], { name = NO_DATA, color = NO_DATA_COLOR }, 0, row.profW)
         return
     end
-    -- Primaries left after entry i (room is kept for "+N" while there are).
-    local primariesAfter, count = {}, 0
-    for i = #entries, 1, -1 do
-        primariesAfter[i] = count
-        if not entries[i].secondary then count = count + 1 end
-    end
-    local x, used, hiddenPrimary, full = 0, 0, 0, false
-    local lastSecondary = false
-    for i, e in ipairs(entries) do
-        local s = slots[used + 1]
-        local w
-        if s and not full then
-            local gap = 0
-            if used > 0 then gap = LIST_GAP + ((e.secondary and not lastSecondary) and GROUP_GAP or 0) end
-            local reserve = primariesAfter[i] > 0 and MORE_WIDTH or 0
-            w = placeEntry(row, s, e, x + gap, row.profW - x - gap - reserve, used == 0)
-            if w then
-                if own and e.prof then
-                    row.ownList[#row.ownList + 1] = { prof = e.prof, x = row.profX + x + gap, w = w }
-                end
-                x = x + gap + w
-                used = used + 1
-                lastSecondary = e.secondary
+    local L = UI.profSlotLayout(row)
+    local bySlot, extra = UI.profSlotsFor(entries)
+    for k, s in ipairs(slots) do
+        local e = bySlot[k]
+        if e then
+            placeEntry(row, s, e, L.x[k], L.slotW)
+            if own and e.prof then
+                row.ownList[#row.ownList + 1] = { prof = e.prof, x = row.profX + L.x[k], w = L.slotW }
             end
-        end
-        if not w then
-            full = true
-            if not e.secondary then hiddenPrimary = hiddenPrimary + 1 end
+        else
+            hideSlot(s)
         end
     end
-    for k = used + 1, #slots do hideSlot(slots[k]) end
-    if hiddenPrimary > 0 then
+    if extra > 0 then
+        -- Old data with a third primary: "+N" in the 烹飪 slot when that is
+        -- empty, else at the cell's right end.
         row.profMore:ClearAllPoints()
-        row.profMore:SetPoint("LEFT", row, "LEFT", row.profX + x + 4, 0)
-        row.profMore:SetText("+" .. hiddenPrimary)
+        row.profMore:SetText("+" .. extra)
+        if not bySlot[LIST_SLOTS] then
+            row.profMore:SetPoint("LEFT", row, "LEFT", row.profX + L.x[LIST_SLOTS], 0)
+        else
+            row.profMore:SetPoint("RIGHT", row, "LEFT", row.profX + row.profW, 0)
+        end
         row.profMore:Show()
     end
 end
