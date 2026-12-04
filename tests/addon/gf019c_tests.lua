@@ -1,7 +1,7 @@
 -- GF-019-C (owner 2026-12-05: the customer mailed the gold, the row still
 -- said 未付款): gold I (the customer) mail to the crafter of my unpaid orders
 -- shows 已寄款 here until his 已付款 comes back. Kept only in this client
--- (Orders.local_().pay[id].sent); nothing on the wire. COD and item-only
+-- (Orders.part().pay[id].sent); nothing on the wire. COD and item-only
 -- mails do not count; a returned mail, my own clear (after asking) and 30
 -- days take it away. Offline only; not checked in the Forever client.
 -- Made-up names and GUIDs.
@@ -142,8 +142,8 @@ return function(T)
         UI.refresh()
         eq(rowsOf(ns)["gc.one"].pay:GetText(), "已付款", "已付款 after his record")
         eq(ns.Delivery.sentFor(O.get("gc.one")), nil, "no mark")
-        eq(O.local_().pay["gc.one"].sent, nil, "the stored mark is cleared")
-        ok(O.local_().pay["gc.one"].paidAt ~= nil, "seen paid (the 「確認收到」 notice still comes)")
+        eq(O.part().pay["gc.one"].sent, nil, "the stored mark is cleared")
+        ok(O.part().pay["gc.one"].paidAt ~= nil, "seen paid (the 「確認收到」 notice still comes)")
         st.restore()
     end)
 
@@ -261,7 +261,7 @@ return function(T)
         eq(sentMoney(ns, "gc.m"), 5000, "29 days: still 已寄款")
         o.debugShift = o.debugShift + 2 * DAY
         eq(sentMoney(ns, "gc.m"), nil, "31 days: 未付款 again")
-        eq(o.pay["gc.m"].sent, nil, "the stored mark is gone")
+        eq(O.part().pay["gc.m"].sent, nil, "the stored mark is gone")
         st.restore()
     end)
 

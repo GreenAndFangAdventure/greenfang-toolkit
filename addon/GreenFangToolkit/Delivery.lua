@@ -249,7 +249,7 @@ end
 -- GF-019-C (owner 2026-12-05): gold I (the customer) mailed to the crafter of
 -- my unpaid orders. Only the crafter's side records 已付款 (his J, as above);
 -- until his record comes back this client shows 已寄款 on mine. Kept only
--- here, in the order's local pay record (Orders.local_().pay[id].sent =
+-- here, in the order's local pay record (Orders.part().pay[id].sent =
 -- { at, money }), never on the wire. Gone when the order is paid (or
 -- cancelled, or free), after SENT_KEEP, when the money comes back (a returned
 -- mail), or when I clear it myself (the words, after asking).
@@ -274,7 +274,7 @@ function Delivery.owedTo(crafter)
 end
 
 local function payRecord(v, make)
-    local pay = O().local_().pay
+    local pay = O().part().pay -- GF-026-A: the pay records of the guild the character is in
     local p = pay[v.id]
     if type(p) ~= "table" then
         if not make then return nil end
