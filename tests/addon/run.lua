@@ -5096,6 +5096,10 @@ assert(loadfile(ROOT .. "/tests/addon/gf001d27_tests.lua"))()({ test = test, eq 
 -- (tests/addon/gf002k_tests.lua).
 assert(loadfile(ROOT .. "/tests/addon/gf002k_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
     ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
+-- GF-PROBE-2 (D-025): the 「探測」 window: four live probes, buttons only,
+-- listeners only while on, this computer only (tests/addon/gfprobe2_tests.lua).
+assert(loadfile(ROOT .. "/tests/addon/gfprobe2_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
+    ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
 ---------------------------------------------------------------------------
 
 local passed = 0
