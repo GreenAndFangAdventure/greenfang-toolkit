@@ -48,7 +48,9 @@ return function(T)
         eq(row.detail._points[1][5], A.LINE2, "details on line 2")
         eq(row.name._points[1][5], A.LINE1, "name on line 1")
         for _, b in ipairs(row.buttons) do if b:IsShown() then eq(b._points[1][5], A.ACTION_Y2, "buttons on line 2 (GF-UI-Q: 2 px lower)") end end
-        ok(row.who._fixedWidth >= 150, "room for the leader's name")
+        -- GF-021-B2: my own 招募中 row gives 邀請 (line 1, left of 刪除) the room; others keep 150+.
+        if row.invite:IsShown() then eq(row.who._fixedWidth, A.COL.whoInviteW, "my name: the room before 邀請")
+        else ok(row.who._fixedWidth >= 150, "room for the leader's name") end
         ok(not row.who:IsTruncated(), "leader not cut")
         -- My worker ticket uses the same two lines.
         A.openWorker()

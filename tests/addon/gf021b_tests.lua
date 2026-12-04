@@ -469,6 +469,117 @@ return function(T)
         ok(not Adv.canInviteTo(Adv.get("abbb.5")), "B's ticket: not mine")
         eq(Adv.inviteCheck(Adv.get(id), "測試甲").why, "self", "myself")
     end)
+    ---------------------------------------------------------------------------
+    -- GF-021-B2 (owner 2026-12-04): a 邀請 button on the row (line 1, left of 刪除)
+    ---------------------------------------------------------------------------
+
+    local function rowOf(U, id)
+        for _, r in ipairs(U.rowFrames()) do if r:IsShown() and r.view and r.view.id == id then return r end end
+    end
+    local function showList(ns)
+        ns.Framework.open("adventure")
+        ns.AdventureUI.refresh()
+    end
+
+    test("GF-021-B2 1 my own 招募中 ticket: 邀請 on line 1 left of 刪除, a plain tooltip; it opens the 邀請 window", function()
+        local ns = login()
+        local Adv, U = ns.Adventure, ns.AdventureUI
+        local id = myTicket(ns)
+        showList(ns)
+        local row = rowOf(U, id)
+        ok(row, "my row shown")
+        ok(row.invite:IsShown(), "邀請 shown")
+        ok(row.invite.textStyle, "a text button like the others")
+        eq(row.invite.gfTextText:GetText(), "邀請", "its word")
+        eq(row.invite._points[1][4], U.COL.invite, "x: left of 刪除")
+        eq(row.invite._points[1][5], U.ACTION_Y1, "line 1, like 刪除")
+        eq(U.COL.invite + U.ACTION_W + U.BUTTON_GAP, U.COL.delete, "a gap before 刪除")
+        ok(row.delete:IsShown(), "刪除 still there")
+        eq(row.who._fixedWidth, U.COL.whoInviteW, "my name ends before 邀請")
+        ok(U.COL.who + U.COL.whoInviteW + U.BUTTON_GAP <= U.COL.invite, "no overlap with the name")
+        row.invite:GetScript("OnEnter")(row.invite)
+        local t = {}
+        for _, l in ipairs(GameTooltip._lines or {}) do t[#t + 1] = tostring(l.text) end
+        local text = table.concat(t, " ")
+        ok(text:find(U.INVITE_TIP, 1, true), "tooltip says what it does: " .. text)
+        wow.click(row.invite)
+        local f = U.inviteFrame()
+        ok(f and f:IsShown(), "the 邀請 window opened")
+        eq(f.v and f.v.id, id, "for this ticket")
+        -- The right-click menu keeps its 邀請.
+        local found = false
+        for _, it in ipairs(U.leaderMenu(Adv.get(id))) do if it.text:find("邀請", 1, true) and not it.text:find("撤回", 1, true) then found = true end end
+        ok(found, "right-click 邀請 kept")
+    end)
+
+    test("GF-021-B2 2 no 邀請 on someone else's ticket or an ended one; a reused row gives the name its width back", function()
+        local ns = login()
+        local Adv, U = ns.Adventure, ns.AdventureUI
+        local id = myTicket(ns)
+        local t = ns.Share.serverNow()
+        offer(ns, B, "T", { { id = "abbb.5", src = "g", ver = 1, cr = t, ds = "smg", qs = "", tm = "n", rt = 1, rh = 1, rd = 3,
+            lr = "d", tg = 0, md = "a", st = "o", sa = t } }, t)
+        showList(ns)
+        local other = rowOf(U, "abbb.5")
+        ok(other, "B's row shown")
+        ok(not other.invite:IsShown(), "B's ticket: no 邀請")
+        eq(other.who._fixedWidth, U.COL.whoW, "B's name: its whole width")
+        ok(rowOf(U, id).invite:IsShown(), "mine: 邀請")
+        ok(Adv.leader(id, "cancel", "manual"), "cancelled")
+        ns.AdventureUI.refresh()
+        for _, r in ipairs(U.rowFrames()) do
+            if r:IsShown() and r.view and r.view.id == id then ok(not r.invite:IsShown(), "ended: no 邀請") end
+            if r:IsShown() and not (r.view and Adv.canInviteTo(r.view)) then
+                ok(not r.invite:IsShown(), "no 邀請 on a row that cannot invite")
+                eq(r.who._fixedWidth, U.COL.whoW, "its name keeps the whole width")
+            end
+        end
+    end)
+
+    test("GF-021-B2 3 a pending applicant: 編輯 / 同意 / 組隊 on line 2, 邀請 / 刪除 on line 1; nothing overlaps, all inside the row", function()
+        local ns = login()
+        local Adv, U = ns.Adventure, ns.AdventureUI
+        local id = myTicket(ns)
+        ok(Adv.leader(id, "mode", "c"), "團長同意 mode")
+        offer(ns, B, "A", { { id = id, ac = "ap", at = ns.Share.serverNow(), ro = "d", rb = "" } })
+        settle()
+        eq(#Adv.get(id).pending, 1, "one waiting for 同意")
+        showList(ns)
+        local row = rowOf(U, id)
+        local boxes, names = {}, {}
+        for _, b in ipairs(row.buttons) do
+            if b:IsShown() then
+                names[#names + 1] = b.action
+                boxes[#boxes + 1] = { l = b.flowX, r = b.flowX + ns.OrdersUI.buttonSpan(b), line = 2, name = b.action }
+            end
+        end
+        eq(table.concat(names, ","), "edit,approve,form", "line 2 unchanged")
+        ok(row.invite:IsShown(), "邀請 shown too")
+        boxes[#boxes + 1] = { l = U.COL.invite, r = U.COL.invite + U.ACTION_W, line = 1, name = "invite" }
+        boxes[#boxes + 1] = { l = U.COL.delete, r = U.COL.delete + U.ACTION_W, line = 1, name = "delete" }
+        boxes[#boxes + 1] = { l = U.COL.who, r = U.COL.who + row.who._fixedWidth, line = 1, name = "who" }
+        for _, x in ipairs(boxes) do ok(x.l >= 0 and x.r <= U.ROW_WIDTH, x.name .. " inside the row") end
+        for i = 1, #boxes do
+            for j = i + 1, #boxes do
+                local a, b = boxes[i], boxes[j]
+                ok(a.line ~= b.line or a.r + U.BUTTON_GAP <= b.l or b.r + U.BUTTON_GAP <= a.l, a.name .. " × " .. b.name)
+            end
+        end
+    end)
+
+    test("GF-021-B2 4 說明: the 邀請 button has its box and words; 單子清單 says 按「邀請」", function()
+        local ns = login()
+        local H, U = ns.Help, ns.AdventureUI
+        local id = myTicket(ns)
+        showList(ns)
+        local entry
+        for _, e in ipairs(H.entriesFor(nil)) do if e.key == "adv_invite" then entry = e end end
+        ok(entry, "adv_invite registered on the adventure page")
+        eq(entry and entry.get(), rowOf(U, id).invite, "its box is the shown 邀請")
+        ok(H.TEXT.adv_invite and H.TEXT.adv_invite[2] ~= "", "it has words")
+        ok(H.TEXT.adv_list[2]:find("按「邀請」", 1, true), "the list's words say 按「邀請」")
+    end)
+
     -- Leave the game's chat functions as other test files expect them.
     test("GF-021-B zz clean up the chat stubs", function()
         _G.ChatFrame_SendTellWithMessage, _G.ChatFrame_OpenChat, _G.ChatFrame_SendTell = nil, nil, nil
