@@ -910,6 +910,11 @@ UI.ACTION_W = 76
 UI.COL = { dest = 22, name = 76, time = 290, seats = 530, cls = 756, who = 756 + 28 + 4, whoW = 160,
     detail = 76, detailW = 552, badge = 640, buttons = 756, delete = UI.ROW_WIDTH - UI.ACTION_W }
 UI.BUTTON_GAP = 8
+-- GF-021-B2 (owner 2026-12-04): 邀請 on my own 招募中 / 已定案 rows sits on line 1, left of
+-- 刪除 (line 2 is full with 編輯 / 同意 / 組隊); my own name there gets the room left.
+UI.COL.invite = UI.COL.delete - UI.BUTTON_GAP - UI.ACTION_W
+UI.COL.whoInviteW = UI.COL.invite - UI.BUTTON_GAP - UI.COL.who
+UI.INVITE_TIP = "邀請公會成員加入這張冒險單"
 UI.DEST_ICON = 44
 -- GF-UI-P (GF-UI-O notes §3: 「清單列圖示大小種類太多」): a row's icons come in these
 -- sizes only: the art 44, the leader's class 28 (ns.ROW_ICON), the small marks 20
@@ -986,6 +991,14 @@ local function newRow(i)
         if row.view then UI.askDelete(row.view) end
     end)
     row.delete:Hide()
+    -- GF-021-B2: 邀請 (Adv.canInviteTo only), the same text button; it opens the 邀請 window.
+    row.invite = iconButton(row, ns.ROW_ICON, "invite", "邀請", nil, "邀請")
+    UI.textStyle(row.invite, true)
+    row.invite.tipLines = { "邀請", UI.INVITE_TIP }
+    row.invite:SetPoint("LEFT", row, "LEFT", UI.COL.invite, UI.ACTION_Y1)
+    row.invite.action = "invite"
+    row.invite:SetScript("OnClick", function() if row.view then UI.openInvite(row.view) end end)
+    row.invite:Hide()
     row.head = row:CreateFontString(nil, "ARTWORK", ns.Theme.FONT.header or ns.FIELD_FONT); row.head:SetPoint("LEFT", row, "LEFT", 6, 0)
     -- GF-016: the row 我的業務 opened (UI.focus). GF-UI-G: the chosen look (the olive
     -- fill and the brass 1 px frame); the mouse over a row lightens it a little.
@@ -1470,6 +1483,7 @@ local function fillRow(row, data, i)
     local parts = { row.att, row.dest, row.name, row.time, row.roles, row.cls, row.who, row.detail }
     row.view, row.mine, row.lfg, row.worker, row.why, row.workerTip = nil, nil, nil, nil, nil, nil
     row.delete:Hide(); row.deleteFn = nil
+    row.invite:Hide(); row.who:SetWidth(UI.COL.whoW) -- GF-021-B2
     for _, s in ipairs(row.slots) do s:Hide() end
     row.badge:Hide()
     row.isHeader = data.header ~= nil
@@ -1594,6 +1608,8 @@ local function fillRow(row, data, i)
     setButtons(row, list)
     -- GF-002-J: 刪除 on my own tickets (confirmed first).
     if v.leader == S().selfAuthor() then UI.setDelete(row, "刪除", "delete", nil) end -- its OnClick is set once (newRow)
+    -- GF-021-B2: 邀請 where the right-click menu has it (招募中 / 已定案, mine).
+    if A().canInviteTo(v) then row.invite:Show(); row.who:SetWidth(UI.COL.whoInviteW) end
 end
 
 -- GF-002-J (owner 0.14.0): 刪除 one of my tickets, after a confirmation.

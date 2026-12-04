@@ -146,10 +146,11 @@ H.TEXT = {
     adv_kind = { "種類", "只看冒險單或職工單等某一種。" },
     adv_zone = { "區域", "只看某些區域的單，可以複選。" },
     adv_room = { "只看有空位的", "只列出還缺人的單。" },
-    adv_list = { "單子清單", "每一列是一張單；右邊是你可以做的事（報名、撤回、錄取等）。在自己開的單上按右鍵，還有「邀請」（找人進這張單）和「撤回邀請」。" },
+    adv_list = { "單子清單", "每一列是一張單；右邊是你可以做的事（報名、撤回、錄取等）。在自己開的招募中或已定案的單上按「邀請」，可以找公會成員進這張單；按右鍵還有「撤回邀請」。" },
+    adv_invite = { "邀請", "只出現在你自己開、還在招募中或已定案的單上。按下去打開邀請視窗，從公會名冊挑人或打名字邀請。" },
     adv_clear = { "清除", "刪掉你自己已經結束的單和紀錄（會先問你）。" },
     adv_next = { "下一位", "邀請下一位等著入隊的人。" },
-    -- 邀請到冒險單（自己的單按右鍵 → 邀請）
+    -- 邀請到冒險單（自己的單按「邀請」，或按右鍵 → 邀請）
     inv_count = { "未回應的邀請", "還沒回答的邀請最多「剩餘座位＋5」個；滿了要先撤回幾個才能再邀。" },
     inv_recent = { "最近冒險夥伴", "之後的版本會在這裡列出最近一起冒險的公會成員，方便直接邀請。" },
     inv_name = { "打名字", "打會友的名字（名字 姓氏；只打名字也行，同名的會請你打完整）按「邀請」。冒險單只限公會成員，不是會友時「邀請」會變灰；按「密語」會在聊天框幫你打好一句邀請的話，你自己按 Enter 才會送出（按 ESC 就不送）。" },
@@ -477,6 +478,9 @@ H.register("adventure", {
     { key = "adv_zone", get = function() return ns.AdventureUI.zoneButton end },
     { key = "adv_room", get = function() return withLabel(ns.AdventureUI.roomBox) end },
     { key = "adv_list", get = function() return ns.AdventureUI.scrollFrame() end },
+    { key = "adv_invite", get = function() -- GF-021-B2: the first 邀請 shown in the list
+        for _, r in ipairs(ns.AdventureUI.rowFrames() or {}) do if r.invite and r.invite:IsShown() then return r.invite end end
+    end },
     { key = "adv_clear", get = function() return ns.AdventureUI.clearButton end },
     { key = "adv_next", get = function() return ns.AdventureUI.nextInvite end },
 })
