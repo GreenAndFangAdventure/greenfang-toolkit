@@ -662,10 +662,12 @@ end
 ns.NO_GUILD_TEXT = {
     roster = "這個角色沒有加入公會。職工名冊列的是公會成員，加入公會後就會出現。",
     recipes = "這個角色沒有加入公會。工匠配方列的是公會成員的配方，加入公會後就會出現。",
-    -- Owner (LOG #695, D-024): without a guild these will show 外包業務 once it exists.
-    orders = "這個角色沒有加入公會。製作委託是公會成員之間互相下單，加入公會後就能用。之後這裡會顯示「外包業務」，沒有公會也能接。",
-    adventure = "這個角色沒有加入公會。冒險單是發給公會成員看的，加入公會後就能用。之後這裡會顯示「外包業務」，沒有公會也能參加。",
-    supply = "這個角色沒有加入公會。調貨看板是公會成員之間互相徵求與供應，加入公會後就能用。之後這裡會顯示「外包業務」，沒有公會也能用。",
+    -- Owner (LOG #695, D-024): without a guild these three pages will show
+    -- 外包業務 (orders / tickets / listings from outside the guild) once it
+    -- exists; then open its tab here instead of closing the page.
+    orders = "沒有公會時，這裡之後會顯示「外包業務」：公會外的人開的委託、冒險和調貨。這部分還在做，加入公會就能先用公會內的製作委託。",
+    adventure = "沒有公會時，這裡之後會顯示「外包業務」：公會外的人開的委託、冒險和調貨。這部分還在做，加入公會就能先用公會內的冒險單。",
+    supply = "沒有公會時，這裡之後會顯示「外包業務」：公會外的人開的委託、冒險和調貨。這部分還在做，加入公會就能先用公會內的調貨看板。",
     bank = "這個角色沒有加入公會。臨時黑箱是公會成員之間互相寄放的，加入公會後就能用。",
     guildBank = "這個角色沒有加入公會，沒有公會銀行。",
 }
