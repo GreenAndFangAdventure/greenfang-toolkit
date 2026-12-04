@@ -1943,7 +1943,8 @@ ns.Framework.register({
     id = "recipes",
     title = "配方",
     order = 12,
-    available = function() return ns.guildState() == "target" end,
+    available = function() return ns.guildState() ~= "loading" end, -- GF-026-A
+    noGuild = "recipes",
     create = build,
     show = function() Recipes.refresh() end,
 })

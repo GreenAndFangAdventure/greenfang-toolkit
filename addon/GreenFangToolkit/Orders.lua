@@ -797,7 +797,7 @@ function Orders.crafter(v, action, arg)
     local t = now()
     -- GF-019-B: only what I wrote (pd on my J) can be taken back.
     if action == "unpaid" and not (e and e.pd) then return false, "none" end
-    if action ~= "gave" and action ~= "paid" and action ~= "unpaid" then Orders.local_().unsure[v.id] = nil end
+    if action ~= "gave" and action ~= "paid" and action ~= "unpaid" then Orders.part().unsure[v.id] = nil end
     if not e then
         e = { id = v.id, cu = v.customer }
         list[#list + 1] = e
@@ -931,7 +931,8 @@ function Orders.maintain()
     end
     if changedJ then saveList("J", kept) end
     -- Review 1-7: forget reminders of orders that are gone; unsure marks after 10 minutes.
-    local o = Orders.local_()
+    -- GF-026-A: only this guild's part (another guild's orders are not in views).
+    local o = Orders.part()
     views = Orders.all()
     for key in pairs(o.seen) do
         local id = key:match("^(.-)|")
@@ -990,6 +991,33 @@ function Orders.local_()
     return o
 end
 
+-- GF-026-A (plan §2.3): seen / unsure / pay are keyed by order id and pruned
+-- against the orders of the guild the character is in now, so each guild
+-- keeps its own. The legacy guild (ns.Config.legacyGuild, the only guild
+-- before GF-026) keeps them where they always were: the top level of
+-- db.orders, so an older version still finds them. Any other guild gets
+-- db.orders.byGuild[<Sync.guildKey>]. No guild: a table that is never saved.
+local PART_TABLES = { "seen", "unsure", "pay" }
+local noGuildPart
+function Orders.part()
+    local o = Orders.local_()
+    local guild = ns.currentGuildName()
+    if guild and guild == ns.Config.legacyGuild then return o end
+    local key = guild and ns.Sync.guildKey()
+    if not key then
+        noGuildPart = noGuildPart or { seen = {}, unsure = {}, pay = {} }
+        return noGuildPart
+    end
+    if type(o.byGuild) ~= "table" then o.byGuild = {} end
+    local p = o.byGuild[key]
+    if type(p) ~= "table" then p = {}; o.byGuild[key] = p end
+    for i = 1, #PART_TABLES do
+        local k = PART_TABLES[i]
+        if type(p[k]) ~= "table" then p[k] = {} end
+    end
+    return p
+end
+
 function Orders.toHistory(v)
     if v.test then return end -- GF-UI-B: test orders leave no history
     local o = Orders.local_()
@@ -1040,7 +1068,7 @@ end
 -- GF-019-B: seen paid here, and the crafter's J is gone since (his 7 days after
 -- the close; an old client's too): still paid for this client, not 待付款.
 local function paidThenGone(v)
-    local p = Orders.local_().pay[v.id]
+    local p = Orders.part().pay[v.id]
     return type(p) == "table" and (p.paidAt ~= nil or p.seen == true) and not v.hasJob
 end
 -- Handed over and not paid: since when (the delivery; else the 成交 or the state time).
@@ -1054,7 +1082,7 @@ end
 function Orders.keepUntil(v)
     if Orders.awaitingPay(v) and not paidThenGone(v) then return math.huge end
     local base = v.closedAt or 0
-    local p = Orders.local_().pay[v.id]
+    local p = Orders.part().pay[v.id]
     if type(p) == "table" and p.paidAt and p.paidAt > base then base = p.paidAt end
     return base + Orders.KEEP_CLOSED
 end
@@ -1065,7 +1093,7 @@ function Orders.trackPay(v, t)
     if not v or v.test then return end
     local st = Orders.payState(v)
     if not st then return end
-    local pay = Orders.local_().pay
+    local pay = Orders.part().pay
     local p = pay[v.id]
     if st == "unpaid" then
         if type(p) ~= "table" then pay[v.id] = { wait = true }
@@ -1115,7 +1143,7 @@ function Orders.canMake(v, guid)
 end
 
 -- Attention for one order: nil, or { key, decide = true/false, code }.
--- seen: { [key] = true } from Orders.local_().seen.
+-- seen: { [key] = true } from Orders.part().seen.
 function Orders.attention(v, me, myGuid, t, days)
     days = days or Orders.staleDays()
     local isCustomer, isCrafter = v.customer == me, v.crafter == me
@@ -1171,7 +1199,7 @@ function Orders.attention(v, me, myGuid, t, days)
     end
     -- Review 7-4: a trade cut off after both accepted: the crafter decides too.
     if isCrafter and (v.state == "making" or v.state == "checking") then
-        local at = Orders.local_().unsure[v.id]
+        local at = Orders.part().unsure[v.id]
         if at and ns.now() - at <= 600 then return { key = v.id .. "|unsure", decide = true, code = "unsure" } end
     end
     if v.state == "making" then
@@ -1241,7 +1269,7 @@ end
 -- (attention always nil: never a reminder, never in a count).
 function Orders.rowsFor(me, myGuid, withOthers)
     local t = now()
-    local seen = Orders.local_().seen
+    local seen = Orders.part().seen
     local days = Orders.staleDays()
     local received, placed, others = {}, {}, {}
     for _, v in pairs(Orders.all()) do
@@ -1290,7 +1318,7 @@ end
 function Orders.markSeen()
     local me = S().selfAuthor()
     if not me then return end
-    local seen = Orders.local_().seen
+    local seen = Orders.part().seen
     local received, placed = Orders.rowsFor(me, ns.Data.player().guid)
     for _, list in ipairs({ received, placed }) do
         for _, row in ipairs(list) do
@@ -1556,8 +1584,9 @@ function Orders.setTestMode(on)
     o.testMode = on and true or nil
     if not on then
         o.test = nil
-        for key in pairs(o.seen) do if Orders.isTestId(key) then o.seen[key] = nil end end
-        for id in pairs(o.unsure) do if Orders.isTestId(id) then o.unsure[id] = nil end end
+        local part = Orders.part() -- GF-026-A
+        for key in pairs(part.seen) do if Orders.isTestId(key) then part.seen[key] = nil end end
+        for id in pairs(part.unsure) do if Orders.isTestId(id) then part.unsure[id] = nil end end
     end
     testChanged()
     return Orders.testOn()
@@ -1727,8 +1756,8 @@ function Orders.clearClosed()
     end
     local key = ns.Data.player().guid or "?"
     Orders.local_().history[key] = nil
-    -- Reminders of what is gone.
-    local o = Orders.local_()
+    -- Reminders of what is gone (GF-026-A: this guild's part only).
+    local o = Orders.part()
     views = Orders.all()
     for k in pairs(o.seen) do
         local id = k:match("^(.-)|")
@@ -1832,12 +1861,12 @@ function Orders.notifyEvents(v, me, myGuid, t, days)
     end
     -- GF-006-I: the crafter confirmed the money (once, when this client saw it go from unpaid to paid).
     if isCustomer and v.paidBy == "crafter" then
-        local p = Orders.local_().pay[v.id]
+        local p = Orders.part().pay[v.id]
         if type(p) == "table" and p.paidAt then add("order_status", "paid", "paid", p.paidAt, v.crafter) end
     end
     -- GF-019-B: the crafter took his 已收款 back (once each time this client saw it go back).
     if isCustomer and Orders.payState(v) == "unpaid" then
-        local p = Orders.local_().pay[v.id]
+        local p = Orders.part().pay[v.id]
         if type(p) == "table" and p.backAt then add("order_status", "unpaidback", "unpaid-back", p.backAt, v.crafter) end
     end
     local closed = v.state == "deal" or v.state == "cancel"
@@ -1891,7 +1920,7 @@ function Orders.notifyScan()
     if ns.inCombat() then Orders.notifyStats.waited = Orders.notifyStats.waited + 1; Orders.notifyPending = true; return 0 end
     Orders.notifyPending = false
     local me = S().selfAuthor()
-    if not me or ns.guildState() ~= "target" then return 0 end
+    if not me or ns.guildState() ~= "guild" then return 0 end
     Orders.notifyStats.scans = Orders.notifyStats.scans + 1
     local views, pushed = Orders.all(), 0
     local myGuid, t, days = ns.Data.player().guid, now(), Orders.staleDays()

@@ -217,13 +217,14 @@ return function(T)
         wow.fire("AUCTION_HOUSE_CLOSED")
         wow.advance(2)
         ok(said("拍賣場關了，掃描中斷"), "closed in the middle")
-        -- Not in the guild: says so, no scan.
+        -- Guild info still loading: says so, no scan (GF-026-A: any guild,
+        -- or none, may scan; the prices then stay on this computer).
         wow.clearPrinted()
         ns.Prices.ah.open = false
         local real = ns.guildState
-        ns.guildState = function() return "none" end
+        ns.guildState = function() return "loading" end
         P.scanNow()
-        ok(said("不在綠皮公會"), "another guild or none")
+        ok(said("公會資料還在載入"), "loading")
         ns.guildState = real
         done()
     end)

@@ -219,7 +219,8 @@ end
 -- (customer = me); other customers' orders are skipped as "not-self". The
 -- Inbox AddOn (written by GF Sync from the website) is not limited.
 function Web.import(s, from)
-    if ns.guildState() ~= "target" then
+    -- GF-026-A: website orders exist only for guilds on the sync list.
+    if ns.guildState() ~= "guild" or not ns.isSyncGuild(ns.currentGuildName(), ns.realm()) then
         local r = { ok = false, code = "other-guild", skipped = {}, total = 0 }
         Web.remember(from, r)
         return r

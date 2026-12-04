@@ -877,8 +877,17 @@ return function(T)
     local OLD_DIR = T.ROOT .. "/tests/addon/old_0.16.37"
     local function loadOld(savedDB)
         local real = loadfile
+        -- GF-026-A: this version's Core says "guild" where 0.16.37's said
+        -- "target" (the test character is in 綠皮, where both mean the same);
+        -- the old file is read with that one word changed, nothing else.
+        local function oldBank(path)
+            local fh = assert(io.open(path, "rb")); local src = fh:read("*a"); fh:close()
+            src = src:gsub('guildState%(%)%s*([=~]=)%s*"target"', 'guildState() %1 "guild"')
+            src = src:gsub('st ([=~]=) "target"', 'st %1 "guild"')
+            return loadstring(src, "@" .. path)
+        end
         loadfile = function(path, ...)
-            if type(path) == "string" and path:find("/GreenFangToolkit/GuildBank.lua", 1, true) then return real(OLD_DIR .. "/GuildBank.lua") end
+            if type(path) == "string" and path:find("/GreenFangToolkit/GuildBank.lua", 1, true) then return oldBank(OLD_DIR .. "/GuildBank.lua") end
             if type(path) == "string" and path:find("/GreenFangToolkit/GuildBankUI.lua", 1, true) then return real(OLD_DIR .. "/GuildBankUI.lua") end
             return real(path, ...)
         end

@@ -1129,7 +1129,7 @@ local function otherGuildPlayer()
     return player
 end
 
-test("own guild: a character in another guild syncs nothing (GF-001-D5: and has no roster window)", function()
+test("own guild: a character in another guild syncs nothing (GF-026-A: but has its own roster window)", function()
     wow.reset({ player = otherGuildPlayer() })
     local ns = wow.login(ADDON_DIR)
     wow.advance(60)
@@ -1137,7 +1137,8 @@ test("own guild: a character in another guild syncs nothing (GF-001-D5: and has 
     eq(#ns.db.sync.outbox, 0, "outbox empty")
     local _, reason = ns.Sync.recordSelf(true, { allowNoGuild = true })
     eq(reason, "other-guild", "recordSelf reason")
-    eq(ns.Roster.current(), nil, "no roster window for another guild (GF-001-D5)")
+    ok(ns.Roster.current(), "GF-026-A: another guild has its own roster window")
+    eq(ns.Roster.current().guild, OTHER_GUILD, "its own guild's snapshot")
     local snap = { guild = OTHER_GUILD, realm = "測試伺服器", total = 1,
         members = { { name = "測試戊-測試伺服器", level = 20 } } }
     local _, why = ns.Sync.recordRoster(snap)
@@ -1147,13 +1148,13 @@ end)
 test("own guild: another guild's character gets the note in status and on the settings page", function()
     wow.reset({ player = otherGuildPlayer() })
     local ns = wow.login(ADDON_DIR)
-    ok(ns.Sync.statusText():find("這個角色不在綠皮與獠牙冒險事務所，不會同步", 1, true), "status note")
+    ok(ns.Sync.statusText():find("這個公會沒有連網站，不會上傳", 1, true), "status note")
     ns.handleSlash("sync status")
-    ok(printedContains("不會同步"), "/gf sync status shows the note")
+    ok(printedContains("不會上傳"), "/gf sync status shows the note")
     ns.Framework.open("settings")
     local found = false
     for _, t in ipairs(wow.allTexts()) do
-        if t:find("不會同步", 1, true) then found = true end
+        if t:find("不會上傳", 1, true) then found = true end
     end
     ok(found, "settings page shows the note")
 end)
@@ -1258,7 +1259,7 @@ end
 test("roster window: target guild shows the roster with every control enabled", function()
     wow.reset()
     local ns = wow.login(ADDON_DIR)
-    eq(ns.guildState(), "target", "state")
+    eq(ns.guildState(), "guild", "state")
     local UI = rosterPage(ns)
     eq(UI.unavailableText(), nil, "no message")
     ok(ns.Roster.current(), "snapshot shown")
@@ -1267,40 +1268,29 @@ test("roster window: target guild shows the roster with every control enabled", 
     ok(pageHas(ns.UI.displayName("測試乙-測試伺服器")), "member rows shown")
 end)
 
-test("roster window: another guild shows a message, no roster, controls disabled, nothing scanned", function()
+test("roster window: another guild (GF-026-A) shows its own roster with every control enabled", function()
     local player = wow.defaultPlayer()
     player.guild = "測試用其他公會"
     wow.reset({ player = player })
     local ns = wow.login(ADDON_DIR)
-    eq(ns.guildState(), "other", "state")
-    eq(wow.state.rosterRequests, 0, "no GuildRoster request")
-    eq(wow.state.rosterInfoCalls or 0, 0, "no GetGuildRosterInfo call")
-    local ok1, why = ns.Roster.collect()
-    ok(not ok1 and why:find("綠皮與獠牙冒險事務所", 1, true), "collect refuses")
-    eq(wow.state.rosterInfoCalls or 0, 0, "still no GetGuildRosterInfo call")
-    eq(ns.Roster.current(), nil, "no snapshot")
+    eq(ns.guildState(), "guild", "state")
     local UI = rosterPage(ns)
-    eq(UI.unavailableText(), "這個角色不在綠皮與獠牙冒險事務所，無法使用職工名冊。", "message")
-    -- GF-UI-B: an icon and 「非本會」 in the middle, no sentence.
-    eq(UI.emptyKey, "other", "other guild shown")
-    ok(pageHas("非本會"), "short name on the page")
-    ok(not pageHas("這個角色不在綠皮與獠牙冒險事務所"), "no sentence on the page")
-    ok(not pageHas("測試乙-測試伺服器"), "no member rows")
+    eq(UI.unavailableText(), nil, "no message")
+    ok(ns.Roster.current(), "snapshot shown")
+    eq(ns.Roster.current().guild, "測試用其他公會", "its own guild")
+    ok(GreenFangToolkitDB.roster.snapshots["測試伺服器|測試用其他公會"], "kept under its own guild key")
+    eq(GreenFangToolkitDB.roster.snapshots["測試伺服器|綠皮與獠牙冒險事務所"], nil, "nothing under the legacy guild")
     local on, off = controlsEnabled(UI)
-    eq(on, 0, "none enabled"); eq(off, 3, "all disabled")
-    ns.UI.startExport("json")
-    ok(printedContains("無法使用職工名冊"), "export refuses")
-    ok(ns.Framework.get("sleepingbag"), "sleeping bag still available")
-    ns.Framework.open("sleepingbag")
-    eq(ns.Framework.isModuleShown("sleepingbag"), true, "sleeping bag opens")
+    eq(off, 0, "nothing disabled"); eq(on, 3, "all enabled")
+    eq(#GreenFangToolkitDB.sync.outbox, 0, "nothing for the website")
 end)
 
-test("roster window: another guild never shows a stored snapshot of any guild", function()
+test("roster window: another guild never shows a stored snapshot of any other guild", function()
     wow.reset()
     local ns = wow.login(ADDON_DIR)
     ok(ns.Roster.current(), "target snapshot stored")
     wow.state.player.guild = "測試用其他公會"
-    eq(ns.Roster.current(), nil, "stored target snapshot not shown to another guild's character")
+    eq(ns.Roster.current(), nil, "stored snapshot of the legacy guild not shown to another guild's character")
 end)
 
 test("roster window: no guild shows its own message and scans nothing", function()
@@ -1332,42 +1322,43 @@ test("roster window: guild name still loading shows loading, not 'not in guild'"
     wow.fire("PLAYER_GUILD_UPDATE", "player")
     wow.fire("GUILD_ROSTER_UPDATE")
     wow.advance(5)
-    eq(ns.guildState(), "target", "state after load")
+    eq(ns.guildState(), "guild", "state after load")
     eq(UI.unavailableText(), nil, "roster available")
     ok(ns.Roster.current(), "roster scanned")
     ok(pageHas(ns.UI.displayName("測試乙-測試伺服器")), "rows shown after load")
 end)
 
-test("config: one guild setting drives sync filter, roster window and text", function()
+test("config (GF-026-A): the sync list drives the website sync only", function()
     wow.reset()
     local ns = wow.loadAddon(ADDON_DIR)
-    ns.Config.guild.name = "測試用其他公會"
+    ns.Config.syncGuilds = { { name = "測試用其他公會" } }
     local player = wow.state.player
     player.guild = "測試用其他公會"
     wow.fire("PLAYER_LOGIN")
     wow.advance(10)
-    eq(ns.guildState(), "target", "configured guild is the target")
-    eq(#entriesOf("character.self"), 1, "character.self synced for the configured guild")
-    eq(#entriesOf("roster.snapshot"), 1, "roster.snapshot synced for the configured guild")
+    eq(ns.guildState(), "guild", "in a guild")
+    eq(#entriesOf("character.self"), 1, "character.self synced for the listed guild")
+    eq(#entriesOf("roster.snapshot"), 1, "roster.snapshot synced for the listed guild")
     eq(entriesOf("character.self")[1].uploader.guild, "測試用其他公會", "uploader.guild")
-    -- a character of the old default guild is now "other"
+    -- the legacy guild, not on this list: works, but is not synced
     player.guild = "綠皮與獠牙冒險事務所"
-    ok(ns.UI.unavailableText():find("測試用其他公會", 1, true), "text names the configured guild")
-    ok(ns.Sync.otherGuildNote():find("測試用其他公會", 1, true), "sync note names the configured guild")
+    eq(ns.guildState(), "guild", "still a guild")
+    ok(ns.Sync.otherGuildNote():find("沒有連網站", 1, true), "sync note")
     local _, reason = ns.Sync.recordSelf(true)
-    eq(reason, "other-guild", "old default guild filtered")
+    eq(reason, "other-guild", "guild off the list filtered")
 end)
 
-test("config: a configured realm is checked too", function()
+test("config (GF-026-A): a listed realm is checked too", function()
     wow.reset()
     local ns = wow.loadAddon(ADDON_DIR)
-    ns.Config.guild.realm = "測試用其他伺服器"
+    ns.Config.syncGuilds = { { name = "綠皮與獠牙冒險事務所", realm = "測試用其他伺服器" } }
     wow.fire("PLAYER_LOGIN")
     wow.advance(40)
-    eq(ns.guildState(), "other", "same name on another realm is not the target")
+    eq(ns.guildState(), "guild", "the toolkit works")
+    eq(ns.isSyncGuild("綠皮與獠牙冒險事務所", "測試伺服器"), false, "same name on another realm is not synced")
     eq(#GreenFangToolkitDB.sync.outbox, 0, "nothing synced")
-    ns.Config.guild.realm = "測試伺服器"
-    eq(ns.guildState(), "target", "matching realm")
+    ns.Config.syncGuilds[1].realm = "測試伺服器"
+    eq(ns.isSyncGuild("綠皮與獠牙冒險事務所", "測試伺服器"), true, "matching realm")
 end)
 
 test("config: no guild name is hardcoded outside Config.lua (except brand text)", function()
@@ -1648,7 +1639,7 @@ test("share: login broadcasts own data on GUILD, all professions, location, <= 2
     ok(not sentBody():find("測試甲", 1, true), "no names in the message")
 end)
 
-test("share: old saved switches do not stop sharing; other guild -> nothing sent", function()
+test("share: old saved switches do not stop sharing; other guild shares too, no guild sends nothing", function()
     wow.reset()
     local ns = wow.loadAddon(ADDON_DIR, { GreenFangToolkitDB = {
         schema = "gf.toolkit", schemaVersion = 2, settings = {}, roster = { snapshots = {} },
@@ -1662,7 +1653,12 @@ test("share: old saved switches do not stop sharing; other guild -> nothing sent
     wow.reset({ player = player })
     wow.login(ADDON_DIR)
     wow.advance(30)
-    eq(#wow.state.sent, 0, "other guild: nothing sent")
+    ok(#v1Sent() >= 1, "GF-026-A: another guild shares within itself")
+
+    wow.reset({ inGuild = false })
+    wow.login(ADDON_DIR)
+    wow.advance(30)
+    eq(#wow.state.sent, 0, "no guild: nothing sent")
 end)
 
 test("share: throttled to one broadcast per 5 minutes, unchanged data not re-sent", function()
@@ -1766,13 +1762,19 @@ test("receive: rejects non-members, other channels, self, unknown version, third
     eq(#v1Sent(), before, "received data is never re-broadcast")
 end)
 
-test("receive: a character outside the configured guild accepts nothing", function()
+test("receive (GF-026-A): another guild accepts its own members; no guild accepts nothing", function()
     local player = wow.defaultPlayer()
     player.guild = "測試用其他公會"
     wow.reset({ player = player })
     local ns = wow.login(ADDON_DIR)
-    local _, why = ns.Comm.onMessage("GFTK", "1~a~1~1~" .. ns.Comm.encodeBody(peerData()), "GUILD", PEER)
-    eq(why, "other-guild", "rejected")
+    local stored = ns.Comm.onMessage("GFTK", "1~a~1~1~" .. ns.Comm.encodeBody(peerData()), "GUILD", PEER)
+    eq(stored, true, "a member of this guild's roster is accepted")
+    local _, why = ns.Comm.onMessage("GFTK", "1~b~1~1~" .. ns.Comm.encodeBody(peerData()), "GUILD", "陌生人-測試伺服器")
+    ok(why ~= nil, "someone not on this guild's roster is not")
+    wow.reset({ inGuild = false })
+    ns = wow.login(ADDON_DIR)
+    _, why = ns.Comm.onMessage("GFTK", "1~c~1~1~" .. ns.Comm.encodeBody(peerData()), "GUILD", PEER)
+    eq(why, "other-guild", "no guild: rejected")
 end)
 
 test("receive: one per person, newest wins (peers and outbox)", function()
@@ -5125,6 +5127,10 @@ assert(loadfile(ROOT .. "/tests/addon/gfprobe2_tests.lua"))()({ test = test, eq 
 -- after a 婉拒, has-the-toolkit levels, the ready whisper, replay and the race
 -- (tests/addon/gf021b_tests.lua).
 assert(loadfile(ROOT .. "/tests/addon/gf021b_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
+    ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
+
+-- GF-026-A: every guild, partly without one; sync list; data per guild (tests/addon/gf026a_tests.lua).
+assert(loadfile(ROOT .. "/tests/addon/gf026a_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
     ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
 ---------------------------------------------------------------------------
 

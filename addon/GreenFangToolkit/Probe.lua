@@ -980,10 +980,9 @@ function Probe.auctionLines()
     end
     out[#out + 1] = "事件：" .. table.concat(ev, "｜")
     local state = ns.guildState()
-    local gs = state == "target" and "在綠皮公會裡" or state == "loading" and "公會資料載入中"
-        or state == "other" and "在別的公會" or "不在公會"
+    local gs = state == "guild" and "在公會裡" or state == "loading" and "公會資料載入中" or "不在公會"
     local blocked = (ah.blocked or 0) > 0 and string.format("｜開啟被擋下 %d 次（%s）", ah.blocked,
-        ah.blockedState == "loading" and "公會資料載入中" or "不在綠皮公會") or ""
+        ah.blockedState == "loading" and "公會資料載入中" or "沒有公會") or ""
     out[#out + 1] = "公會狀態：" .. gs .. blocked .. (ah.waiting and "｜正在等公會資料" or "")
     local since = ah.lastShowAt and ("，上次開啟是 " .. math.max(0, ns.now() - ah.lastShowAt) .. " 秒前") or ""
     out[#out + 1] = "工具箱認為拍賣場：" .. (ah.open and "開著" or "關著")

@@ -105,7 +105,7 @@ GB.ICON = {
 }
 
 GB.TEXT = {
-    none = "你還沒有加入公會", other = "這個角色不在本公會，看不到公會銀行",
+    none = ns.NO_GUILD_TEXT.guildBank,
     loading = "公會資料還在載入，稍等一下",
     never = "還沒有人打開過公會銀行", neverHint = "有人在遊戲裡打開公會銀行後，這裡就會顯示存款與收支",
     noapi = "這個遊戲版本讀不到公會銀行的存款", unread = "公會銀行的存款讀不到（遊戲沒有回答）",
@@ -132,7 +132,7 @@ local function bump() GB.version = GB.version + 1; if GB.onChanged then GB.onCha
 
 local function guildData()
     local db = ns.db
-    if not db or ns.guildState() ~= "target" then return nil end
+    if not db or ns.guildState() ~= "guild" then return nil end
     if type(db.guildBank) ~= "table" then db.guildBank = { v = 1 } end
     local root = db.guildBank
     if type(root.guilds) ~= "table" then root.guilds = {} end
@@ -1037,11 +1037,11 @@ function GB.best()
     return best
 end
 
--- What the page shows: state ("none" / "other" / "loading" / "noapi" /
+-- What the page shows: state ("none" / "loading" / "noapi" /
 -- "never" / "ok"), the best balance, the log.
 function GB.status()
     local st = ns.guildState()
-    if st ~= "target" then return { state = st == "none" and "none" or st == "loading" and "loading" or "other" } end
+    if st ~= "guild" then return { state = st == "loading" and "loading" or "none" } end
     local g = guildData()
     local best = GB.best()
     local out = { best = best, log = g and g.log or {}, logRead = g and g.logRead }
@@ -1135,7 +1135,7 @@ end
 
 -- The page's warning (the same sentence as the notice), or nil.
 function GB.warning()
-    local g = (ns.guildState() == "target") and guildData() or nil
+    local g = (ns.guildState() == "guild") and guildData() or nil
     return g and GB.warnText(GB.warnInfo(g)) or nil
 end
 

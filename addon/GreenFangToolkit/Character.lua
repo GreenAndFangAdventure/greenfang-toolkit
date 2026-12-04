@@ -131,7 +131,7 @@ function Character.refresh()
     for i = #profs + 1, #profRows do profRows[i]:Hide() end
     ns.Professions.hideFrom("character", math.min(#profs, MAX_ROWS) + 1)
     -- GF-010: the existing editors (配方 / 我的服務) only where they work here.
-    local inGuild = ns.guildState() == "target"
+    local inGuild = ns.guildState() == "guild"
     if Character.recipesButton then
         if inGuild and ns.Recipes and p.guid then Character.recipesButton:Show() else Character.recipesButton:Hide() end
     end

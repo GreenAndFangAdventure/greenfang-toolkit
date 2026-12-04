@@ -389,3 +389,8 @@ adventure = {
 
 - `GreenFangToolkitDB.supply.listings[<guid>].list[<id>]` 新增兩個選填欄位：`terms`（"negotiable"、"free"、"price"、"swap"；沒有＝未標示）和 `price`（每個的價格，單位銅，整數 1～2,147,483,647，只有 `terms = "price"` 時才有）。GF Sync 不讀 `supply`。
 - 公會內分享用 GFTKS 群組 `M`（交易條件）與 `T`（天賦），都不上傳。
+
+## 附註：GF Sync 不讀的本機資料（GF-026-A）
+
+- 公會鎖拿掉（D-026）：工具箱在任何公會都運作；**只有 `ns.Config.syncGuilds` 名單上的公會**（這一版只有「綠皮與獠牙冒險事務所」）會寫 `sync.outbox`。outbox 的格式、欄位、`uploader.guild` 都沒有變。
+- `GreenFangToolkitDB.orders.byGuild[<realm>|<公會>]` = `{ seen, unsure, pay }`、`GreenFangToolkitDB.adventure.byGuild[<realm>|<公會>]` = `{ seen, reopen, deleted }`：綠皮以外的公會各自的本機紀錄。綠皮（`ns.Config.legacyGuild`）照舊放在 `orders`／`adventure` 最上層。GF Sync 不讀 `orders`、`adventure` 的這些表。
