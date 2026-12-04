@@ -62,6 +62,8 @@ function Diag.shareText()
     end
     -- GF-001-D15: what this session heard and the send / prefix checks.
     if ns.Comm.rxText then text = text .. "\n" .. ns.Comm.rxText() end
+    -- GF-001-D28: one-to-one whispers waiting and why they last paused.
+    if Share.whisperQueueText then text = text .. "\n" .. Share.whisperQueueText() end
     return text
 end
 
