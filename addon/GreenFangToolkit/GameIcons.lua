@@ -141,14 +141,39 @@ G.ART = {
 -- GF-002-I (R-17.14): the names come from AdventureData's icon field; it calls
 -- registerDungeons when it loads (and again after Data.add).
 local LFG = "Interface\\LFGFrame\\LFGIcon-"
+local KEY_FILE = "Interface\\Icons\\INV_Misc_Key_03"
 G.DUNGEON_FILE = {}
+-- GF-002-K3: the WoW Forever dungeons have no LFGIcon art; their own loading
+-- screen (2992 x 1684, grey bands above and below) cropped to the middle square
+-- stands in. A big file (about 5 MB each, no mipmaps), so it is drawn only where
+-- G.dungeonKey(id, true) asks for it (the destination picker, the ticket list and
+-- the ticket's destination) and let go when its frame hides (see G.set).
+G.SCREEN_CROP = { 0.3143, 0.6857, 0.17, 0.83 }
+G.SCREEN_PX = { 2992, 1684 }
+G.BIG = {}
+local registered = {}
 function G.registerDungeons(list)
+    -- A line taken out (Data.remove) loses its art too.
+    for k in pairs(registered) do G.ART[k] = nil end
+    registered, G.BIG, G.DUNGEON_FILE = {}, {}, {}
     for _, d in ipairs(list or {}) do
-        if d.icon then
+        if d.art or d.artPath then
+            -- The file ID first (what the client's own tables point to), then the
+            -- file name, then the key.
+            local art = {}
+            for _, file in ipairs({ d.art, d.artPath }) do
+                art[#art + 1] = { file, tc = G.SCREEN_CROP, px = G.SCREEN_PX, big = true }
+            end
+            art[#art + 1] = { KEY_FILE }
+            G.ART["dungeon_" .. d.id] = art
+            G.BIG[d.id] = true
+            registered["dungeon_" .. d.id] = true
+        elseif d.icon then
+            registered["dungeon_" .. d.id] = true
             G.DUNGEON_FILE[d.id] = d.icon
             local art = { { LFG .. d.icon } }
             if d.category == "raid" then art[#art + 1] = { G.ART.raid[1][1] } end
-            art[#art + 1] = { "Interface\\Icons\\INV_Misc_Key_03" }
+            art[#art + 1] = { KEY_FILE }
             G.ART["dungeon_" .. d.id] = art
         end
     end
@@ -163,6 +188,7 @@ local function coords(c)
         local ok, l, r, t, b = pcall(GetTexCoordsForRoleSmallCircle, c.role)
         if ok and type(l) == "number" and type(b) == "number" then return l, r, t, b end
     end
+    if c.tc then return c.tc[1], c.tc[2], c.tc[3], c.tc[4] end
     local box = c.box
     if box then return box[1] / 64, box[2] / 64, box[3] / 64, box[4] / 64 end
     if isSquareIcon(c[1]) then return G.ICON_CROP[1], G.ICON_CROP[2], G.ICON_CROP[3], G.ICON_CROP[4] end
@@ -179,9 +205,34 @@ function G.has(file)
         probe = f:CreateTexture(nil, "ARTWORK")
     end
     known[file] = ns.Icons.set(probe, file)
+    -- GF-002-K3: the probe texture does not keep the file (a loading screen is big).
+    pcall(probe.SetTexture, probe, nil)
     return known[file]
 end
 function G.reset() known = {} end
+
+-- GF-002-K3: a big file is let go when the frame it is on hides and put back
+-- when that frame shows again (a texture without a file frees it in the client).
+local function release(tex)
+    if tex.gfBigKey and not tex.gfReleased then
+        pcall(tex.SetTexture, tex, nil)
+        tex.gfReleased = true
+    end
+end
+G.release = release
+local function watchBig(tex)
+    if tex.gfBigWatched then return end
+    local parent = type(tex.GetParent) == "function" and tex:GetParent() or nil
+    if not (parent and type(parent.HookScript) == "function") then return end
+    tex.gfBigWatched = true
+    parent:HookScript("OnHide", function() release(tex) end)
+    parent:HookScript("OnShow", function()
+        if tex.gfReleased and tex.gfBigKey then
+            tex.gfReleased = nil
+            G.set(tex, tex.gfBigKey)
+        end
+    end)
+end
 
 -- The first candidate the client has: candidate, index. nil for an unknown key.
 function G.pick(key)
@@ -199,12 +250,14 @@ end
 function G.set(tex, key)
     if not tex then return false end
     local list = G.ART[key]
+    tex.gfBigKey, tex.gfReleased = nil, nil
     if not list then tex:Hide(); return false end
     for _, c in ipairs(list) do
         local file = c[1]
         local works = known[file] ~= false and ns.Icons.set(tex, file)
         if known[file] == nil then known[file] = works and true or false end
         if works then
+            if c.big then tex.gfBigKey = key; watchBig(tex) end
             if tex.SetTexCoord then tex:SetTexCoord(coords(c)) end
             tex:Show()
             return true
@@ -222,11 +275,22 @@ function G.markup(key, size)
     -- GF-002-J: the same coordinates as on a texture (the crop of square icons too).
     local l, r, t, b = coords(c)
     if l == 0 and r == 1 and t == 0 and b == 1 then return "|T" .. c[1] .. ":" .. size .. "|t" end
-    local function px(v) return math.floor(v * 64 + 0.5) end
-    return string.format("|T%s:%d:%d:0:0:64:64:%d:%d:%d:%d|t", c[1], size, size, px(l), px(r), px(t), px(b))
+    -- GF-002-K3: a file that is not 64 x 64 gives its own size (c.px).
+    local w, h = c.px and c.px[1] or 64, c.px and c.px[2] or 64
+    local function px(v, n) return math.floor(v * n + 0.5) end
+    return string.format("|T%s:%d:%d:0:0:%d:%d:%d:%d:%d:%d|t", tostring(c[1]), size, size, w, h,
+        px(l, w), px(r, w), px(t, h), px(b, h))
 end
 
-function G.dungeonKey(id) return G.ART["dungeon_" .. str(id)] and ("dungeon_" .. id) or "key" end
+-- GF-002-K3: big = true where a loading screen may stand in (the destination
+-- picker, the ticket list, the ticket's destination); elsewhere those dungeons
+-- keep the key.
+function G.dungeonKey(id, big)
+    id = str(id)
+    if not G.ART["dungeon_" .. id] then return "key" end
+    if G.BIG[id] and not big then return "key" end
+    return "dungeon_" .. id
+end
 
 -- Level colour for a dungeon (R-4.1, GF-002-C item 8): fits = white, too low
 -- for me = grey (I out-level it), too high = red. r, g, b.

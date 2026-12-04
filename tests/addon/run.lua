@@ -5112,6 +5112,11 @@ assert(loadfile(ROOT .. "/tests/addon/gf001d27_tests.lua"))()({ test = test, eq 
 -- (tests/addon/gf002k_tests.lua).
 assert(loadfile(ROOT .. "/tests/addon/gf002k_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
     ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
+-- GF-002-K3: the Forever dungeons' own loading screens as their art (picker,
+-- ticket list), let go when hidden; their map IDs; the probe's 地城圖示
+-- (tests/addon/gf002k3_tests.lua).
+assert(loadfile(ROOT .. "/tests/addon/gf002k3_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
+    ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
 -- GF-001-D28: one-to-one whispers go to 「名字 姓氏」 first, then 「名字-姓氏」,
 -- then the name as written; at most 15 whispers a minute, a 60 s pause after
 -- too fast or a failed send; GUILD not held (tests/addon/gf001d28_tests.lua).
