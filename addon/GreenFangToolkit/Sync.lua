@@ -38,13 +38,15 @@ end
 Sync.MAX_SHARES = 1200
 function Sync.shareCap() return math.min(Sync.MAX_SHARES, math.max(Sync.MIN_SHARES, rosterSize())) end
 function Sync.outboxCap() return Sync.MAX_OUTBOX or (Sync.shareCap() + Sync.OTHER_SLOTS) end
--- Only ns.Config.guild is synced (GF-001-D4, GF-001-D5). The site rejects any
--- other uploader.guild as wrong_guild (docs/contracts/upload-api.md §3), and
--- other guilds' rosters must never leave the player's computer.
-Sync.TARGET_GUILD = ns.Config.guild.name -- read-only copy; checks use ns.isTargetGuild
+-- Only guilds on ns.Config.syncGuilds are synced (GF-001-D4, GF-001-D5,
+-- GF-026-A). The site rejects any other uploader.guild as wrong_guild
+-- (docs/contracts/upload-api.md §3), and other guilds' rosters must never
+-- leave the player's computer. Everything between guild members (sharing,
+-- ledgers, orders) works in every guild; only the upload is limited.
 
 function Sync.otherGuildNote()
-    return string.format("這個角色不在%s，不會同步", ns.targetGuildName())
+    if not ns.currentGuildName() then return "這個角色沒有加入公會，不會上傳到網站" end
+    return "這個公會沒有連網站，不會上傳；公會內的分享照常"
 end
 -- Player-facing text never mentions slash commands (GF-000-B); the commands are
 -- only listed in /gftk help for advanced users.
@@ -261,7 +263,7 @@ function Sync.guildKey()
     return key
 end
 
--- Nothing is written unless the character is in TARGET_GUILD.
+-- Nothing is written unless the character is in a guild on ns.Config.syncGuilds.
 -- Without opts.allowNoGuild an unknown guild is "waiting-guild" (guild info may
 -- still be loading, Init retries); with it (end of the login wait, logout,
 -- later updates) it is "no-guild". Neither writes anything: allowNoGuild only
@@ -275,7 +277,7 @@ function Sync.recordSelf(force, opts)
         if not (opts and opts.allowNoGuild) then return nil, "waiting-guild" end
         return nil, "no-guild"
     end
-    if not ns.isTargetGuild(p.guild, p.realm) then return nil, "other-guild" end
+    if not ns.isSyncGuild(p.guild, p.realm) then return nil, "other-guild" end
     if p.realm == "" then Sync.pendingSelf = true; return nil, "waiting-realm" end -- GF-001-D23
     -- GF-001-D24: the login entry waits a short while for the roster, so it
     -- carries uploader.fullName; after that it is written without one.
@@ -347,7 +349,7 @@ function Sync.recordRoster(snapshot)
         or #snapshot.members == 0 or #snapshot.members ~= snapshot.total then
         return nil, "incomplete"
     end
-    if not ns.isTargetGuild(snapshot.guild, snapshot.realm) then return nil, "other-guild" end
+    if not ns.isSyncGuild(snapshot.guild, snapshot.realm) then return nil, "other-guild" end
     local p = Sync.player()
     if not p.guid or p.guild ~= snapshot.guild then return nil, "no-guild" end
     if p.realm == "" then return nil, "waiting-realm" end -- GF-001-D23
@@ -501,7 +503,7 @@ function Sync.recordShares()
     local Share = ns.Share
     local p = Sync.player()
     if not p.guid then return 0, "no-guid" end
-    if not ns.isTargetGuild(p.guild, p.realm) then return 0, "other-guild" end
+    if not ns.isSyncGuild(p.guild, p.realm) then return 0, "other-guild" end
     if p.realm == "" then return 0, "waiting-realm" end -- GF-001-D23
     local s, snap = Share.store(), ns.Roster.current()
     if not s or not snap then return 0, "no-data" end
@@ -610,7 +612,7 @@ function Sync.recordRecipeNames()
     local Share = ns.Share
     local p = Sync.player()
     if not p.guid then return nil, "no-guid" end
-    if not ns.isTargetGuild(p.guild, p.realm) then return nil, "other-guild" end
+    if not ns.isSyncGuild(p.guild, p.realm) then return nil, "other-guild" end
     if p.realm == "" then return nil, "waiting-realm" end -- GF-001-D23
     local s = Share.store()
     if not s or not ns.Recipes then return nil, "no-data" end
@@ -665,7 +667,7 @@ function Sync.purgeForeign()
     for i = #s.outbox, 1, -1 do
         local e = s.outbox[i]
         if type(e) ~= "table" or type(e.uploader) ~= "table"
-            or not ns.isTargetGuild(e.uploader.guild, e.uploader.realm) then
+            or not ns.isSyncGuild(e.uploader.guild, e.uploader.realm) then
             table.remove(s.outbox, i)
             removed = removed + 1
         end
@@ -678,7 +680,7 @@ end
 -- while the client still reports being in one = still loading, no note.
 function Sync.guildNote()
     local p = Sync.player()
-    if ns.isTargetGuild(p.guild, p.realm) then return nil end
+    if ns.isSyncGuild(p.guild, p.realm) then return nil end
     if not p.guild and ns.isInGuild() then return nil end
     return Sync.otherGuildNote()
 end

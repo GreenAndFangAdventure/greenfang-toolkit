@@ -85,7 +85,7 @@ return function(T)
         ok(has(text, "寄件人不在名冊 1"), text)
         ok(has(text, "聽到的線上會友 1 位"), "測試乙 is online in the mock roster: " .. text)
         ok(has(text, "前綴註冊 成功"), text)
-        ok(has(text, "公會狀態 本公會"), text)
+        ok(has(text, "公會狀態 在公會"), text)
         ok(has(text, "名冊 4 人（有 GUID 4）"), text)
         for _, n in ipairs({ "測試甲", "測試乙", "陌生人", "Player-", "0000-" }) do
             ok(not has(text, n), "no name or GUID in the diag: " .. n)

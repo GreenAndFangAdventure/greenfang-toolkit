@@ -2957,6 +2957,7 @@ end)
 
 ns.Framework.register({
     id = UI.ID,
+    noGuild = "supply", -- GF-026-A
     flow = "supply", -- GF-UI-AB: 流程 in the sub-tab row (FlowText.lua)
     title = "綠皮調貨所",
     short = "調貨",

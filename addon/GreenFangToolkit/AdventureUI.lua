@@ -409,8 +409,9 @@ function UI.zoneOf(v)
     return nil
 end
 
-function UI.setDest(t, v)
-    if v.dungeon then return ns.GameIcons.set(t, ns.GameIcons.dungeonKey(v.dungeon)) end
+-- GF-002-K3: big = true in the ticket list (a Forever dungeon's loading screen).
+function UI.setDest(t, v, big)
+    if v.dungeon then return ns.GameIcons.set(t, ns.GameIcons.dungeonKey(v.dungeon, big)) end
     return ns.GameIcons.set(t, "quest")
 end
 
@@ -722,7 +723,7 @@ function UI.buttonsFor(v)
     local my = S().selfAuthor()
     local out = {}
     if v.leader == my then
-        if A().local_().reopen[v.id] then return { "reopen", "dismiss" } end
+        if A().part().reopen[v.id] then return { "reopen", "dismiss" } end
         -- GF-002-I (R-17.5, R-17.7): 成行 steps back; the other ends reopen.
         if v.state == "done" then return { "back" } end
         if v.closed then return { "reopen" } end
@@ -817,7 +818,7 @@ function UI.press(v, button, owner)
         -- GF-019-B (D-022): 移除 ends the whole ticket: asks first.
         return UI.askRemove(v) and "confirm" or "none"
     elseif button == "back" then r = Adv.leader(v.id, "back")
-    elseif button == "reopen" and not Adv.local_().reopen[v.id] then
+    elseif button == "reopen" and not Adv.part().reopen[v.id] then
         -- GF-002-I (R-17.5): the same contents, a new time: the ticket window opens on it.
         UI.openTicket(v, "reopen")
         return "reopen"
@@ -1527,7 +1528,7 @@ local function fillRow(row, data, i)
         -- A group in the game's group finder (the last search) for one of my dungeons.
         local r = data.lfg
         row.lfg = r
-        ns.GameIcons.set(row.dest, ns.GameIcons.dungeonKey(r.dungeon))
+        ns.GameIcons.set(row.dest, ns.GameIcons.dungeonKey(r.dungeon, true)) -- GF-002-K3
         row.name:SetText(UI.destText({ dungeon = r.dungeon, quests = {} }))
         row.time:SetText(tex("now") .. " 現在  " .. tex("any", 18) .. " " .. (r.members or 0))
         row.roles:SetText(UI.needText(r.need))
@@ -1557,7 +1558,7 @@ local function fillRow(row, data, i)
         if data.isWorker then
             -- Line 1 names the ticket it matches; the worker's quests stay on line 2 (R-17.17).
             local v = data.ticket
-            UI.setDest(row.dest, v)
+            UI.setDest(row.dest, v, true) -- GF-002-K3
             row.name:SetText(UI.destText(v))
             if #dungeonIds(w) == 0 then row.detail:SetText(UI.workerQuestLine(w)) end
         end
@@ -1571,7 +1572,7 @@ local function fillRow(row, data, i)
     end
     local v = data.view
     row.view = v
-    UI.setDest(row.dest, v)
+    UI.setDest(row.dest, v, true) -- GF-002-K3
     row.name:SetText(UI.destText(v))
     row.time:SetText(UI.rowTimeText(v, nil, row.measureTime))
     local why = UI.why(v)
@@ -1881,7 +1882,8 @@ ns.Framework.register({
     id = "adventure",
     title = "冒險",
     order = 14,
-    available = function() return ns.guildState() == "target" end,
+    available = function() return ns.guildState() ~= "loading" end, -- GF-026-A
+    noGuild = "adventure",
     create = build,
     show = function() UI.focusId = nil; A().markSeen(); UI.refresh() end,
     -- GF-014 / GF-016: 業務通知 opens this page, then focus(id) finds the row.
@@ -2603,7 +2605,7 @@ end
 local function drawDest(f)
     local d = draft
     if d.dungeon then
-        ns.GameIcons.set(f.destIcon, ns.GameIcons.dungeonKey(d.dungeon))
+        ns.GameIcons.set(f.destIcon, ns.GameIcons.dungeonKey(d.dungeon, true)) -- GF-002-K3
         f.destIcon:Show()
         local info = ns.AdventureData.byId[d.dungeon]
         f.destName:SetText((info and info.name or d.dungeon) .. "  |cffb0b0b0" .. UI.levelText(d.dungeon) .. "|r")
@@ -3022,7 +3024,7 @@ function UI.dungeonGrid(owner, onClick, isOn, onQuest, returnTo, showLfg)
                 if k then
                     b:ClearAllPoints()
                     b:SetPoint("TOPLEFT", grid.content, "TOPLEFT", ((k - 1) % C) * W + (W - ICON) / 2, -8 - math.floor((k - 1) / C) * H)
-                    ns.GameIcons.set(b.tex, ns.GameIcons.dungeonKey(b.dungeon))
+                    ns.GameIcons.set(b.tex, ns.GameIcons.dungeonKey(b.dungeon, true)) -- GF-002-K3
                     b.tip = nil -- the name and levels are written out; no tooltip over the grid
                     b.lfgCount:SetText(counts[b.dungeon] and ("現在 " .. counts[b.dungeon] .. " 隊") or "")
                     grid.mark(b)
@@ -4721,7 +4723,7 @@ function UI.updateBadge()
         b.adventureBadge:SetPoint("TOPLEFT", b, "TOPLEFT", -2, 2)
         b.adventureBadge:SetTextColor(1, 0.35, 0.3)
     end
-    local n = ns.guildState() == "target" and A().attentionCount() or 0
+    local n = ns.guildState() == "guild" and A().attentionCount() or 0
     b.adventureBadge:SetText(n > 0 and tostring(n) or "")
     UI.badgeCount = n
 end

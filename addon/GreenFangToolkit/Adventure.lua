@@ -1865,7 +1865,7 @@ function Adv.forget(id)
     local e, i = findIn(mine, id)
     if not e or not (e.st == "x") then return false end
     table.remove(mine, i)
-    Adv.local_().reopen[id] = nil
+    Adv.part().reopen[id] = nil
     events("onReopen", id) -- GF-013: the UI's 重開 put a new ticket up just before
     return save("T", mine)
 end
@@ -1881,10 +1881,10 @@ function Adv.deleteTicket(id)
     local people = v and (#v.members + #v.waitlist + #v.pending + #v.invited) > 0
     Adv.removeLog(id)
     Adv.markRemoved(id, "owner")
-    Adv.local_().reopen[id] = nil
+    Adv.part().reopen[id] = nil
     if v and not v.closed and people then
         e.st, e.sa, e.rs = "x", now(), "manual"
-        Adv.local_().deleted[id] = now()
+        Adv.part().deleted[id] = now()
         return save("T", mine)
     end
     table.remove(mine, i)
@@ -1902,7 +1902,7 @@ function Adv.clearEnded()
     local mine, kept, n = listOf(my, "T"), {}, 0
     for _, e in ipairs(mine) do
         local v = views[e.id]
-        if e.st == "x" or e.st == "c" or (v and v.closed) then n = n + 1; Adv.local_().reopen[e.id] = nil
+        if e.st == "x" or e.st == "c" or (v and v.closed) then n = n + 1; Adv.part().reopen[e.id] = nil
         else kept[#kept + 1] = e end
     end
     if n > 0 then save("T", kept) end
@@ -1916,7 +1916,7 @@ function Adv.clearEnded()
     if w and w.st == "x" then save("W", {}) end
     local logN = #Adv.myLog()
     Adv.local_().log[my] = {}
-    for id in pairs(Adv.local_().deleted) do Adv.local_().deleted[id] = nil end
+    for id in pairs(Adv.part().deleted) do Adv.part().deleted[id] = nil end
     return n, logN
 end
 
@@ -2001,6 +2001,30 @@ function Adv.local_()
     return o
 end
 
+-- GF-026-A (plan §2.3): seen / reopen / deleted are keyed by ticket id and
+-- pruned against the tickets of the guild the character is in now, so each
+-- guild keeps its own. The legacy guild (ns.Config.legacyGuild) keeps them at
+-- the top level of db.adventure, where they always were (an older version
+-- still finds them); any other guild gets db.adventure.byGuild[<Sync.guildKey>].
+-- No guild: a table that is never saved. log / removed (by author),
+-- logoutAt and autoAdd stay at the top level.
+local noGuildPart
+function Adv.part()
+    local o = Adv.local_()
+    local guild = ns.currentGuildName()
+    if guild and guild == ns.Config.legacyGuild then return o end
+    local key = guild and ns.Sync.guildKey()
+    if not key then
+        noGuildPart = noGuildPart or { seen = {}, reopen = {}, deleted = {} }
+        return noGuildPart
+    end
+    if type(o.byGuild) ~= "table" then o.byGuild = {} end
+    local p = o.byGuild[key]
+    if type(p) ~= "table" then p = {}; o.byGuild[key] = p end
+    for _, k in ipairs({ "seen", "reopen", "deleted" }) do if type(p[k]) ~= "table" then p[k] = {} end end
+    return p
+end
+
 -- PLAYER_LOGOUT: remember when I left (R-4.7, R-4.8).
 -- Only when I have tickets (no empty tables in the save file otherwise).
 function Adv.onLogout()
@@ -2027,7 +2051,7 @@ function Adv.onLogin()
             if started then
                 e.st, e.sa, e.rs = "x", t, "offline"
                 n = n + 1
-                if (e.tm or "n") == "n" then o.reopen[e.id] = true end
+                if (e.tm or "n") == "n" then Adv.part().reopen[e.id] = true end
             end
         end
     end
@@ -2037,9 +2061,8 @@ end
 
 -- R-4.7: reopen with the same contents (a new id; the old one stays closed).
 function Adv.reopen(id)
-    local o = Adv.local_()
     local e = findIn(listOf(me(), "T"), id)
-    o.reopen[id] = nil
+    Adv.part().reopen[id] = nil
     if not e then return nil, "unknown" end
     local q = {}
     for _, x in ipairs(splitDots(e.qs)) do q[#q + 1] = tonumber(x) or x end
@@ -2048,7 +2071,7 @@ function Adv.reopen(id)
     if newId then events("onReopen", id, newId) end -- GF-013
     return newId, why
 end
-function Adv.dismissReopen(id) Adv.local_().reopen[id] = nil; Adv.touch() end
+function Adv.dismissReopen(id) Adv.part().reopen[id] = nil; Adv.touch() end
 
 -- Every minute: finish my timed tickets whose time is over, prune old ones (R-4.8, R-4.9, R-9.4).
 function Adv.maintain()
@@ -2108,9 +2131,9 @@ function Adv.maintain()
     end
     if me() then Adv.local_().log[me()] = Adv.pruneLog(Adv.myLog(), t) end
     -- GF-002-J: tickets I deleted that have left the ledger.
-    local deleted = Adv.local_().deleted
+    local deleted = Adv.part().deleted
     for id in pairs(deleted) do if not views[id] then deleted[id] = nil end end
-    local seen = Adv.local_().seen
+    local seen = Adv.part().seen
     for key in pairs(seen) do
         local id = key:match("^(.-)|")
         -- GF-FIX-D (review 中-11): "m<ticket id>|<worker>" (a matching worker) goes with its ticket too.
@@ -2135,7 +2158,7 @@ function Adv.myLevel() return ns.num(ns.call(UnitLevel, "player")) end
 function Adv.attention(v, my, t, myWorker, questLog)
     t = t or now()
     if v.leader == my then
-        if Adv.local_().reopen[v.id] then return { key = v.id .. "|reopen", decide = true, code = "reopen" } end
+        if Adv.part().reopen[v.id] then return { key = v.id .. "|reopen", decide = true, code = "reopen" } end
         if v.closed then return nil end
         if #v.pending > 0 then return { key = v.id .. "|pending|" .. #v.pending, decide = true, code = "pending" } end
         -- GF-002-I (R-17.2): the earliest slot is within 60 minutes and nothing is finalized.
@@ -2365,11 +2388,11 @@ end
 -- The rows, worked out now (Adv.rowsFor keeps the result).
 function Adv.computeRows(my, t, log)
     Adv.rowsStats.computed = Adv.rowsStats.computed + 1
-    local seen = Adv.local_().seen
+    local seen = Adv.part().seen
     local workers = Adv.workers()
     local myWorker = workers[my]
     local tickets, count = {}, 0
-    local deleted = Adv.local_().deleted
+    local deleted = Adv.part().deleted
     for _, v in pairs(Adv.all()) do
         local hide = v.closed and v.closedAt and t - v.closedAt >= Adv.KEEP_CLOSED
         if not hide then
@@ -2384,8 +2407,8 @@ function Adv.computeRows(my, t, log)
         end
     end
     -- My reopen prompts of tickets that already left the list count too.
-    for id in pairs(Adv.local_().reopen) do
-        if not Adv.get(id) then Adv.local_().reopen[id] = nil end
+    for id in pairs(Adv.part().reopen) do
+        if not Adv.get(id) then Adv.part().reopen[id] = nil end
     end
     table.sort(tickets, function(x, y)
         local ax, ay = x.attention and 0 or 1, y.attention and 0 or 1
@@ -2436,7 +2459,7 @@ function Adv.attentionCount()
 end
 
 function Adv.markSeen()
-    local seen = Adv.local_().seen
+    local seen = Adv.part().seen
     local tickets, matched = Adv.rowsFor()
     for _, r in ipairs(tickets) do if r.attention and not r.attention.decide then seen[r.attention.key] = true end end
     for _, r in ipairs(matched) do if r.attention then seen[r.attention.key] = true end end
@@ -3242,7 +3265,7 @@ function Adv.notifyScan()
     if ns.inCombat() then Adv.notifyStats.waited = Adv.notifyStats.waited + 1; Adv.notifyPending = true; return 0 end
     Adv.notifyPending = false
     local my = me()
-    if not my or ns.guildState() ~= "target" then return 0 end
+    if not my or ns.guildState() ~= "guild" then return 0 end
     Adv.notifyStats.scans = Adv.notifyStats.scans + 1
     local t = now()
     local mem = N.memory("adv_result")

@@ -156,7 +156,7 @@ test("fresh install creates schema v2 defaults", function()
     local db = GreenFangToolkitDB
     eq(db.schema, "gf.toolkit", "schema")
     eq(db.schemaVersion, 2, "schemaVersion")
-    eq(db.addonVersion, "0.16.45", "addonVersion")
+    eq(db.addonVersion, "0.16.46", "addonVersion")
     eq(db.sync.enabled, true, "sync.enabled default")
     eq(db.sync.noticeShown, false, "noticeShown before login")
     eq(#db.sync.outbox, 0, "outbox empty")
@@ -182,7 +182,7 @@ test("TOC declares the agreed names and loads every file", function()
     ok(toc:find("## Interface: 16001", 1, true), "Interface")
     ok(toc:find("## Title: 綠皮冒險工具箱", 1, true), "Title")
     ok(toc:find("## Author: 綠皮與獠牙冒險事務所", 1, true), "Author")
-    ok(toc:find("## Version: 0.16.45", 1, true), "Version")
+    ok(toc:find("## Version: 0.16.46", 1, true), "Version")
     ok(toc:find("## SavedVariables: GreenFangToolkitDB\r?\n"), "SavedVariables")
     local listed = {}
     for line in toc:gmatch("[^\r\n]+") do
@@ -454,7 +454,7 @@ test("unknown fields in an existing v2 table are preserved", function()
         sync = { enabled = false, noticeShown = true, outbox = {} },
     } })
     eq(GreenFangToolkitDB.futureModule.keep, true, "unknown field kept")
-    eq(GreenFangToolkitDB.addonVersion, "0.16.45", "addonVersion updated")
+    eq(GreenFangToolkitDB.addonVersion, "0.16.46", "addonVersion updated")
     eq(GreenFangToolkitDB.sync.enabled, true, "old off ignored (D-015)")
 end)
 
@@ -504,7 +504,7 @@ test("TSV/JSON export keep the v0.3.1 format", function()
     local s = ns.Roster.current()
     local json = ns.Export.jsonParts(s)
     eq(#json, 1, "one part")
-    ok(json[1]:find('^{"schema":"gfguildroster.report","schemaVersion":1,"addonVersion":"0.16.45"'), "json header")
+    ok(json[1]:find('^{"schema":"gfguildroster.report","schemaVersion":1,"addonVersion":"0.16.46"'), "json header")
     ok(json[1]:find('"part":1,"partCount":1', 1, true), "parts")
     ok(json[1]:find('"onlineAtCapture":true', 1, true), "member online in manual export")
     ok(not json[1]:find('"guid":', 1, true), "no guid in v1 export")
@@ -1129,7 +1129,7 @@ local function otherGuildPlayer()
     return player
 end
 
-test("own guild: a character in another guild syncs nothing (GF-001-D5: and has no roster window)", function()
+test("own guild: a character in another guild syncs nothing (GF-026-A: but has its own roster window)", function()
     wow.reset({ player = otherGuildPlayer() })
     local ns = wow.login(ADDON_DIR)
     wow.advance(60)
@@ -1137,7 +1137,8 @@ test("own guild: a character in another guild syncs nothing (GF-001-D5: and has 
     eq(#ns.db.sync.outbox, 0, "outbox empty")
     local _, reason = ns.Sync.recordSelf(true, { allowNoGuild = true })
     eq(reason, "other-guild", "recordSelf reason")
-    eq(ns.Roster.current(), nil, "no roster window for another guild (GF-001-D5)")
+    ok(ns.Roster.current(), "GF-026-A: another guild has its own roster window")
+    eq(ns.Roster.current().guild, OTHER_GUILD, "its own guild's snapshot")
     local snap = { guild = OTHER_GUILD, realm = "測試伺服器", total = 1,
         members = { { name = "測試戊-測試伺服器", level = 20 } } }
     local _, why = ns.Sync.recordRoster(snap)
@@ -1147,13 +1148,13 @@ end)
 test("own guild: another guild's character gets the note in status and on the settings page", function()
     wow.reset({ player = otherGuildPlayer() })
     local ns = wow.login(ADDON_DIR)
-    ok(ns.Sync.statusText():find("這個角色不在綠皮與獠牙冒險事務所，不會同步", 1, true), "status note")
+    ok(ns.Sync.statusText():find("這個公會沒有連網站，不會上傳", 1, true), "status note")
     ns.handleSlash("sync status")
-    ok(printedContains("不會同步"), "/gf sync status shows the note")
+    ok(printedContains("不會上傳"), "/gf sync status shows the note")
     ns.Framework.open("settings")
     local found = false
     for _, t in ipairs(wow.allTexts()) do
-        if t:find("不會同步", 1, true) then found = true end
+        if t:find("不會上傳", 1, true) then found = true end
     end
     ok(found, "settings page shows the note")
 end)
@@ -1258,7 +1259,7 @@ end
 test("roster window: target guild shows the roster with every control enabled", function()
     wow.reset()
     local ns = wow.login(ADDON_DIR)
-    eq(ns.guildState(), "target", "state")
+    eq(ns.guildState(), "guild", "state")
     local UI = rosterPage(ns)
     eq(UI.unavailableText(), nil, "no message")
     ok(ns.Roster.current(), "snapshot shown")
@@ -1267,40 +1268,29 @@ test("roster window: target guild shows the roster with every control enabled", 
     ok(pageHas(ns.UI.displayName("測試乙-測試伺服器")), "member rows shown")
 end)
 
-test("roster window: another guild shows a message, no roster, controls disabled, nothing scanned", function()
+test("roster window: another guild (GF-026-A) shows its own roster with every control enabled", function()
     local player = wow.defaultPlayer()
     player.guild = "測試用其他公會"
     wow.reset({ player = player })
     local ns = wow.login(ADDON_DIR)
-    eq(ns.guildState(), "other", "state")
-    eq(wow.state.rosterRequests, 0, "no GuildRoster request")
-    eq(wow.state.rosterInfoCalls or 0, 0, "no GetGuildRosterInfo call")
-    local ok1, why = ns.Roster.collect()
-    ok(not ok1 and why:find("綠皮與獠牙冒險事務所", 1, true), "collect refuses")
-    eq(wow.state.rosterInfoCalls or 0, 0, "still no GetGuildRosterInfo call")
-    eq(ns.Roster.current(), nil, "no snapshot")
+    eq(ns.guildState(), "guild", "state")
     local UI = rosterPage(ns)
-    eq(UI.unavailableText(), "這個角色不在綠皮與獠牙冒險事務所，無法使用職工名冊。", "message")
-    -- GF-UI-B: an icon and 「非本會」 in the middle, no sentence.
-    eq(UI.emptyKey, "other", "other guild shown")
-    ok(pageHas("非本會"), "short name on the page")
-    ok(not pageHas("這個角色不在綠皮與獠牙冒險事務所"), "no sentence on the page")
-    ok(not pageHas("測試乙-測試伺服器"), "no member rows")
+    eq(UI.unavailableText(), nil, "no message")
+    ok(ns.Roster.current(), "snapshot shown")
+    eq(ns.Roster.current().guild, "測試用其他公會", "its own guild")
+    ok(GreenFangToolkitDB.roster.snapshots["測試伺服器|測試用其他公會"], "kept under its own guild key")
+    eq(GreenFangToolkitDB.roster.snapshots["測試伺服器|綠皮與獠牙冒險事務所"], nil, "nothing under the legacy guild")
     local on, off = controlsEnabled(UI)
-    eq(on, 0, "none enabled"); eq(off, 3, "all disabled")
-    ns.UI.startExport("json")
-    ok(printedContains("無法使用職工名冊"), "export refuses")
-    ok(ns.Framework.get("sleepingbag"), "sleeping bag still available")
-    ns.Framework.open("sleepingbag")
-    eq(ns.Framework.isModuleShown("sleepingbag"), true, "sleeping bag opens")
+    eq(off, 0, "nothing disabled"); eq(on, 3, "all enabled")
+    eq(#GreenFangToolkitDB.sync.outbox, 0, "nothing for the website")
 end)
 
-test("roster window: another guild never shows a stored snapshot of any guild", function()
+test("roster window: another guild never shows a stored snapshot of any other guild", function()
     wow.reset()
     local ns = wow.login(ADDON_DIR)
     ok(ns.Roster.current(), "target snapshot stored")
     wow.state.player.guild = "測試用其他公會"
-    eq(ns.Roster.current(), nil, "stored target snapshot not shown to another guild's character")
+    eq(ns.Roster.current(), nil, "stored snapshot of the legacy guild not shown to another guild's character")
 end)
 
 test("roster window: no guild shows its own message and scans nothing", function()
@@ -1332,42 +1322,43 @@ test("roster window: guild name still loading shows loading, not 'not in guild'"
     wow.fire("PLAYER_GUILD_UPDATE", "player")
     wow.fire("GUILD_ROSTER_UPDATE")
     wow.advance(5)
-    eq(ns.guildState(), "target", "state after load")
+    eq(ns.guildState(), "guild", "state after load")
     eq(UI.unavailableText(), nil, "roster available")
     ok(ns.Roster.current(), "roster scanned")
     ok(pageHas(ns.UI.displayName("測試乙-測試伺服器")), "rows shown after load")
 end)
 
-test("config: one guild setting drives sync filter, roster window and text", function()
+test("config (GF-026-A): the sync list drives the website sync only", function()
     wow.reset()
     local ns = wow.loadAddon(ADDON_DIR)
-    ns.Config.guild.name = "測試用其他公會"
+    ns.Config.syncGuilds = { { name = "測試用其他公會" } }
     local player = wow.state.player
     player.guild = "測試用其他公會"
     wow.fire("PLAYER_LOGIN")
     wow.advance(10)
-    eq(ns.guildState(), "target", "configured guild is the target")
-    eq(#entriesOf("character.self"), 1, "character.self synced for the configured guild")
-    eq(#entriesOf("roster.snapshot"), 1, "roster.snapshot synced for the configured guild")
+    eq(ns.guildState(), "guild", "in a guild")
+    eq(#entriesOf("character.self"), 1, "character.self synced for the listed guild")
+    eq(#entriesOf("roster.snapshot"), 1, "roster.snapshot synced for the listed guild")
     eq(entriesOf("character.self")[1].uploader.guild, "測試用其他公會", "uploader.guild")
-    -- a character of the old default guild is now "other"
+    -- the legacy guild, not on this list: works, but is not synced
     player.guild = "綠皮與獠牙冒險事務所"
-    ok(ns.UI.unavailableText():find("測試用其他公會", 1, true), "text names the configured guild")
-    ok(ns.Sync.otherGuildNote():find("測試用其他公會", 1, true), "sync note names the configured guild")
+    eq(ns.guildState(), "guild", "still a guild")
+    ok(ns.Sync.otherGuildNote():find("沒有連網站", 1, true), "sync note")
     local _, reason = ns.Sync.recordSelf(true)
-    eq(reason, "other-guild", "old default guild filtered")
+    eq(reason, "other-guild", "guild off the list filtered")
 end)
 
-test("config: a configured realm is checked too", function()
+test("config (GF-026-A): a listed realm is checked too", function()
     wow.reset()
     local ns = wow.loadAddon(ADDON_DIR)
-    ns.Config.guild.realm = "測試用其他伺服器"
+    ns.Config.syncGuilds = { { name = "綠皮與獠牙冒險事務所", realm = "測試用其他伺服器" } }
     wow.fire("PLAYER_LOGIN")
     wow.advance(40)
-    eq(ns.guildState(), "other", "same name on another realm is not the target")
+    eq(ns.guildState(), "guild", "the toolkit works")
+    eq(ns.isSyncGuild("綠皮與獠牙冒險事務所", "測試伺服器"), false, "same name on another realm is not synced")
     eq(#GreenFangToolkitDB.sync.outbox, 0, "nothing synced")
-    ns.Config.guild.realm = "測試伺服器"
-    eq(ns.guildState(), "target", "matching realm")
+    ns.Config.syncGuilds[1].realm = "測試伺服器"
+    eq(ns.isSyncGuild("綠皮與獠牙冒險事務所", "測試伺服器"), true, "matching realm")
 end)
 
 test("config: no guild name is hardcoded outside Config.lua (except brand text)", function()
@@ -1648,7 +1639,7 @@ test("share: login broadcasts own data on GUILD, all professions, location, <= 2
     ok(not sentBody():find("測試甲", 1, true), "no names in the message")
 end)
 
-test("share: old saved switches do not stop sharing; other guild -> nothing sent", function()
+test("share: old saved switches do not stop sharing; other guild shares too, no guild sends nothing", function()
     wow.reset()
     local ns = wow.loadAddon(ADDON_DIR, { GreenFangToolkitDB = {
         schema = "gf.toolkit", schemaVersion = 2, settings = {}, roster = { snapshots = {} },
@@ -1662,7 +1653,12 @@ test("share: old saved switches do not stop sharing; other guild -> nothing sent
     wow.reset({ player = player })
     wow.login(ADDON_DIR)
     wow.advance(30)
-    eq(#wow.state.sent, 0, "other guild: nothing sent")
+    ok(#v1Sent() >= 1, "GF-026-A: another guild shares within itself")
+
+    wow.reset({ inGuild = false })
+    wow.login(ADDON_DIR)
+    wow.advance(30)
+    eq(#wow.state.sent, 0, "no guild: nothing sent")
 end)
 
 test("share: throttled to one broadcast per 5 minutes, unchanged data not re-sent", function()
@@ -1766,13 +1762,19 @@ test("receive: rejects non-members, other channels, self, unknown version, third
     eq(#v1Sent(), before, "received data is never re-broadcast")
 end)
 
-test("receive: a character outside the configured guild accepts nothing", function()
+test("receive (GF-026-A): another guild accepts its own members; no guild accepts nothing", function()
     local player = wow.defaultPlayer()
     player.guild = "測試用其他公會"
     wow.reset({ player = player })
     local ns = wow.login(ADDON_DIR)
-    local _, why = ns.Comm.onMessage("GFTK", "1~a~1~1~" .. ns.Comm.encodeBody(peerData()), "GUILD", PEER)
-    eq(why, "other-guild", "rejected")
+    local stored = ns.Comm.onMessage("GFTK", "1~a~1~1~" .. ns.Comm.encodeBody(peerData()), "GUILD", PEER)
+    eq(stored, true, "a member of this guild's roster is accepted")
+    local _, why = ns.Comm.onMessage("GFTK", "1~b~1~1~" .. ns.Comm.encodeBody(peerData()), "GUILD", "陌生人-測試伺服器")
+    ok(why ~= nil, "someone not on this guild's roster is not")
+    wow.reset({ inGuild = false })
+    ns = wow.login(ADDON_DIR)
+    _, why = ns.Comm.onMessage("GFTK", "1~c~1~1~" .. ns.Comm.encodeBody(peerData()), "GUILD", PEER)
+    eq(why, "other-guild", "no guild: rejected")
 end)
 
 test("receive: one per person, newest wins (peers and outbox)", function()
@@ -1969,8 +1971,8 @@ test("D18 roster: icon + skill points, primary then secondary, － without data"
     -- Own icons are the file IDs GetProfessionInfo returns.
     eq(rowTexts(own), "136241:34|136248:50|135966:10|136245:20|133971:1", "own: primary first, then secondary")
     local peer = rowFor(ns, PEER)
-    eq(rowTexts(peer), "Trade_Mining:300|Trade_BlackSmithing:280|Trade_Fishing:150|INV_Misc_Food_15:90|Spell_Holy_SealOfSacrifice:75",
-        "peer: every profession fits as icon + points")
+    eq(rowTexts(peer), "Trade_Mining:300|Trade_BlackSmithing:280|Spell_Holy_SealOfSacrifice:75|Trade_Fishing:150|INV_Misc_Food_15:90",
+        "peer: every profession fits as icon + points (GF-ROSTER-PROF: 急救, 釣魚, 烹飪 in their own slots)")
     eq(peer.profSlots[3].label._color[1], 0.72, "secondary points in the secondary colour")
     eq(peer._h, 36, "GF-UI-B: 36 px rows")
     eq(rowTexts(rowFor(ns, "測試丙-測試伺服器")), "Trade_Tailoring|Trade_Engraving", "names only: icons without points")
@@ -1998,21 +2000,21 @@ test("D18 roster: a reused row measures its new text in full (the 0.9.2 「剝�
     -- Same row, longer content each time: no data -> peer -> names only -> icons missing (text).
     wow.state.missingFiles = {}
     ns.UI.fillRow(row, members[PEER])
-    eq(rowTexts(row), "Trade_Mining:300|Trade_BlackSmithing:280|Trade_Fishing:150|INV_Misc_Food_15:90|Spell_Holy_SealOfSacrifice:75", "peer after no data")
+    eq(rowTexts(row), "Trade_Mining:300|Trade_BlackSmithing:280|Spell_Holy_SealOfSacrifice:75|Trade_Fishing:150|INV_Misc_Food_15:90", "peer after no data")
     for _, path in pairs(ns.Icons.PROFESSION) do wow.state.missingFiles[path] = true end
     ns.UI.fillRow(row, members["測試丁-測試伺服器"])
     ns.UI.fillRow(row, members["測試丙-測試伺服器"])
     eq(rowTexts(row), "裁縫|附魔", "no icon in the client: the name instead")
     ns.UI.fillRow(row, members[PEER])
-    -- GF-UI-B: 16 px text: four fit, 急救 is left to the tooltip.
-    eq(rowTexts(row), "採礦 300|鍛造 280|釣魚 150|烹飪 90", "no icon: name and points")
+    -- GF-ROSTER-PROF: no icon: the name alone in its fixed slot (points in the tooltip).
+    eq(rowTexts(row), "採礦|鍛造|急救|釣魚|烹飪", "no icon: the names")
     for k, s in ipairs(row.profSlots) do
         ok(not s.label:IsTruncated(), "slot " .. k .. " not cut: " .. s.label:GetText())
     end
     wow.state.missingFiles = nil
 end)
 
-test("D18 roster: secondary professions only while they fit; hidden primaries are counted", function()
+test("D18 roster: a third primary (old data) is counted as +N (GF-ROSTER-PROF: fixed slots)", function()
     wow.reset({ player = crafter() })
     local ns = wow.login(ADDON_DIR)
     sendFrom(ns, PEER, peerData())
@@ -2020,21 +2022,114 @@ test("D18 roster: secondary professions only while they fit; hidden primaries ar
     local peer = rowFor(ns, PEER)
     local member
     for _, m in ipairs(ns.Roster.current().members) do if m.name == PEER then member = m end end
-    local width = peer.profW
-    peer.profW = 120 -- GF-UI-B: 2 icons with 3 digits fit (54 + 8 + 54), a third does not
-    ns.UI.fillRow(peer, member)
-    eq(rowTexts(peer), "Trade_Mining:300|Trade_BlackSmithing:280", "secondaries left to the tooltip, not counted")
     sendFrom(ns, PEER, peerData({ professions = {
         { name = "採礦", skillLineID = 186, rank = 300, max = 300 },
         { name = "鍛造", skillLineID = 164, rank = 280, max = 300 },
         { name = "工程學", skillLineID = 202, rank = 5, max = 75 },
         { name = "釣魚", skillLineID = 356, rank = 150, max = 225 } } }), "a2")
-    peer.profW = 80
     ns.UI.fillRow(peer, member)
-    eq(rowTexts(peer), "Trade_Mining:300|+2", "room kept for +N while primaries remain")
-    peer.profW = width
+    eq(rowTexts(peer), "Trade_Mining:300|Trade_BlackSmithing:280|Trade_Fishing:150|+1", "two primaries, 釣魚 in its slot, +1")
+    local L = ns.UI.profSlotLayout(peer)
+    eq(peer.profMore._points[1][4], peer.profX + L.x[5], "+N in the empty 烹飪 slot")
+    ok(not peer.profSlots[3].icon:IsShown() and not peer.profSlots[5].icon:IsShown(), "急救 and 烹飪 slots empty")
+end)
+
+-- GF-ROSTER-PROF (owner 2026-12-05, 0.16.45 screenshot): the icons follow
+-- no points width any more: 主專業 1, 主專業 2, 急救, 釣魚, 烹飪 each at a
+-- fixed place; an unlearnt profession leaves its slot empty.
+local function slotIconX(row, k)
+    local s = row.profSlots[k]
+    if not s.icon:IsShown() then return nil end
+    return s.icon._points[1][4] - row.profX
+end
+
+test("GF-ROSTER-PROF roster: five fixed slots, the same x on every row whatever the points", function()
+    wow.reset({ player = crafter() })
+    local ns = wow.login(ADDON_DIR)
+    sendFrom(ns, PEER, peerData())
+    ns.Framework.open("roster")
+    local peer = rowFor(ns, PEER)
+    local L = ns.UI.profSlotLayout(peer)
+    -- Mock 16 px font: "300" is 24 px; a slot is 28 + 2 + 24 = 54; 5 × 54 = 270
+    -- of the 296 px column; 26 px left: gaps of 6 and 2 more before 急救.
+    eq(L.digitsW, 24, "\"300\" measured in the label font")
+    eq(L.slotW, 54, "slot = icon + gap + \"300\"")
+    eq(L.gap, 6, "gaps shrunk from 8 to fit")
+    eq(L.groupGap, 2, "a little more before the secondaries")
+    eq(table.concat(L.x, ","), "0,60,122,182,242", "slot x")
+    ok(L.x[5] + L.slotW <= peer.profW, "five slots fit the 專業 column (no other column changed)")
+    eq(peer.profW, 296, "column width unchanged")
+    local member
+    for _, m in ipairs(ns.Roster.current().members) do if m.name == PEER then member = m end end
+    for k = 1, 5 do eq(slotIconX(peer, k), L.x[k], "full row: slot " .. k) end
+    -- 1 / 20 / 255 points (the owner's screenshot): same places; 急救 not learnt, its slot empty.
+    sendFrom(ns, PEER, peerData({ professions = {
+        { name = "採礦", skillLineID = 186, rank = 1, max = 75 },
+        { name = "鍛造", skillLineID = 164, rank = 20, max = 75 },
+        { name = "烹飪", skillLineID = 185, rank = 255, max = 300 },
+        { name = "釣魚", skillLineID = 356, rank = 1, max = 75 } } }), "b2")
     ns.UI.fillRow(peer, member)
-    eq(rowTexts(peer), "Trade_Mining:300|Trade_BlackSmithing:280|Trade_Engineering:5|Trade_Fishing:150", "full width again")
+    eq(rowTexts(peer), "Trade_Mining:1|Trade_BlackSmithing:20|Trade_Fishing:1|INV_Misc_Food_15:255", "points kept")
+    eq(slotIconX(peer, 1), L.x[1], "主專業 1 in place")
+    eq(slotIconX(peer, 2), L.x[2], "主專業 2 in place after a 1-digit primary")
+    eq(slotIconX(peer, 3), nil, "急救 not learnt: slot empty")
+    eq(peer.profSlots[3].entry, nil, "empty slot: no tooltip / click")
+    eq(slotIconX(peer, 4), L.x[4], "釣魚 in its own slot")
+    eq(slotIconX(peer, 5), L.x[5], "烹飪 in its own slot (listed before 釣魚 in the data)")
+    -- The hover follows the fixed slots.
+    eq(ns.UI.slotAt(peer, peer.profX + L.x[5] + 1), peer.profSlots[5], "cursor over 烹飪")
+    eq(ns.UI.slotAt(peer, peer.profX + L.x[3] + 1), nil, "cursor over the empty 急救 slot: none")
+end)
+
+test("GF-ROSTER-PROF roster: only secondaries, one primary, names only", function()
+    wow.reset({ player = crafter() })
+    local ns = wow.login(ADDON_DIR)
+    sendFrom(ns, PEER, peerData({ professions = {
+        { name = "急救", skillLineID = 129, rank = 300, max = 300 } } }))
+    ns.Framework.open("roster")
+    local peer = rowFor(ns, PEER)
+    local L = ns.UI.profSlotLayout(peer)
+    local member
+    for _, m in ipairs(ns.Roster.current().members) do if m.name == PEER then member = m end end
+    eq(rowTexts(peer), "Spell_Holy_SealOfSacrifice:300", "only 急救")
+    for _, k in ipairs({ 1, 2, 4, 5 }) do eq(slotIconX(peer, k), nil, "slot " .. k .. " empty") end
+    eq(slotIconX(peer, 3), L.x[3], "急救 stays in the 急救 slot (not moved to the left)")
+    sendFrom(ns, PEER, peerData({ professions = {
+        { name = "裁縫", skillLineID = 197, rank = 120, max = 150 },
+        { name = "烹飪", skillLineID = 185, rank = 5, max = 75 } } }), "c2")
+    ns.UI.fillRow(peer, member)
+    eq(slotIconX(peer, 1), L.x[1], "one primary: slot 1")
+    eq(slotIconX(peer, 2), nil, "主專業 2 empty")
+    eq(slotIconX(peer, 5), L.x[5], "烹飪 slot")
+    -- Names only (guild roster, no points): the same slots, icons alone.
+    local named = rowFor(ns, "測試丙-測試伺服器")
+    eq(rowTexts(named), "Trade_Tailoring|Trade_Engraving", "names only")
+    eq(slotIconX(named, 1), L.x[1], "names only: slot 1")
+    eq(slotIconX(named, 2), L.x[2], "names only: slot 2")
+end)
+
+test("GF-ROSTER-PROF roster: three-digit points fit their slot, never under the next icon", function()
+    wow.reset({ player = crafter() })
+    local ns = wow.login(ADDON_DIR)
+    sendFrom(ns, PEER, peerData({ professions = {
+        { name = "採礦", skillLineID = 186, rank = 300, max = 300 },
+        { name = "鍛造", skillLineID = 164, rank = 300, max = 300 },
+        { name = "急救", skillLineID = 129, rank = 300, max = 300 },
+        { name = "釣魚", skillLineID = 356, rank = 300, max = 300 },
+        { name = "烹飪", skillLineID = 185, rank = 300, max = 300 } } }))
+    ns.Framework.open("roster")
+    local peer = rowFor(ns, PEER)
+    local L = ns.UI.profSlotLayout(peer)
+    for k = 1, 5 do
+        local s = peer.profSlots[k]
+        eq(s.label:GetText(), "300", "slot " .. k .. " shows 300")
+        ok(not s.label:IsTruncated(), "slot " .. k .. " not cut")
+        local right = s.label._points[1][4] + s.label:GetStringWidth()
+        ok(right <= peer.profX + L.x[k] + L.slotW, "slot " .. k .. " points inside the slot")
+        if k < 5 then ok(right < peer.profX + L.x[k + 1], "slot " .. k .. " ends before the next icon") end
+    end
+    ok(peer.profX + L.x[5] + L.slotW <= peer.profX + peer.profW, "inside the 專業 column")
+    for _, t in ipairs(wow.allTexts()) do ok(not t:find("…", 1, true), "no ellipsis: " .. t) end
 end)
 
 test("D18 roster: sorting by 專業技能 still uses the profession names", function()
@@ -2705,7 +2800,7 @@ test("D10 diag window: sections, sharing stats, export moved here, /gftk sync st
     ok(has(all, "GF Sync 只是補充來源"), "site note")
     ok(has(all, "記錄 ") and has(all, "這次登入：送出"), "sharing statistics")
     ok(has(all, "掃描時間："), "roster scan")
-    ok(has(all, "工具箱 0.16.45"), "version")
+    ok(has(all, "工具箱 0.16.46"), "version")
     wow.click(ns.Diag.exportJSONButton)
     ok(_G.GreenFangToolkit_ExportWindow and _G.GreenFangToolkit_ExportWindow:IsShown(), "export from the window")
     GreenFangToolkitDB.settings.minimapAngle = 10
@@ -3902,7 +3997,7 @@ test("D19 roster tooltips: one profession over its icon, short member tooltip el
     eq(ns.UI.slotAt(peer, smith.x1 + 3), nil, "between icons: none")
     ns.UI.showRowTooltip(peer, smith)
     eq(tipText(), "鍛造\n280 / 300\n配方 2 個", "that profession only")
-    ns.UI.showRowTooltip(peer, peer.profSlots[3])
+    ns.UI.showRowTooltip(peer, peer.profSlots[4]) -- GF-ROSTER-PROF: 釣魚 is slot 4
     eq(tipText(), "釣魚\n150 / 225", "fishing: name and rank / max")
     ns.UI.showRowTooltip(peer, nil)
     local tip = ns.UI.rosterCardText() -- GF-UI-I: the member tooltip is a card
@@ -5095,6 +5190,11 @@ assert(loadfile(ROOT .. "/tests/addon/gf018e_tests.lua"))()({ test = test, eq = 
 -- gftestl_tests.lua (tests/addon/gf019b_tests.lua).
 assert(loadfile(ROOT .. "/tests/addon/gf019b_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
     ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
+-- GF-019-C: the customer's 已寄款 (gold mailed to the crafter of an unpaid
+-- order, kept only here until his 已付款 comes back); COD / items do not
+-- count; cleared by a click, a returned mail or 30 days (tests/addon/gf019c_tests.lua).
+assert(loadfile(ROOT .. "/tests/addon/gf019c_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
+    ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
 -- GF-009-17: 調貨看板's 細項 shows 臨時黑箱's notes (each custodian's, only the
 -- valid ones), 可申領 and 保管; long notes wrap inside the window; layout by
 -- GFTESTL_KIT, so after gftestl_tests.lua (tests/addon/gf00917_tests.lua).
@@ -5109,6 +5209,11 @@ assert(loadfile(ROOT .. "/tests/addon/gf001d27_tests.lua"))()({ test = test, eq 
 -- inside (no instance ID); an older client keeps the ticket and shows the id
 -- (tests/addon/gf002k_tests.lua).
 assert(loadfile(ROOT .. "/tests/addon/gf002k_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
+    ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
+-- GF-002-K3: the Forever dungeons' own loading screens as their art (picker,
+-- ticket list), let go when hidden; their map IDs; the probe's 地城圖示
+-- (tests/addon/gf002k3_tests.lua).
+assert(loadfile(ROOT .. "/tests/addon/gf002k3_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
     ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
 -- GF-001-D28: one-to-one whispers go to 「名字 姓氏」 first, then 「名字-姓氏」,
 -- then the name as written; at most 15 whispers a minute, a 60 s pause after
@@ -5125,6 +5230,10 @@ assert(loadfile(ROOT .. "/tests/addon/gfprobe2_tests.lua"))()({ test = test, eq 
 -- after a 婉拒, has-the-toolkit levels, the ready whisper, replay and the race
 -- (tests/addon/gf021b_tests.lua).
 assert(loadfile(ROOT .. "/tests/addon/gf021b_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
+    ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
+
+-- GF-026-A: every guild, partly without one; sync list; data per guild (tests/addon/gf026a_tests.lua).
+assert(loadfile(ROOT .. "/tests/addon/gf026a_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
     ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
 ---------------------------------------------------------------------------
 

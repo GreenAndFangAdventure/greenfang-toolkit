@@ -625,34 +625,59 @@ function ns.utcTime(t)
     return ok and type(result) == "string" and result or ""
 end
 
--- Key used to keep one display snapshot per guild on this account.
--- Is this the guild the toolkit serves (ns.Config.guild)?
-function ns.isTargetGuild(guild, realm)
-    local target = ns.Config.guild
-    if ns.str(guild) == "" or guild ~= target.name then return false end
-    if target.realm ~= nil and realm ~= target.realm then return false end
-    return true
+-- GF-026-A (D-026): the toolkit works in whatever guild the character is in.
+-- Is (guild, realm) on the website sync list (ns.Config.syncGuilds)?
+function ns.isSyncGuild(guild, realm)
+    if ns.str(guild) == "" then return false end
+    for _, g in ipairs(ns.Config.syncGuilds or {}) do
+        if guild == g.name and (g.realm == nil or realm == g.realm) then return true end
+    end
+    return false
 end
 
-function ns.targetGuildName() return ns.Config.guild.name end
+-- The logged-in character's guild name, or nil (none / still loading).
+function ns.currentGuildName()
+    local guild = ns.str((ns.call(GetGuildInfo, "player")))
+    return guild ~= "" and guild or nil
+end
 
 -- Guild state of the logged-in character, straight from the client:
---   "target"  in ns.Config.guild
---   "other"   in another guild (or the right name on another realm)
+--   "guild"   in a guild whose name is known (any guild)
 --   "loading" the client says "in a guild" but has no name yet
 --   "none"    not in a guild
 -- Returns state, guildName.
 function ns.guildState()
-    local guild = ns.str((ns.call(GetGuildInfo, "player")))
-    if guild == "" then
+    local guild = ns.currentGuildName()
+    if not guild then
         if ns.isInGuild() then return "loading", nil end
         return "none", nil
     end
-    local realm = ns.realm()
-    if ns.isTargetGuild(guild, realm) then return "target", guild end
-    return "other", guild
+    return "guild", guild
 end
 
+-- GF-026-A (plan §6, D-026 補充): a character in no guild uses everything but
+-- these pages; each shows its one sentence instead. The only place this is
+-- decided: to open a page without a guild, take it out of this table (the
+-- page itself must then work without a guild store; plan §6 (b)).
+ns.NO_GUILD_TEXT = {
+    roster = "這個角色沒有加入公會。職工名冊列的是公會成員，加入公會後就會出現。",
+    recipes = "這個角色沒有加入公會。工匠配方列的是公會成員的配方，加入公會後就會出現。",
+    -- Owner (LOG #695, D-024): without a guild these three pages will show
+    -- 外包業務 (orders / tickets / listings from outside the guild) once it
+    -- exists; then open its tab here instead of closing the page.
+    orders = "沒有公會時，這裡之後會顯示「外包業務」：公會外的人開的委託、冒險和調貨。這部分還在做，加入公會就能先用公會內的製作委託。",
+    adventure = "沒有公會時，這裡之後會顯示「外包業務」：公會外的人開的委託、冒險和調貨。這部分還在做，加入公會就能先用公會內的冒險單。",
+    supply = "沒有公會時，這裡之後會顯示「外包業務」：公會外的人開的委託、冒險和調貨。這部分還在做，加入公會就能先用公會內的調貨看板。",
+    bank = "這個角色沒有加入公會。臨時黑箱是公會成員之間互相寄放的，加入公會後就能用。",
+    guildBank = "這個角色沒有加入公會，沒有公會銀行。",
+}
+-- The sentence for a page closed to this character, or nil (open).
+function ns.noGuildClosed(page)
+    if ns.guildState() ~= "none" then return nil end
+    return ns.NO_GUILD_TEXT[page]
+end
+
+-- Key used to keep one snapshot / store per guild on this account.
 function ns.guildKey(realm, guild)
     return ns.str(realm) .. "|" .. ns.str(guild)
 end

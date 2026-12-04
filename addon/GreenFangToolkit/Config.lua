@@ -1,12 +1,20 @@
--- Config: the guild this toolkit serves. Loaded first.
+-- Config. Loaded first.
 --
--- Every guild check reads ns.Config.guild: site sync (Sync.lua), the roster
--- window (UI.lua / Roster.lua) and the player-facing text that names the
--- guild. To use the toolkit for another guild, change it here (and see
--- docs/research/guild-config.md for what else must change outside the AddOn).
+-- GF-026-A (D-026): the toolkit works in every guild (and partly without
+-- one); only website sync is limited to a list.
 --
+-- syncGuilds: guilds whose data GF Sync may upload to the website. Only
+-- guilds the website's upload contract accepts (docs/contracts/upload-api.md
+-- §3). Adding one needs the conditions in
+-- docs/research/GF-026-A_multi-guild-plan.md §4 (contract, GF Sync, outbox
+-- per guild, the notice). Each entry:
 --   name  : exact in-game guild name (GetGuildInfo("player"))
 --   realm : exact realm name (GetRealmName()), or nil to accept any realm
+--
+-- legacyGuild: the only guild the toolkit served before GF-026. Its local
+-- order / adventure tables stay where they always were (top level of
+-- db.orders / db.adventure); every other guild gets its own byGuild part
+-- (plan §2.3). Never change it: old saves of this guild live there.
 --
 -- report (GF-UI-AA): where players report the toolkit's problems; 同步與診斷
 -- shows a 「問題回報」 button that gives this link to copy. The only place
@@ -17,10 +25,10 @@
 local _, ns = ...
 
 ns.Config = {
-    guild = {
-        name = "綠皮與獠牙冒險事務所",
-        realm = nil,
+    syncGuilds = {
+        { name = "綠皮與獠牙冒險事務所", realm = nil },
     },
+    legacyGuild = "綠皮與獠牙冒險事務所",
     report = {
         url = "https://discord.com/channels/1291774352815030293/1577175905892180031",
         place = "綠皮工具箱維修所",

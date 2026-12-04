@@ -361,7 +361,7 @@ function UI.draw()
     c.draws = c.draws + 1
     local st = GB().status()
     local ok = st.state == "ok" or st.state == "never" or st.state == "noapi" or st.state == "unread"
-    -- No guild / another guild / loading: one sentence, nothing else.
+    -- No guild / loading: one sentence, nothing else.
     local parts = { c.moneyLabel, c.money, c.seen, c.sum7, c.sum30, c.warn, c.searchLabel, c.search, c.count, c.more, c.empty,
         c.headLine, c.monthLabel, c.monthDrop, c.export }
     for _, f in ipairs(parts) do if f then shown(f, ok) end end
@@ -369,7 +369,7 @@ function UI.draw()
     if c.bar then shown(c.bar, ok) end
     for _, h in ipairs(c.heads) do shown(h, ok) end
     if not ok then
-        c.note:SetText(GB().TEXT[st.state] or GB().TEXT.other)
+        c.note:SetText(GB().TEXT[st.state] or GB().TEXT.none)
         c.note:Show()
         for _, r in ipairs(c.rows) do r:Hide() end
         return

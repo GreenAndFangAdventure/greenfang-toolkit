@@ -78,7 +78,7 @@ ns.rosterStartupStep = startupStep -- tests
 -- later ones only when level, race, class, guild or professions changed.
 -- final = true at the end of the guild wait and at logout: stop waiting for
 -- guild info (the session's guild is used whenever there is one). Only
--- TARGET_GUILD characters are ever written (Sync.recordSelf).
+-- characters of a guild on ns.Config.syncGuilds are ever written (Sync.recordSelf).
 function recordSelfNow(final)
     local allowNoGuild = final or loginSelfRecorded or (ns.now() - loginAt >= GUILD_WAIT)
     local entry, reason = Sync.recordSelf(not loginSelfRecorded,
@@ -191,7 +191,7 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
         ns.after(PRICES_DELAY + 1, startupStep)
         -- GF-006-B: lock guild orders, move closed rows to history, badge.
         local function maintain()
-            if ns.guildState() == "target" then
+            if ns.guildState() == "guild" then
                 pcall(Orders.maintain)
                 if ns.adventureStarted then pcall(ns.Adventure.maintain) end
                 if ns.AdventureUI then pcall(ns.AdventureUI.updateBadge) end
@@ -301,7 +301,7 @@ for _, e in ipairs(Prices.AH_EVENTS) do AH_OPEN_CLOSE[e] = true end
 orderEvents:SetScript("OnEvent", function(_, event, arg1, arg2)
     if not ns.db then return end
     if AH_OPEN_CLOSE[event] then Prices.onAuctionEvent(event, arg1); return end
-    if ns.guildState() ~= "target" then return end
+    if ns.guildState() ~= "guild" then return end
     if event == "TRADE_SHOW" then Delivery.onTradeShow()
     elseif event == "TRADE_PLAYER_ITEM_CHANGED" or event == "TRADE_TARGET_ITEM_CHANGED" then Delivery.snapshot()
     elseif event == "TRADE_ACCEPT_UPDATE" then Delivery.onAccept(arg1, arg2)

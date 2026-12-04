@@ -491,7 +491,7 @@ end
 ---------------------------------------------------------------------------
 
 function L:announce()
-    if ns.guildState() ~= "target" or not ns.Roster.current() then return false end
+    if ns.guildState() ~= "guild" or not ns.Roster.current() then return false end
     local t = self:totals()
     self.qid = b36(math.floor(S().rand(0, 1679615)))
     -- GF-001-D16: Share already found that whispers do not reach us.
@@ -567,7 +567,7 @@ function L:onMessage(prefix, text, channel, sender)
     local cfg = self.cfg
     if prefix ~= cfg.prefix then return "prefix" end
     if channel ~= "GUILD" and channel ~= "WHISPER" then return "channel" end
-    if ns.guildState() ~= "target" then return "other-guild" end
+    if ns.guildState() ~= "guild" then return "other-guild" end
     local senderM = ns.Comm.memberFor(sender)
     local senderA = senderM and S().authorOf(senderM.guid)
     if not senderA then return "not-in-roster" end

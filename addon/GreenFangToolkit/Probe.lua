@@ -640,6 +640,52 @@ local function portraits()
 end
 Probe.portraits = portraits
 
+-- GF-002-K3: the WoW Forever dungeons' art and map IDs (AdventureData, from the
+-- client's data tables of 1.60.1; docs/research/GF-002-K3_forever-dungeon-icons.md).
+-- For each: does the client have the loading screen by file ID / by file name
+-- (id = yes, - = no); the group finder activity's map ID and levels next to the
+-- data's (activities 1978 - 1986, public game IDs); where I am now (instance
+-- map ID and name, public game data). Read-only: SetTexture on a hidden texture
+-- (let go at once), GetActivityInfoTable, GetInstanceInfo.
+Probe.FOREVER_ACTIVITIES = { 1978, 1979, 1980, 1981, 1982, 1983, 1984, 1985, 1986 }
+local function dungeonIcons()
+    local G, Data = ns.GameIcons, ns.AdventureData
+    local out, byMap = {}, {}
+    for _, d in ipairs(Data.DUNGEONS) do
+        if d.instance then byMap[d.instance] = d.id end
+        if d.art or d.artPath then
+            out[d.id] = string.format("id:%s path:%s map:%s", d.art and (G.has(d.art) and "yes" or "-") or "?",
+                d.artPath and (G.has(d.artPath) and "yes" or "-") or "?", tostring(d.instance))
+        end
+    end
+    local get = type(C_LFGList) == "table" and C_LFGList.GetActivityInfoTable
+    if type(get) ~= "function" then
+        out.activities = "no GetActivityInfoTable"
+    else
+        for _, id in ipairs(Probe.FOREVER_ACTIVITIES) do
+            local ok, info = pcall(get, id)
+            if ok and type(info) == "table" then
+                local map = ns.num(info.mapID)
+                out["act" .. id] = string.format("map %s (%s) %s-%s", tostring(map), map and byMap[map] or "not ours",
+                    tostring(plain(info.minLevel)), tostring(plain(info.maxLevelSuggestion)))
+                out.activityFields = out.activityFields or Probe.fields(info)
+            else
+                out["act" .. id] = ok and "nil" or "err"
+            end
+        end
+    end
+    if ns.call(IsInInstance) == true then
+        local name, kind, _, _, _, _, _, map = ns.call(GetInstanceInfo)
+        map = ns.num(map)
+        out.here = string.format("%s %s %s (%s)", tostring(plain(name)), tostring(plain(kind)), tostring(map),
+            map and byMap[map] or "not ours")
+    else
+        out.here = "not in an instance"
+    end
+    return out
+end
+Probe.dungeonIcons = dungeonIcons
+
 local function header(kind)
     local res = { pcall(GetBuildInfo) }
     return {
@@ -677,6 +723,7 @@ function Probe.run(kind)
         section("professions", professions)
         section("mail", mail)
         section("portraits", portraits)
+        section("dungeonIcons", dungeonIcons) -- GF-002-K3
     end
     section("bank", bank, kind == "bank")
     section("frames", frames)
@@ -780,7 +827,7 @@ local function runText(r, out)
         out[#out + 1] = string.format("events %d/%d; missing: %s", r.events.ok or 0, r.events.total or 0,
             table.concat(r.events.missing or {}, ","))
     end
-    for _, name in ipairs({ "talents", "inspect", "questLog", "professions", "mail", "bank", "portraits" }) do
+    for _, name in ipairs({ "talents", "inspect", "questLog", "professions", "mail", "bank", "portraits", "dungeonIcons" }) do
         if type(r[name]) == "table" then out[#out + 1] = name .. ": " .. kv(r[name]) end
     end
     if r.stv then
@@ -980,10 +1027,9 @@ function Probe.auctionLines()
     end
     out[#out + 1] = "事件：" .. table.concat(ev, "｜")
     local state = ns.guildState()
-    local gs = state == "target" and "在綠皮公會裡" or state == "loading" and "公會資料載入中"
-        or state == "other" and "在別的公會" or "不在公會"
+    local gs = state == "guild" and "在公會裡" or state == "loading" and "公會資料載入中" or "不在公會"
     local blocked = (ah.blocked or 0) > 0 and string.format("｜開啟被擋下 %d 次（%s）", ah.blocked,
-        ah.blockedState == "loading" and "公會資料載入中" or "不在綠皮公會") or ""
+        ah.blockedState == "loading" and "公會資料載入中" or "沒有公會") or ""
     out[#out + 1] = "公會狀態：" .. gs .. blocked .. (ah.waiting and "｜正在等公會資料" or "")
     local since = ah.lastShowAt and ("，上次開啟是 " .. math.max(0, ns.now() - ah.lastShowAt) .. " 秒前") or ""
     out[#out + 1] = "工具箱認為拍賣場：" .. (ah.open and "開著" or "關著")
