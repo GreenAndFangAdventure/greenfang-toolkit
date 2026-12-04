@@ -9,7 +9,7 @@ return function(T)
     local LEAK = { "JoinTemporaryChannel", "GetChannelName", "LeaveChannelByName", "ChatFrame_RemoveChannel",
         "ChatFrame1", "UnitExists", "UnitIsPlayer", "UnitIsUnit", "UnitName", "GetUnitName", "C_QuestLog",
         "GetQuestLogTitle", "GetInstanceInfo", "UnitIsVisible", "UnitInRange", "UnitIsConnected", "C_Map",
-        "C_Item", "C_Spell", "C_UnitAuras", "GetTime" }
+        "C_Item", "C_Spell", "C_UnitAuras", "GetTime", "ChatFrameUtil" }
     local function test(name, fn)
         test0(name, function()
             local saved = {}
@@ -494,5 +494,41 @@ return function(T)
                 ok(n >= 2 and n <= 4, "2-4 characters: " .. btn:GetText())
             end
         end
+    end)
+
+    test("GF-PROBE-2 14 review: ChatFrameUtil filters first; a late 「找不到玩家」 is noted and hidden; on-note", function()
+        local ns = login()
+        local L = ns.Probe.Live
+        local added = {}
+        ChatFrameUtil = { AddMessageEventFilter = function(e, fn) added[e] = added[e] or {}; table.insert(added[e], fn) end }
+        local old = #(wow.state.chatFilters.CHAT_MSG_CHANNEL_NOTICE or {})
+        installChannel()
+        installTarget()
+        local c = L.startComm()
+        ok(added.CHAT_MSG_CHANNEL_NOTICE and #added.CHAT_MSG_CHANNEL_NOTICE >= 1, "channel notices through ChatFrameUtil")
+        ok(added.CHAT_MSG_SYSTEM and #added.CHAT_MSG_SYSTEM >= 1, "system line filter through ChatFrameUtil")
+        eq(#(wow.state.chatFilters.CHAT_MSG_CHANNEL_NOTICE or {}), old, "not the old shim as well")
+        wow.advance(L.COMM_SECONDS + 1)
+        ok(not L.commRunning(), "test over")
+        wow.advance(50) -- about 110 s after the whispers
+        local line = string.format(ERR_CHAT_PLAYER_NOT_FOUND_S, OTHER_FULL .. "-" .. REALM)
+        local hidden = false
+        for _, fn in ipairs(added.CHAT_MSG_SYSTEM) do if fn(nil, "CHAT_MSG_SYSTEM", line) == true then hidden = true end end
+        ok(hidden, "the late line is hidden")
+        eq(c.whisper[3].notFound, true, "and noted for form 3")
+        ok(c.whisper[3].notFoundAfter >= 100, "seconds after sending: " .. tostring(c.whisper[3].notFoundAfter))
+        local other = string.format(ERR_CHAT_PLAYER_NOT_FOUND_S, "路人甲")
+        for _, fn in ipairs(added.CHAT_MSG_SYSTEM) do ok(fn(nil, "CHAT_MSG_SYSTEM", other) ~= true, "other names not hidden") end
+        wow.advance(L.WHISPER_HIDE)
+        for _, fn in ipairs(added.CHAT_MSG_SYSTEM) do ok(fn(nil, "CHAT_MSG_SYSTEM", line) ~= true, "not after WHISPER_HIDE") end
+        L.ui.open(); wow.advance(1)
+        ok(body(ns, "comm").body:GetText():find("約 2 分鐘才出現，是正常的", 1, true), "the note on screen")
+        L.setAdv(true); L.setLayer(true); L.setFire(true); L.ui.refresh()
+        for _, k in ipairs({ "adv", "layer", "fire" }) do
+            ok(body(ns, k).body:GetText():find("重新登入或重新載入後仍會記錄，3 小時後自動停", 1, true), k .. ": on-note")
+        end
+        L.setAdv(false); L.ui.refresh()
+        ok(not body(ns, "adv").body:GetText():find("3 小時後自動停", 1, true), "off: no on-note")
+        L.setLayer(false); L.setFire(false)
     end)
 end
