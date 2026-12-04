@@ -4841,23 +4841,32 @@ function UI.invitePerson(v, who)
     local function go()
         local r = Adv.invitePerson(v, c)
         local name = ns.shortName(c.name)
-        if r.invited and r.whisper then UI.inviteSay("已邀請 " .. name .. "；不確定他有沒有裝工具箱，密語已打好，請自己按 Enter 送出")
+        -- GF-021-B review: the whisper's own result decides the words (never 「打好了」 when it failed).
+        local said = r.whisperHow and Adv.WHISPER_SAY[r.whisperHow] or nil
+        if r.invited and said then UI.inviteSay("已邀請 " .. name .. "；不確定他有沒有裝工具箱：" .. said)
         elseif r.invited then UI.inviteSay("已邀請 " .. name .. "，等他回應")
-        elseif r.whisper then UI.inviteSay(Adv.INVITE_WHY["not-member"] .. "；密語已打好，請自己按 Enter 送出")
+        elseif said then UI.inviteSay(Adv.INVITE_WHY["not-member"] .. "：" .. said)
         elseif r.why then UI.inviteSay(Adv.INVITE_WHY[r.why] or "沒有邀請成功") end
         UI.refresh()
         if inviteWin and inviteWin:IsShown() then inviteWin.draw() end
-        return (r.invited and r.whisper and "invited+whisper") or (r.invited and "invited") or (r.whisper and "whisper") or r.why or "none"
+        return (r.invited and r.whisper and "invited+whisper") or (r.invited and "invited") or (r.whisper and "whisper") or r.why or c.why or "none"
     end
     if c.can and c.refused then
         ns.Widgets.confirm(tex("invite", 18) .. string.format(UI.INVITE_REFUSED_ASK, ns.shortName(c.name)), go)
         return "confirm"
     end
     if c.can or c.why == "not-member" then return go() end
-    UI.inviteSay(Adv.INVITE_WHY[c.why] or "")
+    UI.inviteSay(UI.whyText(c))
     return c.why
 end
 -- 撤回 (before an answer). Returns Adv.leader's result.
+-- The plain reason for a check that cannot invite; several members with that 名字: who they are.
+function UI.whyText(c)
+    if c.why == "ambiguous" then
+        return string.format("有 %d 位會友叫「%s」：%s。請打完整名字（名字 姓氏），或在下面的名冊搜尋", #c.same, c.name, table.concat(c.same, "、"))
+    end
+    return A().INVITE_WHY[c.why] or ""
+end
 function UI.uninvite(v, a)
     local okU, why = A().leader(v.id, "uninvite", a)
     local m = A().member(a)
@@ -4903,9 +4912,10 @@ function UI.openInvite(v)
         f.nameGo.fieldNamed = "打名字 邀請"
         f.nameTell = O.textButton(f, "密語", function()
             local c = A().inviteCheck(f.v, f.name:GetText())
-            if c.name and c.name ~= "" and c.why ~= "self" then
-                A().openWhisper(A().whisperTarget(c), A().inviteWhisperText(f.v))
-                UI.inviteSay("密語已打好，請自己按 Enter 送出（按 ESC 不送）")
+            if c.why == "ambiguous" then UI.inviteSay(UI.whyText(c))
+            elseif c.name and c.name ~= "" and c.why ~= "self" then
+                local okW, how = A().openWhisper(A().whisperTarget(c), A().inviteWhisperText(f.v))
+                UI.inviteSay(A().WHISPER_SAY[okW and how or "fail"])
             end
         end, 70)
         f.nameTell:SetPoint("LEFT", f.nameGo, "RIGHT", 8, 0)
@@ -4950,9 +4960,10 @@ function UI.openInvite(v)
             local typed = c.name and c.name ~= ""
             -- §5.2: not in the guild: 邀請 grey with its reason; 密語 stays.
             ns.Widgets.setEnabled(f.nameGo, typed and (c.can or false))
-            ns.Widgets.setEnabled(f.nameTell, typed and c.why ~= "self" and c.why ~= "closed")
+            ns.Widgets.setEnabled(f.nameTell, typed and c.why ~= "self" and c.why ~= "closed" and c.why ~= "ambiguous")
             if not typed then f.nameWhy:SetText("")
             elseif c.can then f.nameWhy:SetText(UI.inviteNote(f.v, c))
+            elseif c.why == "ambiguous" then f.nameWhy:SetText("請打完整名字"); UI.inviteSay(UI.whyText(c))
             else f.nameWhy:SetText(c.why == "unknown" and "" or (A().INVITE_WHY[c.why] or "")) end
             return c
         end

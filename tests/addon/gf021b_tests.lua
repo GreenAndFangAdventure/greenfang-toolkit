@@ -12,15 +12,29 @@ return function(T)
     local A, B, C, D = "0000-0000000A", "0000-0000000B", "0000-0000000C", "0000-0000000D"
     local H = 3600
 
-    local opened, sent -- the last ChatFrame_OpenChat line; chat lines really sent (must stay 0)
-    local function login()
-        wow.reset()
-        local ns = wow.login(ADDON_DIR)
-        ns.Adventure.resetSession(); ns.Notify.resetSession()
-        opened, sent = nil, 0
+    -- opened = "/w <name> <text>" of the last whisper box (SendTellWithMessage, the
+    -- game's own; never sent); told = its name and text; sent = chat lines really sent (0).
+    local opened, told, sent
+    local function stubChat()
+        opened, told, sent = nil, nil, 0
+        _G.ChatFrame_SendTellWithMessage = function(name, text) told = { name = name, text = text }; opened = "/w " .. name .. " " .. text end
         _G.ChatFrame_OpenChat = function(line) opened = line end
         _G.SendChatMessage = function() sent = sent + 1 end
+    end
+    local function login(opts)
+        wow.reset(opts)
+        local ns = wow.login(ADDON_DIR)
+        ns.Adventure.resetSession(); ns.Notify.resetSession()
+        stubChat()
         return ns
+    end
+    -- Forever names: 「名字 姓氏-伺服器」 in the roster (GF-021-B review).
+    local function spacedRoster()
+        local r = wow.defaultRoster()
+        r[2].name = "阿綠 牙山-測試伺服器"
+        r[3].name = "小牙 石拳-測試伺服器"
+        r[4].name = "小牙 鐵顎-測試伺服器"
+        return r
     end
     local function settle() wow.advance(3) end
     local function offer(ns, a, g, list, t)
@@ -68,7 +82,7 @@ return function(T)
         eq(#decoded, 1, "one decision"); eq(decoded[1].k, "i", "the same letter as since 0.12")
         v = Adv.get(id)
         ok(has(v.invited, C), "in the invited list")
-        ok(opened and opened:find("^/w 測試丙%-測試伺服器 嗨！我開了「"), "the chat box got /w and the line: " .. tostring(opened))
+        ok(opened and opened:find("^/w 測試丙[^ ]* 嗨！我開了「"), "the whisper box got the name and the line: " .. tostring(opened))
         ok(opened:find("要一起嗎？", 1, true), "ends with the question")
         ok(not opened:find("|", 1, true), "no colour codes or links")
         eq(sent, 0, "nothing sent by itself")
@@ -116,6 +130,7 @@ return function(T)
         ok(not r.invited and r.whisper, "whisper only")
         eq(myT(ns, id).dc, before, "the ticket did not change")
         ok(opened:find("^/w 路人%-別的伺服器 "), "whisper to the typed name")
+        ok(Adv.invitePerson(v, n).whisperHow == "text", "with its sentence")
     end)
 
     test("GF-021-B 4 the window: three ways in, 邀請 grey for a non-member, roster rows invite and take back", function()
@@ -367,6 +382,78 @@ return function(T)
         ok(H.TEXT.adv_list[2]:find("右鍵", 1, true), "the list says where 邀請 is")
     end)
 
+    test("GF-021-B 12 review: names with a space (名字 姓氏) get the ready whisper; only the 名字 finds them; two alike: asks for the whole name", function()
+        local ns = login({ roster = spacedRoster() })
+        local Adv, U = ns.Adventure, ns.AdventureUI
+        local id, v = myTicket(ns)
+        -- The whole name, with and without the server.
+        local m, a = Adv.findMember("阿綠 牙山-測試伺服器")
+        eq(a, B, "full name")
+        m, a = Adv.findMember("阿綠 牙山")
+        eq(a, B, "without the server")
+        -- Only the 名字.
+        m, a = Adv.findMember("阿綠")
+        eq(a, B, "only the 名字: the one 阿綠")
+        local none, _, same = Adv.findMember("小牙")
+        eq(none, nil, "two 小牙: nobody picked")
+        eq(table.concat(same, ","), "小牙 石拳,小牙 鐵顎", "both named")
+        local c = Adv.inviteCheck(v, "小牙")
+        eq(c.why, "ambiguous", "asks for the whole name")
+        ok(U.whyText(c):find("請打完整名字", 1, true) and U.whyText(c):find("小牙 鐵顎", 1, true), "says who: " .. U.whyText(c))
+        -- Not sure (no toolkit heard): invitation and the whisper box, the spaced name kept.
+        c = Adv.inviteCheck(v, "小牙 石拳")
+        eq(c.a, C, "found"); eq(c.reach, "maybe", "not sure")
+        local r = Adv.invitePerson(v, c)
+        ok(r.invited, "invited")
+        ok(r.whisper and r.whisperHow == "text", "the whisper box opened with its sentence")
+        ok(told and told.name:find("^小牙 石拳"), "the name with its space: " .. tostring(told and told.name))
+        ok(told.text:find("^嗨！我開了「"), "the sentence")
+        eq(sent, 0, "nothing sent")
+        -- Not in the guild, with a space: the whisper box too.
+        stubChat()
+        v = Adv.get(id)
+        local n = Adv.inviteCheck(v, "路人 甲")
+        eq(n.why, "not-member", "not in the guild")
+        r = Adv.invitePerson(v, n)
+        ok(r.whisper and told and told.name == "路人 甲", "whisper box for 「路人 甲」")
+        -- The window: the 打名字 box with only a 名字 that two share.
+        local f = U.openInvite(Adv.get(id))
+        f.name:SetText("小牙")
+        f.drawName()
+        ok(f.nameGo.disabled and f.nameTell.disabled, "邀請 and 密語 grey")
+        eq(f.nameWhy:GetText(), "請打完整名字", "short hint")
+        ok(f.say:GetText():find("小牙 石拳", 1, true), "the names below: " .. f.say:GetText())
+    end)
+
+    test("GF-021-B 13 review: when the whisper box cannot open, plain words, never 「打好了」", function()
+        local ns = login({ roster = spacedRoster() })
+        local Adv, U = ns.Adventure, ns.AdventureUI
+        local id, v = myTicket(ns)
+        -- No SendTellWithMessage: a spaced name is never put after /w (the game cuts at the space).
+        _G.ChatFrame_SendTellWithMessage = nil
+        local tellName
+        _G.ChatFrame_SendTell = function(name) tellName = name end
+        local okW, how = Adv.openWhisper("路人 甲", "嗨")
+        ok(okW and how == "name", "only the whisper box")
+        eq(opened, nil, "no 「/w 路人 甲 …」 line")
+        eq(tellName, "路人 甲", "the whole name")
+        -- Nothing at all: false, and the window says so.
+        _G.ChatFrame_SendTell, _G.ChatFrame_OpenChat = nil, nil
+        ok(not Adv.openWhisper("路人 甲", "嗨"), "cannot open")
+        U.openInvite(v)
+        local res = U.invitePerson(Adv.get(id), "路人 甲")
+        local f = U.inviteFrame()
+        eq(res, "not-member", "nothing done")
+        ok(f.say:GetText():find("冒險單只限公會成員", 1, true) and f.say:GetText():find("打不開密語框", 1, true), "plain reason: " .. f.say:GetText())
+        f.name:SetText("路人 甲")
+        wow.click(f.nameTell)
+        eq(f.say:GetText(), Adv.WHISPER_SAY.fail, "the 密語 button says it too")
+        -- Not sure + failed whisper: invited, and the words say the whisper did not open.
+        local r2 = U.invitePerson(Adv.get(id), "小牙 鐵顎")
+        eq(r2, "invited", "invited, no whisper")
+        ok(f.say:GetText():find("已邀請", 1, true) and f.say:GetText():find("打不開密語框", 1, true), "both said: " .. f.say:GetText())
+    end)
+
     test("GF-021-B 10 a closed or someone else's ticket: no 邀請", function()
         local ns = login()
         local Adv, U = ns.Adventure, ns.AdventureUI
@@ -381,5 +468,10 @@ return function(T)
             lr = "d", tg = 0, md = "a", st = "o", sa = t } }, t)
         ok(not Adv.canInviteTo(Adv.get("abbb.5")), "B's ticket: not mine")
         eq(Adv.inviteCheck(Adv.get(id), "測試甲").why, "self", "myself")
+    end)
+    -- Leave the game's chat functions as other test files expect them.
+    test("GF-021-B zz clean up the chat stubs", function()
+        _G.ChatFrame_SendTellWithMessage, _G.ChatFrame_OpenChat, _G.ChatFrame_SendTell = nil, nil, nil
+        _G.SendChatMessage = nil
     end)
 end
