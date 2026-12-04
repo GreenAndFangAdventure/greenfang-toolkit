@@ -1458,6 +1458,7 @@ Live.COMM_SECONDS = 60
 Live.RECEIVE_SECONDS = 180
 Live.TIMER_SEND_DELAY = 3
 Live.LEAVE_AFTER_LOGIN = 15
+Live.WHISPER_HIDE = 180 -- the server's 「找不到玩家」 for a probe whisper can come ~2 minutes later
 Live.AUTO_OFF = 3 * 3600 -- a probe left on stops by itself after 3 hours
 Live.KIT_ITEM = 279981   -- 營火套件 (GF-007-F §2e step 8)
 Live.FIRE_AURA = 1283391 -- 營火在附近 (CAMP_AURAS)
@@ -1669,12 +1670,20 @@ local function ourChannel(...)
     return false
 end
 Live.ourChannel = ourChannel
+-- As Share.register: ChatFrameUtil.AddMessageEventFilter first (the current
+-- name on Forever), the deprecated ChatFrame_AddMessageEventFilter shim after.
+local function addFilter(event, fn)
+    local add = (type(ChatFrameUtil) == "table" and type(ChatFrameUtil.AddMessageEventFilter) == "function"
+        and ChatFrameUtil.AddMessageEventFilter) or rawget(_G, "ChatFrame_AddMessageEventFilter")
+    if type(add) ~= "function" then return false end
+    return (pcall(add, event, fn))
+end
+Live.addFilter = addFilter
 local function installFilters()
-    if filtersOn or type(ChatFrame_AddMessageEventFilter) ~= "function" then return end
-    filtersOn = true
+    if filtersOn then return end
     local function filter(_, _, ...) return ourChannel(...) end
     for _, e in ipairs({ "CHAT_MSG_CHANNEL_NOTICE", "CHAT_MSG_CHANNEL_NOTICE_USER", "CHAT_MSG_CHANNEL" }) do
-        pcall(ChatFrame_AddMessageEventFilter, e, filter)
+        if addFilter(e, filter) then filtersOn = true end
     end
 end
 
@@ -1762,6 +1771,39 @@ local function notFoundName(text)
     return ns.str(text):match(notFoundPattern)
 end
 
+-- 「找不到玩家」 for a name the probe whispered in the last WHISPER_HIDE
+-- seconds: noted on the probe's screen and hidden in chat (only these names;
+-- Share hides its own). The line can come well after the test ended.
+local systemFilterOn
+local function probeNotFound(text)
+    local pw = mem.probeWhisper
+    if not pw or ns.now() > pw.untilAt then return false end
+    local n = notFoundName(text)
+    if not n then return false end
+    local hit = false
+    for i, f in pairs(pw.forms) do
+        if ns.keyName(f) == ns.keyName(n) then
+            hit = true
+            local c = (liveDB() or {}).comm
+            if type(c) == "table" and type(c.whisper) == "table" and c.whisper[i] and c.at == pw.at
+                and not c.whisper[i].notFound then
+                c.whisper[i].notFound = true
+                c.whisper[i].notFoundAfter = ns.now() - pw.at
+                changed()
+            end
+        end
+    end
+    return hit
+end
+Live.probeNotFound = probeNotFound
+local function installSystemFilter()
+    if systemFilterOn then return end
+    systemFilterOn = addFilter("CHAT_MSG_SYSTEM", function(_, _, text, ...)
+        if type(text) == "string" and not isSecret(text) and probeNotFound(text) then return true end
+        return false, text, ...
+    end)
+end
+
 -- How a sender is written, without the name itself.
 function Live.nameShape(n)
     n = ns.str(n)
@@ -1836,6 +1878,8 @@ function Live.startComm()
     end
     -- 3 whispers in three forms to the target (another player).
     if targetIsOtherPlayer() then
+        installSystemFilter()
+        mem.probeWhisper = { forms = mem.comm.forms, at = c.at, untilAt = ns.now() + Live.WHISPER_HIDE }
         local list, realm = targetNames()
         local forms = Live.whisperForms(list, realm)
         for i = 1, 3 do
@@ -1947,13 +1991,7 @@ Live.handlers.comm = function(event, ...)
     if event == "CHAT_MSG_ADDON" then return onAddon(...) end
     local c = comm()
     if event == "CHAT_MSG_SYSTEM" then
-        local n = notFoundName((...))
-        if n and mem.comm and c then
-            for i, f in pairs(mem.comm.forms) do
-                if ns.keyName(f) == ns.keyName(n) and c.whisper[i] then c.whisper[i].notFound = true end
-            end
-            changed()
-        end
+        probeNotFound((...))
         return
     end
     -- Notices of our channel: what the server said (refusals come here).
@@ -2433,9 +2471,10 @@ function Live.commLines()
                 if x then
                     local name = forms[i] and ("「" .. forms[i] .. "」") or ""
                     out[#out + 1] = string.format("4-%d 密語（%s%s）：%s", i, x.form or "?", name,
-                        x.skip and "沒測（讀不到這種寫法）" or (codeText(x.r) .. (x.notFound and "，跳出「找不到玩家」" or "")))
+                        x.skip and "沒測（讀不到這種寫法）" or (codeText(x.r) .. (x.notFound and ("，跳出「找不到玩家」" .. (x.notFoundAfter and ("（送出後 " .. x.notFoundAfter .. " 秒）") or "")) or "")))
                 end
             end
+            out[#out + 1] = "「找不到玩家」可能在測完後約 2 分鐘才出現，是正常的：3 分鐘內工具箱會記在上面，聊天框不顯示。"
             out[#out + 1] = "對方回覆：" .. (c.reply and ("收到（對方名字寫成 " .. c.reply .. "）")
                 or c.running and "等待中（對方要先按「接收」）" or "沒收到")
         end
@@ -2515,8 +2554,10 @@ local function stateText(t, name, on)
         (t.dropped or 0) > 0 and ("，滿了另有 " .. t.dropped .. " 筆沒記") or "")
 end
 
+Live.ON_NOTE = "已開啟：重新登入或重新載入後仍會記錄，3 小時後自動停；按「停止」就停。"
 local function footer(t, out)
     if type(t) ~= "table" then return end
+    if t.on then table.insert(out, 1, Live.ON_NOTE) end
     if type(t.missing) == "table" and #t.missing > 0 then
         out[#out + 1] = "這個用戶端沒有的事件：" .. table.concat(t.missing, "、")
     end
