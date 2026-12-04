@@ -193,7 +193,7 @@ return function(T)
             ok(shown(prof) and prof._texture == ns.Icons.professionIcon(p.prof), p.prof .. ": the profession's icon")
             for tier = 1, 3 do
                 local tex, fs = wd.icons[i][tier + 1], wd.cells[i][tier + 1]
-                local spell = p.tiers[tier][1]
+                local spell = D.tierSpell(p.tiers[tier]) -- GF-007-G: the Horde banner for a Horde player
                 ok(shown(tex), p.prof .. " " .. tier .. ": an icon")
                 eq(tex._texture, 100000 + spell % 100000, p.prof .. " " .. tier .. ": its spell's icon")
                 local ti, tt = tex._points[#tex._points], fs._points[#fs._points]

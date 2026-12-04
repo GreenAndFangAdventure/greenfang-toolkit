@@ -57,7 +57,8 @@ local function tooltip(self)
     GameTooltip:AddLine(str(d.name) .. " 的營火", 1, 0.82, 0)
     GameTooltip:AddLine(ns.Camp.fireTimeText(d), 1, 1, 1)
     GameTooltip:AddLine(ns.Camp.fireTimeWhy(d), 0.8, 0.8, 0.8, true) -- GF-007-E
-    if d.tier and ns.Camp.TIER_TEXT[d.tier] then GameTooltip:AddLine(ns.Camp.TIER_TEXT[d.tier], 1, 1, 1) end
+    local tierName = d.tier and ns.Camp.tierName(d.tier) -- GF-007-G: the game's name
+    if tierName then GameTooltip:AddLine(tierName, 1, 1, 1) end
     if d.objects and #d.objects > 0 then GameTooltip:AddLine("這個營地有：" .. ns.Camp.objectNames(d.objects), 1, 1, 1, true) end
     GameTooltip:Show()
 end

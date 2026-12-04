@@ -153,7 +153,7 @@ return function(T)
     -- 甲 places a fire with the spell; answers the confirm box (yes / no / nil: leave it).
     local function castFire(c, answer)
         local ns = use(c)
-        wow.fireRaw("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-1", 1229737)
+        wow.fireRaw("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-1", 1307227)
         local f = ns.Widgets.confirmFrame()
         if answer == "yes" then ok(f and f:IsShown(), "the confirm box is up"); wow.click(f.yes)
         elseif answer == "no" then ok(f and f:IsShown(), "the confirm box is up"); wow.click(f.no) end
@@ -202,7 +202,7 @@ return function(T)
         eq(fires[1].x, 412, "x in 0.1 %")
         local wd = openPage(ns)
         local rows = rowTexts(wd)
-        eq(rows[1], "測試甲｜貧瘠之地｜約剩 7 分", "the row")
+        eq(rows[1], "測試甲｜貧瘠之地｜約剩 13 分", "the row")
         -- The world map on 貧瘠之地: one pin.
         b.wm:Show()
         b.wm:SetMapID(MAP)
@@ -215,7 +215,7 @@ return function(T)
         wow.click(wd.rows[1].map)
         ok(b.wm:IsShown() and b.wm.mapID == MAP, "看地圖 opens the map on the fire's map")
         -- Past the estimate: gone from the list and the map (the minute redraw).
-        run(w, 460)
+        run(w, 820) -- GF-007-G: 14 minutes less 30 s
         ns = use(b)
         eq(#ns.Camp.fires(), 0, "gone from the list")
         eq(#rowTexts(ns.CampUI.widgets), 0, "no row")
@@ -247,7 +247,7 @@ return function(T)
         local rec = ns.Share.get(AID, "CF")
         ok(rec, "甲 holds the record")
         local t, h, v = rec.t, rec.h, rec.v
-        run(w, 500)
+        run(w, 860) -- GF-007-G: past the 14-minute estimate
         ns = use(a)
         ns.Camp.fires()
         eq(ns.Share.get(AID, "CF"), nil, "甲 dropped its own run-out record (not offered again)")
@@ -316,7 +316,7 @@ return function(T)
         eq(ns.Camp.lastHow, "b", "lastHow")
         ok(m.endAt - m.placedAt <= ns.Camp.BASE - ns.Camp.MARGIN - ns.Camp.CLOCK - ns.Camp.BUTTON_LATE, "button: the shortest")
         wow.click(ns.Widgets.confirmFrame().yes)
-        ok(ns.CampUI.mineLines()[1]:find("你的營火：貧瘠之地，約剩 6 分（估計）｜由按鈕記下", 1, true), ns.CampUI.mineLines()[1])
+        ok(ns.CampUI.mineLines()[1]:find("你的營火：貧瘠之地，約剩 12 分（估計）｜由按鈕記下", 1, true), ns.CampUI.mineLines()[1])
         run(w, 10, function() use(b); return #b.ns.Camp.fires() > 0 end)
         eq(#use(b).Camp.fires(), 1, "乙 has it")
     end))
@@ -362,7 +362,7 @@ return function(T)
         wow.enterCombat()
         a.auras[1229739], a.auras[1283391] = welcoming, nearby
         local calls = a.calls.aura
-        wow.fireRaw("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-1", 1229737)
+        wow.fireRaw("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-1", 1307227)
         wow.fireRaw("UNIT_AURA", "player", {})
         wow.advance(2)
         eq(ns.Camp.mine(), nil, "no fire recorded in combat")
@@ -403,7 +403,7 @@ return function(T)
         local ns = use(a)
         local wd = openPage(ns)
         ok(wd.share.checked and wd.map.checked, "both switches on by default")
-        eq(wd.cells[8][2]:GetText(), "營帳", "the object list (製皮, first tier)")
+        eq(wd.cells[8][2]:GetText(), "營地帳篷", "the object list (製皮, first tier)")
         eq(#ns.CampData.PROFESSIONS, 12, "12 professions")
         ok(ns.Camp.isTicking(), "the minute redraw runs while the page is open")
         ns.Framework.open("roster")
@@ -515,7 +515,7 @@ return function(T)
         run(w, 10, function() local r = rowsOf(b); return #r > 0 and r[1].text:find("等 2 人", 1, true) ~= nil end)
         local rows = rowsOf(b)
         eq(#rows, 1, "one fire")
-        eq(rows[1].text, "測試甲 等 2 人｜貧瘠之地｜約剩 7 分", "both, and 甲's estimate")
+        eq(rows[1].text, "測試甲 等 2 人｜貧瘠之地｜約剩 13 分", "both, and 甲's estimate")
         -- 丙 moves to another fire far off: two rows.
         use(c)
         c.pos = { x = 0.8, y = 0.2 }
@@ -558,7 +558,7 @@ return function(T)
 
     test("GF-007-C 5 what is at the camp: the Camp Benefits tooltip, only when given at this fire", done(function()
         local w, a, b = world()
-        local lines = { { leftText = "獲得以下營地效果：" }, { leftText = "營帳：休息經驗提高。\n磨刀輪：力量提高 6。" },
+        local lines = { { leftText = "獲得以下營地效果：" }, { leftText = "營地帳篷：休息經驗提高。\n砂輪：力量提高 6。" },
             { leftText = "51:00" } }
         sit(a)
         use(a)
@@ -573,10 +573,10 @@ return function(T)
         -- Given now, at this fire.
         a.auras[1229741].expirationTime = wow.state.now + 3600
         text = table.concat(a.ns.CampUI.mineLines(), "\n")
-        ok(text:find("這個營地有：營帳、磨刀輪", 1, true), text)
+        ok(text:find("這個營地有：營地帳篷、砂輪", 1, true), text)
         run(w, 65, function() use(b); local f = b.ns.Camp.fires()[1]; return f and #f.objects == 2 end)
         local f = use(b).Camp.fires()[1]
-        eq(b.ns.Camp.objectNames(f.objects), "營帳、磨刀輪", "乙 knows what is there")
+        eq(b.ns.Camp.objectNames(f.objects), "營地帳篷、砂輪", "乙 knows what is there")
         _G.C_TooltipInfo = nil
         use(a)
         _G.C_TooltipInfo = nil
@@ -604,12 +604,12 @@ return function(T)
         local ns = use(a)
         local wd = openPage(ns)
         eq(wd.heads[2]:GetText(), "物品", "first tier heads")
-        eq(wd.cells[8][1]:GetText() .. "|" .. wd.cells[8][2]:GetText() .. "|" .. wd.cells[8][3]:GetText(), "製皮|營帳|休息經驗", "製皮")
+        eq(wd.cells[8][1]:GetText() .. "|" .. wd.cells[8][2]:GetText() .. "|" .. wd.cells[8][3]:GetText(), "製皮|營地帳篷|休息經驗", "製皮")
         wow.click(wd.more)
         eq(wd.heads[3]:GetText(), "第二階（140）", "three tiers")
-        eq(wd.cells[8][2]:GetText() .. "|" .. wd.cells[8][3]:GetText() .. "|" .. wd.cells[8][4]:GetText(), "營帳|製皮架|縫紉機", "製皮 tiers")
+        eq(wd.cells[8][2]:GetText() .. "|" .. wd.cells[8][3]:GetText() .. "|" .. wd.cells[8][4]:GetText(), "營地帳篷|製皮架|縫紉機", "製皮 tiers")
         eq(wd.more:GetText(), "只看第一階", "the button")
-        eq(#ns.CampData.OBJECTS, 35, "35 objects (the campfires are Cooking's first tier)")
+        eq(#ns.CampData.OBJECTS, 36, "36 objects (the campfires are Cooking's first tier; GF-007-G: the Horde banner last)")
         wow.click(wd.more)
         eq(wd.heads[2]:GetText(), "物品", "back")
     end))
@@ -644,12 +644,12 @@ return function(T)
         local ns = use(b)
         local wd = openPage(ns)
         local cells, row = rowOf(wd)
-        eq(table.concat(cells, "｜"), "測試甲 等 2 人｜貧瘠之地｜約剩 7 分", "three columns")
+        eq(table.concat(cells, "｜"), "測試甲 等 2 人｜貧瘠之地｜約剩 13 分", "three columns")
         eq(row.time._color[1], 1, "a real time is white")
         eq(wd.friendHeads.time:GetText(), "剩餘時間", "the column's head")
         eq(wd.friendHeads.map:GetText(), "地圖", "the map column's head")
         local tip = tipOf(row)
-        ok(tip:find("約剩 7 分（估計）", 1, true) and tip:find(ns.Camp.TIME.leftWhy, 1, true), tip)
+        ok(tip:find("約剩 13 分（估計）", 1, true) and tip:find(ns.Camp.TIME.leftWhy, 1, true), tip)
         ok(ns.Camp.isTicking(), "the page's minute redraw runs")
         ok(ns.Camp.nextTick() <= ns.Camp.TICK, "at most a minute apart: " .. ns.Camp.nextTick())
         -- The map: 「7 分」 under the pin, the same words in its tooltip.
@@ -657,19 +657,19 @@ return function(T)
         b.wm:SetMapID(MAP)
         local p = pinOf(ns)
         ok(p, "a pin")
-        eq(p.label:GetText(), "7 分", "the time under the pin")
+        eq(p.label:GetText(), "13 分", "the time under the pin")
         eq(p.labelAt, "below", "under it")
         ok(p.label:IsShown(), "shown")
-        ok(tipOf(p):find("約剩 7 分（估計）", 1, true), "the pin's tooltip has the time")
+        ok(tipOf(p):find("約剩 13 分（估計）", 1, true), "the pin's tooltip has the time")
         eq(p._scripts.OnUpdate, nil, "no per-frame script on the pin")
         -- A minute later, nothing touched: both moved on by themselves.
         run(w, 61)
         ns = use(b)
         cells = rowOf(ns.CampUI.widgets)
-        eq(cells[3], "約剩 6 分", "the column a minute later")
-        eq(pinOf(ns).label:GetText(), "6 分", "the pin a minute later")
-        -- Past 甲's estimate (7.5 minutes after placing): 丙 still sits there.
-        run(w, 400)
+        eq(cells[3], "約剩 12 分", "the column a minute later")
+        eq(pinOf(ns).label:GetText(), "12 分", "the pin a minute later")
+        -- Past 甲's estimate (13.5 minutes after placing): 丙 still sits there.
+        run(w, 760)
         ns = use(b)
         cells, row = rowOf(ns.CampUI.widgets)
         ok(cells, "still listed: 丙 is there")
@@ -795,5 +795,190 @@ return function(T)
         eq(M.pins()[4].label:GetText(), "1 分", "its time")
         ok(shownWords >= 3, "words shown: " .. shownWords)
         C.fires = fires
+    end))
+
+    ---------------------------------------------------------------------------
+    -- GF-007-G (owner 2026-12-04, D-025; research GF-007-F §1b/§1e/§1f): making
+    -- a campfire kit (the Cooking recipe) is not placing a fire; using the kit
+    -- (1307227 / 1307252 / 1307237, or what C_Item.GetItemSpell says) is. The
+    -- estimate is 14 minutes; the purple campfire; the Horde banner; the
+    -- game's names; an old save still loads. The spell IDs come from other
+    -- AddOns and are not checked in the game: offline only.
+    ---------------------------------------------------------------------------
+
+    test("GF-007-G 1 making a kit (the three recipes) records no fire; nothing is sent", done(function()
+        local w, a, b = world()
+        local ns = use(a)
+        for _, recipe in ipairs({ 1229737, 1283400, 1291341 }) do
+            wow.fireRaw("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-1", recipe)
+            wow.advance(1)
+            eq(ns.Camp.mine(), nil, "recipe " .. recipe .. ": no fire")
+        end
+        eq(ns.Camp.placeTier(1229737), nil, "a recipe is never placing")
+        ok(not (ns.Widgets.confirmFrame() and ns.Widgets.confirmFrame():IsShown()), "no confirm box")
+        run(w, 10)
+        ok(not campSent(a), "nothing sent")
+        eq(#use(b).Camp.fires(), 0, "乙 sees no fire")
+        eq(use(a).Camp.lastHow, nil, "nothing found this session")
+    end))
+
+    test("GF-007-G 2 placing (each tier's spell) records the fire with its tier, 14 minutes less the clock", done(function()
+        local _, a = world()
+        local ns = use(a)
+        ns.Camp.settings().agreed = true
+        for tier, spell in ipairs({ 1307227, 1307252, 1307237 }) do
+            ns.Camp.settings().mine = {}
+            wow.fireRaw("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-1", spell)
+            wow.advance(1)
+            local m = ns.Camp.mine()
+            ok(m, "spell " .. spell .. ": a fire")
+            eq(m.tier, tier, "tier")
+            eq(m.how, "c", "by the spell")
+            eq(m.endAt - m.placedAt, 14 * 60 - 30, "14 minutes less 30 s")
+        end
+        eq(ns.Camp.BASE, 840, "the base is 14 minutes")
+        eq(ns.CampUI.mineLines()[1]:match("約剩 (%d+) 分"), "13", "shows 13 minutes at first")
+        -- The button: a minute shorter still (pressed a while after placing).
+        ns.Camp.settings().mine = {}
+        local m = ns.Camp.placed("b")
+        eq(m.endAt - m.placedAt, 14 * 60 - 30 - 60, "button: 12.5 minutes")
+        eq(ns.Camp.tierName(1), "基礎營火", "the tier's name (the fallback is the game's word)")
+        eq(ns.Camp.tierName(4), nil, "no tier 4")
+    end))
+
+    test("GF-007-G 3 the kit's spell from C_Item.GetItemSpell counts as placing; asked once, kept", done(function()
+        local _, a = world()
+        local ns = use(a)
+        ns.Camp.settings().agreed = true
+        local asked = 0
+        _G.C_Item = { GetItemSpell = function(item)
+            asked = asked + 1
+            if item == 279961 then return "放置營火", 1399999 end
+            if item == 279981 then return "基礎營火", 1229737 end -- a recipe answer is never taken
+        end }
+        eq(ns.Camp.placeTier(1399999), 2, "the client's answer: tier 2")
+        wow.fireRaw("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-1", 1399999)
+        wow.advance(1)
+        local m = ns.Camp.mine()
+        ok(m, "the client's answer counts")
+        eq(m.tier, 2, "tier 2 (the 279961 kit)")
+        local n = asked
+        eq(ns.Camp.placeTier(1399999), 2, "kept")
+        eq(asked, n, "not asked again")
+        eq(ns.Camp.placeTier(1229737), nil, "the recipe still is not placing")
+        eq(ns.Camp.placeTier(12345), nil, "another spell is not")
+        _G.C_Item = nil
+        ns.Camp.resetSession()
+        eq(ns.Camp.placeTier(1399999), nil, "without C_Item: only the known spells")
+        eq(ns.Camp.placeTier(1307227), 1, "the known spell still works")
+    end))
+
+    test("GF-007-G 4 a placed fire runs out at 14 minutes (less the clock): 乙 drops it", done(function()
+        local w, a, b = world()
+        castFire(a, "yes")
+        local rec = use(a).Share.get(AID, "CF")
+        ok(rec, "sent")
+        run(w, 10, function() return #rowsOf(b) > 0 end)
+        run(w, 790)
+        eq(#rowsOf(b), 1, "still there at 13 minutes")
+        run(w, 30)
+        eq(#rowsOf(b), 0, "gone after 13.5 minutes")
+        -- The wire format did not change: nine fields, as old versions read it.
+        local d = { mapID = MAP, x = 1, y = 2, placedAt = NOW, seenAt = NOW, endAt = NOW + 810, tier = 1, how = "c" }
+        local v = use(a).Camp.encode(d)
+        ok(v:match("^(%w+)%.(%w*)%.(%w*)%.(%w*)%.(%w+)%.(%w+)%.(%w+)%.([cbs])%.(%w*)$"), "old versions' pattern reads it: " .. v)
+    end))
+
+    test("GF-007-G 5 the purple campfire: 紫焰 or Camp Benefits over an hour shows 效果加倍 (on my page only)", done(function()
+        local w, a, b = world()
+        sit(a)
+        use(a)
+        local C = a.ns.Camp
+        a.auras[1229741] = { name = "營地效果", spellId = 1229741, duration = 3600, expirationTime = wow.state.now + 3600, auraInstanceID = 9 }
+        ok(not C.doubled(), "a plain fire: not doubled")
+        local text = table.concat(a.ns.CampUI.mineLines(), "\n")
+        ok(not text:find("效果加倍", 1, true), text)
+        a.auras[1229741].duration = 7200
+        ok(C.doubled(), "2 hours: doubled")
+        text = table.concat(a.ns.CampUI.mineLines(), "\n")
+        ok(text:find("紫色營火：效果加倍（營地增益 2 小時）", 1, true), text)
+        a.auras[1229741].duration = 3600
+        a.auras[1328375] = { name = "紫焰", spellId = 1328375, duration = 0, expirationTime = 0, auraInstanceID = 11 }
+        ok(C.doubled(), "紫焰 on me: doubled")
+        text = table.concat(a.ns.CampUI.mineLines(), "\n")
+        ok(text:find("紫焰", 1, true) and text:find("效果加倍", 1, true), text)
+        -- Not on the wire: 乙's copy has no such field.
+        run(w, 65)
+        local v = use(a).Share.get(AID, "CF").v
+        eq(select(2, v:gsub("%.", "")), 8, "still nine fields")
+        -- In combat nothing is read.
+        use(a)
+        wow.enterCombat()
+        ok(not C.doubled(), "in combat: not read")
+        wow.leaveCombat()
+    end))
+
+    test("GF-007-G 6 the Horde banner: code z, the Horde's in the table and its tooltip name; the Alliance's for an Alliance player", done(function()
+        local _, a = world()
+        local ns = use(a)
+        local D = ns.CampData
+        eq(#D.OBJECTS, 36, "36 objects, the list is full")
+        local o = D.BY_SPELL[1229504]
+        ok(o, "the Horde banner is an object")
+        eq(o.code, "z", "the last code")
+        -- 0.16.43's codes: the object's place in the table, Cooking's campfire left out.
+        eq(D.BY_SPELL[1230564].code, "0", "old codes unchanged (鍊金術 1)")
+        eq(D.BY_SPELL[1229432].code, "l", "old codes unchanged (製皮 1)")
+        eq(D.BY_SPELL[1263425].code, "u", "the Alliance banner keeps its code")
+        eq(D.BY_SPELL[1263067].code, "y", "鐵爐 keeps the last old code")
+        eq(D.decode("lu")[2], D.BY_SPELL[1263425], "an old record's codes read the same")
+        local oldFaction = UnitFactionGroup
+        UnitFactionGroup = function() return "Horde" end
+        eq(D.byName("陣營旌旗"), o, "a Horde player's tooltip line: the Horde banner")
+        eq(D.tierSpell(D.PROFESSIONS[11].tiers[1]), 1229504, "the table shows the Horde one")
+        UnitFactionGroup = function() return "Alliance" end
+        eq(D.byName("陣營旌旗"), D.BY_SPELL[1263425], "an Alliance player's: the Alliance banner")
+        eq(D.tierSpell(D.PROFESSIONS[11].tiers[1]), 1263425, "the table shows the Alliance one")
+        UnitFactionGroup = nil
+        eq(D.byName("陣營旌旗"), D.BY_SPELL[1263425], "faction unknown: the first")
+        UnitFactionGroup = oldFaction
+    end))
+
+    test("GF-007-G 7 the table: the game's names, the Cooking row (Cooking 1), the effect words and the notes", done(function()
+        local _, a = world()
+        local ns = use(a)
+        local wd = openPage(ns)
+        eq(wd.cells[12][1]:GetText() .. "|" .. wd.cells[12][2]:GetText() .. "|" .. wd.cells[12][3]:GetText() .. "|" .. wd.cells[12][4]:GetText(),
+            "烹飪|基礎營火|營火，可放 3 件物品|1", "Cooking: the campfire at Cooking 1")
+        eq(wd.cells[3][3]:GetText(), "護甲、全屬性與抗性", "附魔's effect")
+        eq(wd.cells[2][2]:GetText(), "砂輪", "鍛造 1: the game's word")
+        eq(wd.cells[1][2]:GetText(), "法力井", "鍊金術 1: the game's word")
+        eq(wd.cells[10][2]:GetText(), "營地椅子", "剝皮 1: the game's word")
+        ok(wd.note:GetText():find("烹飪 1 級", 1, true), wd.note:GetText())
+        eq(ns.CampUI.cellNote(1263083), "工具箱註記：只是工作台", "工程學 3")
+        eq(ns.CampUI.cellNote(1262985), "工具箱註記：會教「追蹤野獸」", "剝皮 2")
+        eq(ns.CampUI.cellNote(1262975), "工具箱註記：會長礦點", "採礦 2")
+        eq(ns.CampUI.cellNote(1229432), nil, "no note")
+    end))
+
+    test("GF-007-G 8 an old save loads: my fire of the 10-minute estimate, old fallback names, stored records", done(function()
+        local w, a, b = world()
+        local ns = use(a)
+        local now = ns.Camp.now()
+        -- 0.16.43's record: placed by the spell, 600 - 120 - 30 s.
+        ns.Camp.settings().agreed = true
+        ns.Camp.settings().mine = {}
+        ns.Camp.settings().mine[GUID.A] = { mapID = MAP, x = 412, y = 523, placedAt = now - 60, seenAt = now - 60,
+            endAt = now - 60 + 450, tier = 1, how = "c", objects = { ns.CampData.BY_CODE["l"] } }
+        local m = ns.Camp.mine()
+        ok(m, "loaded")
+        eq(m.endAt, now - 60 + 450, "its end is kept as saved (not lengthened)")
+        ok(ns.CampUI.mineLines()[1]:find("約剩 6 分（估計）", 1, true), ns.CampUI.mineLines()[1])
+        ok(ns.Camp.publish(), "sent as before")
+        run(w, 10, function() return #rowsOf(b) > 0 end)
+        eq(#rowsOf(b), 1, "乙 reads it")
+        eq(rowsOf(b)[1].fire.objects[1], use(b).CampData.BY_SPELL[1229432], "its object code reads the same")
+        -- An old fallback name in a tooltip line still finds nothing wrong: the game's name is used.
+        eq(use(a).CampData.byName("營地帳篷"), use(a).CampData.BY_SPELL[1229432], "the game's name")
     end))
 end
