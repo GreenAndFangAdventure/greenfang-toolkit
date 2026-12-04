@@ -5118,6 +5118,11 @@ assert(loadfile(ROOT .. "/tests/addon/gf001d28_tests.lua"))()({ test = test, eq 
 -- GF-PROBE-2 (D-025): the 「探測」 window: four live probes, buttons only,
 -- listeners only while on, this computer only (tests/addon/gfprobe2_tests.lua).
 assert(loadfile(ROOT .. "/tests/addon/gfprobe2_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
+
+-- GF-021-B: 冒險單主動邀請: roster / typed name, 撤回, the limit, asking again
+-- after a 婉拒, has-the-toolkit levels, the ready whisper, replay and the race
+-- (tests/addon/gf021b_tests.lua).
+assert(loadfile(ROOT .. "/tests/addon/gf021b_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
     ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
 ---------------------------------------------------------------------------
 
