@@ -333,10 +333,10 @@ return function(T)
         local now = C.now()
         local d = C.decode(C.encode({ mapID = MAP, x = 1, y = 2, placedAt = now, seenAt = now, endAt = now + 3600, tier = 1, how = "c" }))
         eq(d.endAt, now + C.BASE - C.MARGIN - C.CLOCK, "cut to the cap")
-        -- GF-007-C: a fire only sat at may claim C.CONFIRM_TTL after its last word, no more.
-        d = C.decode(C.encode({ mapID = MAP, x = 1, y = 2, seenAt = now, endAt = now + 3600, how = "s" }))
-        eq(d.endAt, now + C.CONFIRM_TTL, "sat at: cut to the confirm time")
-        eq(d.placedAt, nil, "no placing time")
+        -- GF-007-G: a fire only sat at is neither sent nor taken.
+        eq(C.encode({ mapID = MAP, x = 1, y = 2, seenAt = now, endAt = now + 100, how = "s" }), nil, "sat at: not sent")
+        eq(C.decode(table.concat({ "1a", "1", "2", "", ns.Share.b36(now), ns.Share.b36(now + 100), "0", "s", "" }, ".")), nil,
+            "sat at (an older version's): refused")
         eq(C.decode("1a.1.2..zz.zz.1.c."), nil, "placed without a placing time refused")
         eq(C.decode("1a.1.2.zz.zz.zz.1.s."), nil, "sat at with a placing time refused")
         eq(C.decode("garbage"), nil, "garbage refused")
@@ -368,12 +368,14 @@ return function(T)
         eq(ns.Camp.mine(), nil, "no fire recorded in combat")
         eq(a.calls.aura, calls, "no aura read in combat")
         eq(select(2, ns.Camp.placed("b")), "combat", "the button refuses in combat")
-        -- After combat the auras are read once: I sit at a fire.
+        -- After combat the auras are read once: I sit at a fire (GF-007-G: not
+        -- mine, so the page says so and nothing is recorded).
         wow.leaveCombat()
         wow.advance(2)
-        ok(ns.Camp.mine(), "found after combat")
-        eq(ns.Camp.mine().how, "s", "sitting at it")
-        eq(ns.Camp.lastHow, "s", "lastHow")
+        ok(a.calls.aura > calls, "read after combat")
+        ok(ns.Camp.atFire, "at a fire after combat")
+        eq(ns.Camp.mine(), nil, "someone else's: not recorded")
+        eq(ns.CampUI.mineLines()[1], ns.CampUI.OTHERS_FIRE, "the page says so")
     end))
 
     test("GF-007-B 11 同步與診斷 says the switches, the counts and how the fire was found", done(function()
@@ -459,70 +461,72 @@ return function(T)
     end
     local function rowsOf(c) use(c); return c.ns.CampUI.friendRows() end
 
-    test("GF-007-C 1 甲 sits at a stranger's fire: 乙 sees 不明（他沒放） while 甲 stays; at the spot it goes out: gone", done(function()
+    test("GF-007-C 1 甲 sits at a stranger's fire: GF-007-G, nothing recorded or sent; 乙 sees nothing", done(function()
         local w, a, b = world()
         sit(a)
         local ns = use(a)
         ok(ns.Camp.atFire, "甲 is at a fire")
-        eq(ns.Camp.mine().how, "s", "sat at, not placed")
-        eq(ns.CampUI.mineLines()[1], "你在營火旁：貧瘠之地｜每分鐘告訴會友一次", "甲's page")
-        run(w, 10, function() return #rowsOf(b) > 0 end)
-        eq(rowsOf(b)[1].text, "測試甲｜貧瘠之地｜不明（他沒放）", "乙's row")
-        -- 甲 stays 5 minutes: confirmed every minute, so it stays at 乙.
+        eq(ns.Camp.mine(), nil, "not recorded (not 甲's)")
+        eq(ns.CampUI.mineLines()[1], "你在營火旁（不是你放的，不會分享給會友）", "甲's page")
+        ok(not (ns.Widgets.confirmFrame() and ns.Widgets.confirmFrame():IsShown()), "no confirm box")
+        ok(not ns.Camp.isConfirming(), "no minute confirm")
         run(w, 300)
-        eq(#rowsOf(b), 1, "still listed while 甲 confirms")
-        ok(use(a).Camp.stats.sent >= 5, "sent about once a minute: " .. use(a).Camp.stats.sent)
-        -- Campfire Nearby goes, 甲 has not moved: it went out.
+        eq(#rowsOf(b), 0, "乙 sees nothing")
+        ok(not campSent(a), "nothing sent")
+        -- Campfire Nearby goes: nothing to withdraw.
         use(a)
         a.auras[1283391] = nil
         wow.fireRaw("UNIT_AURA", "player", {})
         wow.advance(2)
-        eq(use(a).Camp.mine(), nil, "甲's record gone")
-        run(w, 10, function() return #rowsOf(b) == 0 end)
-        eq(#rowsOf(b), 0, "gone at 乙 at once")
+        ok(not a.ns.Camp.atFire, "no longer at a fire")
+        eq(a.ns.Camp.stats.withdrawn, 0, "nothing withdrawn")
+        ok(not campSent(a), "still nothing sent")
     end))
 
-    test("GF-007-C 2 甲 walks away: withdrawn; 甲 stops confirming: gone after the confirm time", done(function()
+    test("GF-007-C 2 GF-007-G: an older version's sat-at record is refused, a stored one dropped, an old saved one too", done(function()
         local w, a, b = world()
-        sit(a)
-        run(w, 10, function() return #rowsOf(b) > 0 end)
-        use(a)
-        a.pos = { x = 0.6, y = 0.5234 } -- 0.19 of a 4000-yard map: far away
-        a.auras[1283391] = nil
-        wow.fireRaw("UNIT_AURA", "player", {})
-        wow.advance(2)
-        eq(a.ns.Camp.mine(), nil, "left: record gone")
-        run(w, 10, function() return #rowsOf(b) == 0 end)
-        eq(#rowsOf(b), 0, "乙 dropped it")
-        -- Again, and this time 甲 goes quiet (the game closed): it ages out.
-        a.pos = { x = 0.4123, y = 0.5234 }
-        sit(a)
-        run(w, 10, function() return #rowsOf(b) > 0 end)
-        use(a)
-        a.ns.Camp.atFire = false -- no more confirms, no withdrawal
-        run(w, 100)
-        eq(#rowsOf(b), 1, "still there within the confirm time")
-        run(w, 80)
-        eq(#rowsOf(b), 0, "gone after it")
+        local ns = use(b)
+        local now = ns.Camp.now()
+        local b36 = ns.Share.b36
+        local v = table.concat({ b36(MAP), "412", "523", "", b36(now), b36(now + 150), "0", "s", "" }, ".")
+        eq(ns.Camp.decode(v), nil, "refused")
+        local before = ns.Camp.stats.expired
+        eq(ns.Share.offer(AID, "CF", now, ns.Share.hash(v), v, false, AID), "invalid", "not taken")
+        eq(ns.Share.get(AID, "CF"), nil, "not stored")
+        eq(ns.Camp.stats.expired, before, "not counted as run out")
+        -- One stored by this version's predecessor: dropped on the next read.
+        local s = ns.Share.store()
+        s.rec[AID] = s.rec[AID] or {}
+        s.rec[AID].CF = { t = now, h = ns.Share.hash(v), v = v, heardAt = now }
+        eq(#ns.Camp.fires(), 0, "not listed")
+        eq(ns.Share.get(AID, "CF"), nil, "dropped from the store")
+        -- My own saved one (an older version sat at a fire): dropped, never sent.
+        ns = use(a)
+        ns.Camp.settings().agreed = true
+        ns.Camp.settings().mine = { [GUID.A] = { mapID = MAP, x = 412, y = 523, seenAt = now, endAt = now + 150, tier = 0, how = "s" } }
+        eq(ns.Camp.mine(), nil, "an old sat-at record is dropped")
+        eq(ns.Camp.settings().mine[GUID.A], nil, "and gone from the save")
+        ok(not ns.Camp.publish(), "nothing to send")
     end))
 
-    test("GF-007-C 3 甲 and 丙 at one fire: one row at 乙 (50 yards); 甲 placed it: the estimate shows", done(function()
+    test("GF-007-C 3 甲 placed, 丙 sits there: one row (甲's); 丙 places one far off: two", done(function()
         local w, a, b = world({ three = true })
         local c = w.clients.C
         castFire(a, "yes")
         c.pos = { x = 0.4140, y = 0.5240 } -- about 7 yards from 甲
         sit(c)
-        run(w, 10, function() local r = rowsOf(b); return #r > 0 and r[1].text:find("等 2 人", 1, true) ~= nil end)
+        run(w, 10, function() return #rowsOf(b) > 0 end)
+        run(w, 5)
         local rows = rowsOf(b)
         eq(#rows, 1, "one fire")
-        eq(rows[1].text, "測試甲 等 2 人｜貧瘠之地｜約剩 13 分", "both, and 甲's estimate")
-        -- 丙 moves to another fire far off: two rows.
+        eq(rows[1].text, "測試甲｜貧瘠之地｜約剩 13 分", "GF-007-G: 甲's fire, 丙 only sits there")
+        -- 丙 places a fire of their own far off: two rows.
         use(c)
         c.pos = { x = 0.8, y = 0.2 }
         c.auras[1283391] = nil
         wow.fireRaw("UNIT_AURA", "player", {})
         wow.advance(2)
-        sit(c)
+        castFire(c, "yes")
         run(w, 10, function() return #rowsOf(b) == 2 end)
         eq(#rowsOf(b), 2, "two fires")
     end))
@@ -560,6 +564,7 @@ return function(T)
         local w, a, b = world()
         local lines = { { leftText = "獲得以下營地效果：" }, { leftText = "營地帳篷：休息經驗提高。\n砂輪：力量提高 6。" },
             { leftText = "51:00" } }
+        castFire(a, "yes") -- GF-007-G: only my own fire is shared
         sit(a)
         use(a)
         _G.C_TooltipInfo = { GetUnitBuffByAuraInstanceID = function(unit, id)
@@ -590,13 +595,13 @@ return function(T)
         local calls = a.calls.aura
         wow.fireRaw("UNIT_AURA", "player", {})
         wow.advance(2)
-        eq(ns.Camp.mine(), nil, "nothing recorded")
+        ok(not ns.Camp.atFire, "nothing found")
         eq(a.calls.aura, calls, "no aura read")
         ok(ns.CampUI.mineLines()[2]:find("遊戲暫時不給看", 1, true), ns.CampUI.mineLines()[2])
         _G.C_Secrets = nil
         wow.fireRaw("UNIT_AURA", "player", {})
         wow.advance(2)
-        ok(ns.Camp.mine(), "read once it is allowed")
+        ok(ns.Camp.atFire, "read once it is allowed")
     end))
 
     test("GF-007-C 7 the object table: first tier by default, all three on the button", done(function()
@@ -634,17 +639,17 @@ return function(T)
         return p and p:IsShown() and p or nil
     end
 
-    test("GF-007-E 1 甲 placed, 丙 sits there: the time column counts down every minute; past the estimate 「估計時間到了」; 丙 leaves: gone", done(function()
+    test("GF-007-E 1 甲 placed, 丙 sits there: the time column counts down every minute; GF-007-G: at the estimate it is gone though 丙 still sits there", done(function()
         local w, a, b = world({ three = true })
         local c = w.clients.C
         castFire(a, "yes")
         c.pos = { x = 0.4140, y = 0.5240 } -- about 7 yards from 甲
         sit(c)
-        run(w, 10, function() local r = rowsOf(b); return #r > 0 and r[1].text:find("等 2 人", 1, true) ~= nil end)
+        run(w, 10, function() return #rowsOf(b) > 0 end)
         local ns = use(b)
         local wd = openPage(ns)
         local cells, row = rowOf(wd)
-        eq(table.concat(cells, "｜"), "測試甲 等 2 人｜貧瘠之地｜約剩 13 分", "three columns")
+        eq(table.concat(cells, "｜"), "測試甲｜貧瘠之地｜約剩 13 分", "three columns (丙 only sits: not counted)")
         eq(row.time._color[1], 1, "a real time is white")
         eq(wd.friendHeads.time:GetText(), "剩餘時間", "the column's head")
         eq(wd.friendHeads.map:GetText(), "地圖", "the map column's head")
@@ -652,7 +657,7 @@ return function(T)
         ok(tip:find("約剩 13 分（估計）", 1, true) and tip:find(ns.Camp.TIME.leftWhy, 1, true), tip)
         ok(ns.Camp.isTicking(), "the page's minute redraw runs")
         ok(ns.Camp.nextTick() <= ns.Camp.TICK, "at most a minute apart: " .. ns.Camp.nextTick())
-        -- The map: 「7 分」 under the pin, the same words in its tooltip.
+        -- The map: 「13 分」 under the pin, the same words in its tooltip.
         b.wm:Show()
         b.wm:SetMapID(MAP)
         local p = pinOf(ns)
@@ -668,54 +673,18 @@ return function(T)
         cells = rowOf(ns.CampUI.widgets)
         eq(cells[3], "約剩 12 分", "the column a minute later")
         eq(pinOf(ns).label:GetText(), "12 分", "the pin a minute later")
-        -- Past 甲's estimate (13.5 minutes after placing): 丙 still sits there.
+        -- Past 甲's estimate (13.5 minutes after placing): gone, though 丙 still
+        -- sits there (GF-007-G: no 「估計時間到了」, no fire only sat at).
         run(w, 760)
+        run(w, 3) -- the redraw waits a second
         ns = use(b)
-        cells, row = rowOf(ns.CampUI.widgets)
-        ok(cells, "still listed: 丙 is there")
-        eq(table.concat(cells, "｜"), "測試丙｜貧瘠之地｜估計時間到了", "the estimate ran out")
-        eq(row.time._color[1], 0.75, "grey")
-        tip = tipOf(row)
-        ok(tip:find("剩餘時間：估計時間到了", 1, true) and tip:find(ns.Camp.TIME.pastWhy, 1, true), tip)
-        eq(pinOf(ns).label:GetText(), "時間到", "the pin says so too")
-        ok(tipOf(pinOf(ns)):find(ns.Camp.TIME.pastWhy, 1, true), "and its tooltip")
-        -- 丙 walks off: gone at once (as before).
-        use(c)
-        c.pos = { x = 0.8, y = 0.2 }
-        c.auras[1283391] = nil
-        wow.fireRaw("UNIT_AURA", "player", {})
-        wow.advance(2)
-        run(w, 10, function() return #rowsOf(b) == 0 end)
-        run(w, 3) -- the redraw after a change waits a second
-        ns = use(b)
-        eq(#rowsOf(b), 0, "gone")
+        eq(#rowsOf(b), 0, "gone at the estimate")
         eq(rowOf(ns.CampUI.widgets), nil, "no row on the page")
         eq(pinOf(ns), nil, "no pin")
+        ok(use(c).Camp.atFire, "丙 still sits there")
     end))
 
-    test("GF-007-E 2 sat at only: 「不明（他沒放）」 in the column and 「不明」 under the pin, the reason in both tooltips", done(function()
-        local w, a, b = world()
-        sit(a)
-        run(w, 10, function() return #rowsOf(b) > 0 end)
-        local ns = use(b)
-        local wd = openPage(ns)
-        local cells, row = rowOf(wd)
-        eq(table.concat(cells, "｜"), "測試甲｜貧瘠之地｜不明（他沒放）", "the row")
-        eq(row.time._color[1], 0.75, "grey")
-        local tip = tipOf(row)
-        ok(tip:find("剩餘時間：不明（他沒放）", 1, true) and tip:find(ns.Camp.TIME.satWhy, 1, true), tip)
-        b.wm:Show()
-        b.wm:SetMapID(MAP)
-        local p = pinOf(ns)
-        eq(p and p.label:GetText(), "不明", "under the pin")
-        ok(tipOf(p):find(ns.Camp.TIME.satWhy, 1, true), "the pin's tooltip says why")
-        -- Nobody placed it, so it never turns into 「估計時間到了」.
-        run(w, 300)
-        cells = rowOf(use(b).CampUI.widgets)
-        eq(cells and cells[3], "不明（他沒放）", "still 不明 five minutes on")
-    end))
-
-    test("GF-007-E 3 the words: under a minute, a withdrawn estimate is forgotten, an old one too", done(function()
+    test("GF-007-E 3 the words: under a minute, minutes rounded down", done(function()
         local _, a = world()
         local ns = use(a)
         local C = ns.Camp
@@ -724,25 +693,14 @@ return function(T)
         eq(t({ estimate = now + 59 }), "left|不到 1 分|<1 分", "under a minute")
         eq(t({ estimate = now + 60 }), "left|約剩 1 分|1 分", "a minute")
         eq(t({ estimate = now + 7 * 60 + 59 }), "left|約剩 7 分|7 分", "minutes rounded down (the short side)")
-        eq(t({ estimate = now - 1, pastEstimate = now - 1 }), "past|估計時間到了|時間到", "ran out")
-        eq(t({}), "sat|不明（他沒放）|不明", "nobody placed it")
         eq(C.fireTimeText({ estimate = now + 300 }, now), "約剩 5 分（估計）", "tooltip: the old words")
-        eq(C.fireTimeText({}, now), "剩餘時間：不明（他沒放）", "tooltip: no time")
+        eq(C.fireTimeWhy(), C.TIME.leftWhy, "tooltip: what it means")
+        eq(C.TIME.sat, nil, "GF-007-G: no 「不明（他沒放）」")
+        eq(C.TIME.past, nil, "GF-007-G: no 「估計時間到了」")
         -- Every column text fits its column at the upper estimate.
-        for _, s in ipairs({ "約剩 59 分", "不到 1 分", C.TIME.sat, C.TIME.past }) do
+        for _, s in ipairs({ "約剩 59 分", "不到 1 分" }) do
             ok(ns.labelWidth(s) <= ns.CampUI.FCOL.time.w, s .. ": " .. ns.labelWidth(s) .. " px in " .. ns.CampUI.FCOL.time.w)
         end
-        -- The memory: nothing saved, cleared with the session.
-        local mem = C.pastEstimates()
-        mem.X = { mapID = MAP, x = 1, y = 1, endAt = now + 100 }
-        mem.Y = { mapID = MAP, x = 1, y = 1, endAt = now - C.PAST_KEEP - 1 }
-        mem.Z = { mapID = MAP, x = 1, y = 1, endAt = now - 10 }
-        C.reports()
-        eq(mem.X, nil, "taken back before its end (no record): forgotten")
-        eq(mem.Y, nil, "older than PAST_KEEP: forgotten")
-        ok(mem.Z, "ran out ten seconds ago: kept")
-        C.resetSession()
-        eq(next(C.pastEstimates()), nil, "cleared with the session")
     end))
 
     test("GF-007-E 4 map: fires close together keep their words apart (under, above, else none); far ones under", done(function()
@@ -891,6 +849,7 @@ return function(T)
 
     test("GF-007-G 5 the purple campfire: 紫焰 or Camp Benefits over an hour shows 效果加倍 (on my page only)", done(function()
         local w, a, b = world()
+        castFire(a, "yes")
         sit(a)
         use(a)
         local C = a.ns.Camp

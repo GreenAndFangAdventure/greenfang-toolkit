@@ -11,7 +11,10 @@
 --     is not placing (it was taken for it before); see C.placeTier.
 --   * I sit at a fire (mine or anyone's): Welcoming Campfire appears. My
 --     position then is the fire's (CampWise's way; Campfire Nearby reaches
---     about 100 yards, so it is not used for the place).
+--     about 100 yards, so it is not used for the place). GF-007-G (owner
+--     2026-12-04: 「我們先簡化，只用有裝插件的人的營火為主 這樣比較簡單也不容易
+--     出錯」): only my own placed fire is shared; sitting at anyone else's
+--     shows what is there on my page and sends nothing.
 --   * I am still there: Campfire Nearby stays; while it does I confirm the
 --     fire once a minute.
 --   * It went out: Campfire Nearby goes while I am still where I sat (no
@@ -26,18 +29,16 @@
 --
 -- Time left, on the short side (owner: the countdown may end early, never late):
 --   placed by me: placedAt + 14 min - margins (C.estimateEnd), 「約剩 N 分（估計）」
---   only sat at:  nobody knows when it was placed, so it is shown as
---                 「不明（他沒放）」 for as long as someone confirms it (every
---                 minute; gone C.CONFIRM_TTL after the last word), and gone
---                 at once when the sitter says it went out or they left.
---   GF-007-E: a placer's estimate ran out while someone still sits there:
---                 「估計時間到了」 (remembered for this session, C.pastEstimates).
+--   GF-007-G: there is no "only sat at" fire any more (it could linger
+--   150 s after a sitter went offline: the owner wants no fire on the
+--   screen that has gone out), so every member's fire has a placer's estimate
+--   and is gone at its end, or at once when the placer sees it go out.
 --   The page has the time in a column of its own, the map a short text under
---   each pin (C.fireTime); the tooltips say why there is no time.
+--   each pin (C.fireTime).
 --
 -- Members see each other's fires through GFTKS group "CF" (Share.lua record
 -- layer, local = true: never uploaded, GF Sync not needed): one record per
--- author ("the fire I am at / placed"), newest wins, only the author writes
+-- author ("the fire I placed"), newest wins, only the author writes
 -- it. A record past its end is refused on receipt (never stored or relayed)
 -- and dropped from the store when it runs out; leaving, the fire going out
 -- or turning sharing off sends a tombstone. Reports of several members within
@@ -48,7 +49,8 @@
 --   x, y: 0..1000 (0.1 % of the map; empty when unknown); placedAt: server
 --   time, empty when not placed by me; seenAt: last confirmed; endAt: the
 --   end the author claims; tier: 1..3, 0 unknown; how: c (spell), b
---   (button), s (sat at it); objects: CampData codes, one character each.
+--   (button), s (sat at it: GF-007-G, no longer sent, and refused on receipt
+--   from older versions); objects: CampData codes, one character each.
 --
 -- Settings (GreenFangToolkitDB.settings.modules.camp, account wide):
 --   share = false: do not share (nil, the default: share); map = false: no
@@ -79,13 +81,12 @@ C.MARGIN = 0          -- the minute short of 15 is the margin
 C.CLOCK = 30          -- server-time difference between two clients, rounding
 C.BUTTON_LATE = 60    -- the button may be pressed a while after placing
 C.LATE = { c = 0, b = C.BUTTON_LATE }
-C.CONFIRM_EVERY = 60  -- while at a fire
-C.CONFIRM_TTL = 150   -- a fire only sat at is shown this long after the last word
+C.CONFIRM_EVERY = 60  -- while at my own fire
 C.SAME_YARDS = 50     -- CampWise: reports this close are one camp
 C.OUT_YARDS = 100     -- Campfire Nearby's reach (the campfires AddOn)
 C.FRESH_SLACK = 15    -- Camp Benefits given this long before I sat down still counts (CampWise)
 C.TICK = 60           -- page / map countdown redraw
-C.HOW_TEXT = { c = "放營火的施法", b = "按鈕", s = "坐在營火旁" }
+C.HOW_TEXT = { c = "放營火的施法", b = "按鈕" }
 C.MAX_ROWS = 8
 
 -- The fallback tier names (GF-007-G: the game's words); C.tierName asks the game first.
@@ -136,9 +137,7 @@ end
 function C.realEnd() return nil end
 -- The end a received record may claim at most.
 function C.capEnd(d)
-    local cap = d.seenAt + C.CONFIRM_TTL
-    if d.placedAt then cap = math.max(cap, d.placedAt + C.BASE - C.MARGIN - C.CLOCK) end
-    return cap
+    return d.placedAt + C.BASE - C.MARGIN - C.CLOCK
 end
 
 -- 「約剩 N 分（估計）」: whole minutes, rounded down; under a minute 「不到 1 分」.
@@ -152,17 +151,12 @@ end
 -- GF-007-E (owner 2026-12-03: 「會友的營地為何沒有顯示剩餘時間?」; 「時間獨立出來
 -- 顯示，地圖上也顯示吧」): the words of a member's fire's time. cell: the page's
 -- 剩餘時間 column (at most 7 characters); pin: under the map pin (at most 3);
--- tip: the tooltips' first line, then why there is no time.
+-- tip: the tooltips' first line, then what the time means. GF-007-G: 「不明
+-- （他沒放）」 and 「估計時間到了」 are gone with the fires only sat at.
 C.TIME = {
     head = "剩餘時間",
-    sat = "不明（他沒放）", satPin = "不明",
-    past = "估計時間到了", pastPin = "時間到",
-    tipNone = "剩餘時間：",
-    satWhy = "分享這個營火的會友只是坐在火邊，不是放營火的人，不知道營火何時放的，所以算不出還剩多久；有會友在火邊就一直列著，都離開或營火熄了就消失。",
-    pastWhy = "放營火的會友估計的時間已經到了，但還有會友坐在火邊，營火可能還在；他們都離開或營火熄了就消失。",
-    leftWhy = "從放營火的時間估計，估得比較短，營火可能還會多燒一會兒；時間到了，沒有會友還在火邊就消失。",
+    leftWhy = "從放營火的時間估計，估得比較短，營火可能還會多燒一會兒；時間到了，或放營火的會友看到營火熄了，就消失。",
 }
-C.PAST_KEEP = 1800 -- a run-out estimate is remembered this long (seconds)
 
 ---------------------------------------------------------------------------
 -- Wire
@@ -175,24 +169,29 @@ function C.encode(d)
         return nil
     end
     local function opt(v) return type(v) == "number" and b36(math.floor(v)) or "" end
-    local how = ((d.how == "c" or d.how == "b") and d.placedAt) and d.how or "s"
-    return table.concat({ b36(d.mapID), opt(d.x), opt(d.y), how == "s" and "" or opt(d.placedAt), b36(d.seenAt),
+    -- GF-007-G: only a fire I placed goes out.
+    if not ((d.how == "c" or d.how == "b") and type(d.placedAt) == "number") then return nil end
+    local how = d.how
+    return table.concat({ b36(d.mapID), opt(d.x), opt(d.y), opt(d.placedAt), b36(d.seenAt),
         b36(d.endAt), b36(d.tier or 0), how, D.encode(d.objects) }, ".")
 end
 
 -- nil for anything malformed, and for a fire that has gone out (counted once;
--- quiet: a stored value read again, not counted).
+-- quiet: a stored value read again, not counted). GF-007-G: nil for a fire
+-- only sat at (how "s", older versions still send it): refused here, the
+-- one gate of the record layer, so it is never stored, relayed, listed or
+-- counted, and one already stored is dropped on the next read (C.reports).
 function C.decode(v, quiet)
     if type(v) ~= "string" or #v > 80 then return nil end
     local m, x, y, p, seen, e, tier, how, objs =
         v:match("^(%w+)%.(%w*)%.(%w*)%.(%w*)%.(%w+)%.(%w+)%.(%w+)%.([cbs])%.(%w*)$")
-    if not m then return nil end
+    if not m or how == "s" then return nil end
     local d = { mapID = unb36(m), seenAt = unb36(seen), endAt = unb36(e), tier = unb36(tier), how = how }
     if x ~= "" then d.x = unb36(x) end
     if y ~= "" then d.y = unb36(y) end
     if p ~= "" then d.placedAt = unb36(p) end
     if not (d.mapID and d.mapID > 0 and d.mapID < 100000 and d.seenAt and d.endAt and d.tier) then return nil end
-    if (how == "s") ~= (d.placedAt == nil) then return nil end
+    if d.placedAt == nil then return nil end
     if d.seenAt < ns.Share.EPOCH or (d.placedAt and (d.placedAt > d.seenAt or d.placedAt < ns.Share.EPOCH)) then return nil end
     if (d.x and (d.x < 0 or d.x > 1000)) or (d.y and (d.y < 0 or d.y > 1000)) then return nil end
     if d.tier > 3 then d.tier = 0 end
@@ -396,7 +395,8 @@ function C.mine()
     local guid = ns.selfGUID()
     local m = guid and mineStore()[guid]
     if type(m) ~= "table" then return nil end
-    if (m.endAt or 0) <= C.now() then mineStore()[guid] = nil; return nil end
+    -- GF-007-G: an older version's "only sat at" record (no placing time) is dropped.
+    if (m.endAt or 0) <= C.now() or not m.placedAt then mineStore()[guid] = nil; return nil end
     return m
 end
 local function setMine(m)
@@ -404,9 +404,10 @@ local function setMine(m)
     if guid then mineStore()[guid] = m end
 end
 C.lastHow = nil -- how the last fire this session was found
-C.atFire = false  -- I sat at (or placed) a fire and Campfire Nearby is still on me
+C.atFire = false  -- I sat at (or placed) a fire and Campfire Nearby is still on me (mine or not)
 C.arrivedAt = nil -- GetTime() when I got there
 C.nearbySeen = false -- Campfire Nearby was on me since then (its loss only counts after that)
+C.atMine = false -- GF-007-G: the fire I am at is the one I placed (only then is it confirmed and sent)
 
 -- The same fire as my record? (same map and within C.SAME_YARDS)
 local function sameFire(m, mapID, x, y)
@@ -428,6 +429,7 @@ function C.placed(how, tier)
     -- The spell: I stand at it. The button: only when a fire is on me.
     local near = not C.aurasLocked() and aura(D.AURAS.nearby) ~= nil
     C.atFire, C.nearbySeen = how == "c" or near, near
+    C.atMine = C.atFire
     C.arrivedAt = C.atFire and gameTime() or nil
     C.publish()
     C.changed()
@@ -443,13 +445,15 @@ function C.satDown()
     local m = C.mine()
     C.atFire, C.arrivedAt = true, gameTime()
     C.nearbySeen = aura(D.AURAS.nearby) ~= nil
-    if m and m.placedAt and sameFire(m, mapID, x, y) then
-        -- My own fire: keep its estimate; the spot where I sit is the exact one.
-        m.x, m.y, m.seenAt = x or m.x, y or m.y, now
-    else
-        m = { mapID = mapID, x = x, y = y, seenAt = now, endAt = now + C.CONFIRM_TTL, tier = 0, how = "s" }
-        C.lastHow = "s"
+    if not (m and sameFire(m, mapID, x, y)) then
+        -- GF-007-G: not my fire. My page lists what is there; nothing is
+        -- recorded or sent, and a fire I placed elsewhere keeps its estimate.
+        C.atMine = false
+        return nil
     end
+    -- My own fire: keep its estimate; the spot where I sit is the exact one.
+    C.atMine = true
+    m.x, m.y, m.seenAt = x or m.x, y or m.y, now
     setMine(m)
     C.publish()
     C.confirmLoop()
@@ -459,10 +463,9 @@ end
 -- Still at the fire: confirm (and read what is at the camp).
 function C.confirm()
     local m = C.mine()
-    if not (m and C.atFire) then return false end
+    if not (m and C.atFire and C.atMine) then return false end
     local now = C.now()
     m.seenAt = now
-    if m.how == "s" then m.endAt = now + C.CONFIRM_TTL end
     local objs, fresh = C.benefitObjects(C.arrivedAt)
     if objs and fresh then m.objects = objs end
     C.publish()
@@ -472,22 +475,23 @@ end
 -- Campfire Nearby went: the fire went out (I am still where I sat) or I left.
 function C.nearbyGone()
     local m = C.mine()
-    C.atFire = false
-    if not m then return nil end
+    local wasMine = C.atMine
+    C.atFire, C.atMine = false, false
+    if not (m and wasMine) then return nil end -- GF-007-G: left someone else's fire
     local mapID, x, y = C.position()
     local d = (mapID == m.mapID) and C.yards(mapID, m.x, m.y, x, y) or nil
     local out = mapID == m.mapID and (d == nil or d <= C.OUT_YARDS)
-    if out or m.how == "s" then
+    if out then
         setMine(nil)
         C.withdraw()
         C.changed()
-        return out and "out" or "left"
+        return "out"
     end
     return "left" -- my own fire still burns; its estimate stands
 end
 
 -- The confirm box before the exact position goes out the first time.
-C.CONFIRM_TEXT = "要把營火的精確位置分享給公會成員嗎？\n同意後放營火或坐在營火旁會自動分享；不想分享就關掉「分享我的營火位置」。"
+C.CONFIRM_TEXT = "要把營火的精確位置分享給公會成員嗎？\n同意後你放的營火會自動分享；不想分享就關掉「分享我的營火位置」。"
 C.confirmShown = false
 
 -- Send my fire (when sharing is on and agreed); ask first the first time.
@@ -571,11 +575,6 @@ C.isConfirming = function() return confirming end
 -- Members' fires
 ---------------------------------------------------------------------------
 
--- GF-007-E: placers' estimates seen this session, by author:
--- { mapID, x, y, endAt } (memory only; nothing saved, nothing sent).
-local pastEst = {}
-function C.pastEstimates() return pastEst end
-
 -- Every live report of others: { a, name, mapID, x, y, placedAt, seenAt, endAt, tier, how, objects }.
 -- A report that ran out (mine too) is dropped from the store on the way.
 function C.reports()
@@ -583,7 +582,6 @@ function C.reports()
     local out, gone = {}, {}
     local me = ns.Share.selfAuthor()
     local now = C.now()
-    local live = {}
     if s then
         for a, groups in pairs(s.rec) do
             local r = groups[C.GROUP]
@@ -594,24 +592,18 @@ function C.reports()
                 d.a = a
                 d.name = m and ns.shortName(m.name) or "公會成員"
                 out[#out + 1] = d
-                live[a] = true
-                if d.placedAt then pastEst[a] = { mapID = d.mapID, x = d.x, y = d.y, endAt = d.endAt } end
             end
         end
     end
     for _, a in ipairs(gone) do ns.Share.dropRecord(a, C.GROUP) end
-    -- GF-007-E: keep a placer's estimate once it ran out (C.PAST_KEEP); one
-    -- taken back before its end (the fire went out, sharing off) is forgotten.
-    for a, e in pairs(pastEst) do
-        if (not live[a] and e.endAt > now) or e.endAt <= now - C.PAST_KEEP then pastEst[a] = nil end
-    end
     table.sort(out, function(p, q) return p.a < q.a end)
     return out
 end
 
 -- The fires: reports within C.SAME_YARDS on one map are one fire.
 --   { a (the first reporter), authors = { [a] = true }, names, name, mapID, x, y,
---     endAt (the latest claim), estimate (a placer's end, or nil), objects, tier }
+--     endAt (the latest claim), estimate (the latest placer's end; GF-007-G:
+--     every report is a placer's), objects, tier }
 -- Latest end first.
 function C.fires()
     local fires = {}
@@ -630,57 +622,33 @@ function C.fires()
         f.authors[d.a] = true
         f.names[#f.names + 1] = d.name
         if d.endAt > f.endAt then f.endAt = d.endAt end
-        if d.placedAt then
-            f.estimate = math.max(f.estimate or 0, d.endAt)
-            f.x, f.y = d.x or f.x, d.y or f.y -- the placer stood at it
-        end
+        f.estimate = math.max(f.estimate or 0, d.endAt)
         if #d.objects > #f.objects then f.objects = d.objects end
         if d.tier > f.tier then f.tier = d.tier end
     end
-    local now = C.now()
     for _, f in ipairs(fires) do
         f.name = f.names[1] .. (#f.names > 1 and string.format(" 等 %d 人", #f.names) or "")
-        -- GF-007-E: no live estimate, but one ran out at this fire.
-        if not f.estimate then
-            for _, e in pairs(pastEst) do
-                if e.endAt <= now and e.mapID == f.mapID then
-                    local yd = C.yards(f.mapID, e.x, e.y, f.x, f.y)
-                    if yd == nil or yd <= C.SAME_YARDS then f.pastEstimate = math.max(f.pastEstimate or 0, e.endAt) end
-                end
-            end
-        end
     end
     table.sort(fires, function(p, q) if p.endAt ~= q.endAt then return p.endAt > q.endAt end return p.a < q.a end)
     return fires
 end
 
--- GF-007-E: a fire's time. kind: "left" (a placer's estimate still runs),
--- "past" (it ran out, someone still sits there), "sat" (nobody who shares
--- it placed it). cell: the page's column; pin: under the map pin.
+-- GF-007-E: a fire's time: "left", the page's column, the words under the
+-- map pin. GF-007-G: always a placer's estimate ("past" and "sat" are gone).
 function C.fireTime(f, now)
     now = now or C.now()
-    local T = C.TIME
-    if f.estimate and f.estimate > now then
-        local m = math.floor((f.estimate - now) / 60)
-        if m >= 1 then return "left", string.format("約剩 %d 分", m), string.format("%d 分", m) end
-        return "left", "不到 1 分", "<1 分"
-    end
-    if f.pastEstimate then return "past", T.past, T.pastPin end
-    return "sat", T.sat, T.satPin
+    local m = math.floor(math.max(0, (f.estimate or 0) - now) / 60)
+    if m >= 1 then return "left", string.format("約剩 %d 分", m), string.format("%d 分", m) end
+    return "left", "不到 1 分", "<1 分"
 end
 
 -- The tooltips' first line: 「約剩 N 分（估計）」, else 「剩餘時間：…」.
 function C.fireTimeText(f, now)
     now = now or C.now()
-    local kind, cell = C.fireTime(f, now)
-    if kind == "left" then return C.leftText(f.estimate, now) end
-    return C.TIME.tipNone .. cell
+    return C.leftText(f.estimate, now) or "約剩不到 1 分（估計）"
 end
--- The tooltips' second line: what the time means / why there is none.
-function C.fireTimeWhy(f, now)
-    local kind = C.fireTime(f, now)
-    return C.TIME[kind .. "Why"]
-end
+-- The tooltips' second line: what the time means.
+function C.fireTimeWhy() return C.TIME.leftWhy end
 
 -- The objects as names ("" when none known).
 function C.objectNames(list)
@@ -835,7 +803,7 @@ function C.diagText()
     local m = C.mine()
     local mine = "沒有"
     if m then
-        mine = C.mapName(m.mapID or 0) .. "，" .. (m.placedAt and (C.leftText(m.endAt) or "") or "坐在營火旁")
+        mine = C.mapName(m.mapID or 0) .. "，" .. (C.leftText(m.endAt) or "")
     end
     return string.format("分享我的營火位置：%s%s｜在地圖上顯示會友營火：%s｜這次登入送出 %d 筆、收到 %d 筆、丟掉過期 %d 筆、撤回 %d 次｜我的營火：%s｜在營火旁：%s｜上次記到營火是靠：%s｜會友的營火現在 %d 個",
         C.shareOn() and "開" or "關", C.agreed() and "（已同意送出位置）" or "（還沒同意送出位置）",
@@ -846,8 +814,7 @@ end
 function C.resetSession()
     for k in pairs(C.stats) do C.stats[k] = 0 end
     expiredSeen, lastSeen, mapNames, sizes, ticking, confirming = {}, {}, {}, {}, false, false
-    for a in pairs(pastEst) do pastEst[a] = nil end
     for k in pairs(kitSpells) do kitSpells[k] = nil end
     seenWelcoming = false
-    C.lastHow, C.confirmShown, C.atFire, C.arrivedAt, C.nearbySeen = nil, false, false, nil, false
+    C.lastHow, C.confirmShown, C.atFire, C.arrivedAt, C.nearbySeen, C.atMine = nil, false, false, nil, false, false
 end
