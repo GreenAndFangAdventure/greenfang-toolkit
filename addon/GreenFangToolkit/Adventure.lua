@@ -507,6 +507,9 @@ function Adv.view(t, leader, actions, opts)
         quests = splitDots(t.qs), questLevels = Adv.decodeQuestLevels(t.ql), tags = t.tg or 0,
         note = (t.nt and t.nt ~= "") and Adv.shownText(t.nt) or t.nt, mode = t.md or "a", state = "open", members = {}, waitlist = {}, pending = {}, invited = {},
         kicked = {}, level = t.lv, leaderRole = t.lr, edited = t.ed, slots = slots, slotById = byId, workerGone = {},
+        -- GF-021-B: who said no to an invitation (and when), and an 接受 that came
+        -- after the leader took the invitation back (撤回邀請: the leader wins).
+        refused = {}, lostAccept = {},
         questNames = Adv.decodeQuestNames(t.qn),
         -- GF-002-J (R-17.20, R-17.22): the zone of a quest ticket; its group / elite quests.
         zone = (t.zn and t.zn ~= "" and Adv.shownText(t.zn) ~= "") and Adv.shownText(t.zn) or nil, groupQuests = {},
@@ -636,8 +639,10 @@ function Adv.view(t, leader, actions, opts)
         elseif e.kind == "approve" then
             if status[e.a] and status[e.a].s == "pending" then admit(e.a, { t = status[e.a].at, main = roles[e.a].main, alt = roles[e.a].alt }) end
         elseif e.kind == "invite" then
-            if accepting and not status[e.a] then invited[e.a] = e.t end
+            if accepting and not status[e.a] then invited[e.a] = e.t; v.refused[e.a] = nil end
         elseif e.kind == "accept" then
+            -- GF-021-B: no invitation (taken back before this 接受 arrived): it does not count.
+            if accepting and not invited[e.a] and not status[e.a] then v.lostAccept[e.a] = e.t end
             if accepting and invited[e.a] and not status[e.a] then
                 roles[e.a] = { main = e.main, alt = e.alt }
                 chosen[e.a] = e.sx
@@ -645,6 +650,7 @@ function Adv.view(t, leader, actions, opts)
                 admit(e.a, e)
             end
         elseif e.kind == "refuse" then
+            if invited[e.a] then v.refused[e.a] = e.t end
             invited[e.a] = nil
         elseif e.kind == "withdraw" then
             -- GF-002-I (R-17.9): withdrawn because the worker ticket expired: the leader is told.
@@ -1136,7 +1142,8 @@ local function snapshot(e, v, t)
 end
 
 -- Leader actions: "cancel", "done" (成行, R-16.16), "depart", "mode" (arg "a"/"c"),
--- "finalize" (arg a slot id, R-16.8), "kick"/"approve"/"invite" (arg author; invite: extra = slot ids).
+-- "finalize" (arg a slot id, R-16.8), "kick"/"approve"/"invite" (arg author; invite: extra = slot ids),
+-- "uninvite" (GF-021-B 撤回邀請, arg author: only while they have not answered).
 function Adv.leader(id, action, arg, extra)
     local mine = listOf(me(), "T")
     local e = findIn(mine, id)
@@ -1198,7 +1205,27 @@ function Adv.leader(id, action, arg, extra)
         if arg == "c" and e.md ~= "c" then e.mc = t end
         if arg == "a" then e.mc = nil end
         e.md = arg == "c" and "c" or "a"
+    elseif action == "uninvite" then
+        -- GF-021-B (D-023): the invitation goes from dc and iv, as if it had never
+        -- been sent (not a kick: no 被移出, nothing in kicked). Every version since
+        -- 0.12 replays it the same. If their 接受 is still on its way, it no longer
+        -- counts (the leader wins) and they are told 團長撤回了邀請.
+        local v = Adv.get(id)
+        if not Adv.invitedNow(v, arg) then return false, "not-invited" end
+        local kept = {}
+        for _, d in ipairs(Adv.decodeDecisions(e.dc)) do
+            if not (d.a == arg and d.k == "i") then kept[#kept + 1] = d end
+        end
+        e.dc = Adv.encodeDecisions(kept)
+        local iv = Adv.decodePairs(e.iv)
+        iv[arg] = nil
+        e.iv = Adv.encodePairs(iv)
     elseif action == "kick" or action == "approve" or action == "invite" then
+        if action == "invite" then
+            -- GF-021-B (D-023 防騷擾): at most 剩餘座位 + 5 unanswered invitations.
+            local v = Adv.get(id)
+            if v and not Adv.invitedNow(v, arg) and Adv.inviteRoom(v) <= 0 then return false, "limit" end
+        end
         local list = Adv.decodeDecisions(e.dc)
         local k = action == "kick" and "k" or action == "approve" and "p" or "i"
         local kept = {}
@@ -1215,6 +1242,220 @@ function Adv.leader(id, action, arg, extra)
     if okL then events("observeId", id) end -- GF-013
     return okL, whyL
 end
+
+---------------------------------------------------------------------------
+-- GF-021-B (D-023; research GF-021-A §5): 主動邀請 from my own ticket.
+-- Three ways in: the guild roster, a typed name, 最近冒險夥伴 (GF-021-C: the
+-- partner book comes later; Adv.recentPartners is its empty place). One wire
+-- format: the leader's dc "i" and iv, as since 0.12 (nothing new on the wire).
+-- 撤回 before an answer takes the "i" out again (Adv.leader "uninvite").
+-- Has this person the toolkit (§5.2)?
+--   yes   heard their toolkit data within 14 days: only the invitation
+--   maybe a guild member, nothing heard for 14 days: the invitation and a ready whisper
+--   no    not in the guild: only the ready whisper (冒險單只限公會成員)
+-- The whisper is only put in the chat box: the player presses Enter (or ESC).
+-- Nothing here runs by itself: every step is a click (no event, no timer, nothing each frame).
+---------------------------------------------------------------------------
+Adv.INVITE_EXTRA = 5             -- unanswered invitations: at most the open seats + 5
+Adv.TOOLKIT_FRESH = 14 * 86400   -- §5.2: toolkit data this recent = has the toolkit
+Adv.INVITE_WHY = {
+    unknown = "找不到這個名字",
+    ["not-member"] = "冒險單只限公會成員",
+    self = "這是你自己",
+    closed = "只有招募中或已定案的冒險單可以邀請",
+    invited = "已經邀請了，等對方回應",
+    already = "已經在這張冒險單上",
+    limit = "未回應的邀請太多了，請先撤回幾個",
+}
+Adv.REACH_NAME = { yes = "有裝工具箱", maybe = "不確定有沒有裝工具箱", no = "不是公會成員" }
+Adv.ROLE_WORD = { t = "坦克", h = "補師", d = "輸出" }
+Adv.WHISPER_MAX = 240 -- bytes; the game's chat line takes 255
+
+function Adv.invitedNow(v, a)
+    for _, i in ipairs(v and v.invited or {}) do if i.a == a then return i end end
+    return nil
+end
+function Adv.onTicket(v, a)
+    if v and v.leader == a then return true end
+    for _, list in ipairs({ v and v.members or {}, v and v.waitlist or {}, v and v.pending or {} }) do
+        for _, x in ipairs(list) do if x.a == a then return true end end
+    end
+    return false
+end
+function Adv.inviteLimit(v) return (v and v.left or 0) + Adv.INVITE_EXTRA end
+function Adv.inviteRoom(v) return Adv.inviteLimit(v) - #(v and v.invited or {}) end
+-- 招募中 or 已定案, mine.
+function Adv.canInviteTo(v)
+    return v ~= nil and v.leader == me() and not v.closed and not v.departed
+        and (v.state == "open" or v.state == "final")
+end
+
+-- A guild member by name: the full name ("名字-伺服器") first, else the only one
+-- with that name (without the server). Returns member, author.
+function Adv.findMember(name)
+    name = str(name):match("^%s*(.-)%s*$")
+    if name == "" then return nil end
+    local snap = ns.Roster and ns.Roster.current and ns.Roster.current()
+    if not (snap and snap.members) then return nil end
+    local key, short = ns.keyName(name), ns.keyName(ns.shortName(name))
+    local hasRealm = name:find("-", 1, true) ~= nil
+    local found, count
+    for _, m in ipairs(snap.members) do
+        local a = m.guid and S().authorOf(m.guid)
+        if a then
+            if ns.keyName(m.name) == key then return m, a end
+            if not hasRealm and ns.keyName(ns.shortName(m.name)) == short then
+                count = (count or 0) + 1
+                found = found or { m, a }
+            end
+        end
+    end
+    if count == 1 then return found[1], found[2] end
+    return nil
+end
+
+-- When we last heard this author's toolkit (server time, or nil): their shared
+-- records (by them, not passed on by someone else) or their adventure records.
+function Adv.toolkitSeen(a)
+    local newest
+    local function see(at) if type(at) == "number" and (not newest or at > newest) then newest = at end end
+    local recs = S().records and S().records(a)
+    local skew = (ns.num((ns.call(GetServerTime))) or ns.now()) - ns.now()
+    for _, r in pairs(type(recs) == "table" and recs or {}) do
+        if type(r) == "table" then
+            see(r.t)
+            if r.heardAt and (r.fromAuthor == nil or r.fromAuthor == a) then see(r.heardAt + skew) end
+        end
+    end
+    for _, g in ipairs({ "T", "W", "A" }) do
+        local r = led:get(a, g)
+        if r then see(r.t) end
+    end
+    return newest
+end
+function Adv.reach(a, t)
+    if not (a and S().memberFor(a)) then return "no" end
+    if a == me() then return "yes" end
+    local seen = Adv.toolkitSeen(a)
+    if seen and (t or now()) - seen <= Adv.TOOLKIT_FRESH then return "yes" end
+    return "maybe"
+end
+
+-- What inviting who (a name, or { a = author }) to my ticket v would do:
+-- { a, member, name, reach, can (send the invitation), whisper (open one),
+--   why (Adv.INVITE_WHY key when it cannot), refused (they said no at) }.
+function Adv.inviteCheck(v, who, t)
+    local out = {}
+    local m, a
+    if type(who) == "table" then
+        a = who.a
+        m = a and S().memberFor(a)
+        out.name = (m and m.name) or who.name
+    else
+        out.name = str(who):match("^%s*(.-)%s*$")
+        m, a = Adv.findMember(out.name)
+        if m then out.name = m.name end
+    end
+    out.a, out.member = a, m
+    if not out.name or out.name == "" then out.why = "unknown"; return out end
+    if a and a == me() then out.why = "self"; return out end
+    if not Adv.canInviteTo(v) then out.why = "closed"; return out end
+    if not m then out.reach, out.why, out.whisper = "no", "not-member", true; return out end
+    out.reach = Adv.reach(a, t)
+    if Adv.invitedNow(v, a) then out.why = "invited"; return out end
+    if Adv.onTicket(v, a) then out.why = "already"; return out end
+    out.whisper = out.reach ~= "yes"
+    if Adv.inviteRoom(v) <= 0 then out.why = "limit"; return out end
+    out.can = true
+    out.refused = v.refused and v.refused[a] or nil
+    return out
+end
+
+local function plainText(s)
+    return (tostring(s or ""):gsub("|T.-|t", ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+        :gsub("|", ""):gsub("^%s+", ""):gsub("%s+$", ""))
+end
+local function cutUtf8(s, n)
+    if #s <= n then return s end
+    s = s:sub(1, n)
+    return (s:gsub("[\192-\255][\128-\191]*$", ""))
+end
+-- §5.2: 「嗨！我開了「死亡礦井 今晚 21:00」的冒險單，缺補師，要一起嗎？」 from
+-- the ticket (destination, time, the open seats). No link, no addon code.
+function Adv.inviteWhisperText(v)
+    local U = ns.AdventureUI
+    local dest = plainText((U and U.destText) and U.destText(v) or (v.dungeon or v.zone or ""))
+    if dest == "" then dest = "冒險" end
+    local when = ""
+    local sl = v.slot or (v.slots and v.slots[1])
+    if sl and U and U.slotText then
+        when = plainText(U.slotText(sl))
+        if not v.slot and #v.slots > 1 then when = when .. string.format(" 等 %d 個時段", #v.slots) end
+    end
+    local need = {}
+    local seats = v.seats or {}
+    if seats.any then
+        if seats.any > 0 then need[#need + 1] = string.format("還缺 %d 人", seats.any) end
+    else
+        for _, r in ipairs(Adv.ROLES) do
+            local n = seats[r] or 0
+            if n == 1 then need[#need + 1] = Adv.ROLE_WORD[r]
+            elseif n > 1 then need[#need + 1] = string.format("%s %d 位", Adv.ROLE_WORD[r], n) end
+        end
+        if #need > 0 then need[1] = "缺" .. need[1] end
+    end
+    local tail = (#need > 0 and (table.concat(need, "、") .. "，") or "") .. "要一起嗎？"
+    local function build(d, w) return "嗨！我開了「" .. d .. (w ~= "" and (" " .. w) or "") .. "」的冒險單，" .. tail end
+    local text = build(dest, when)
+    if #text > Adv.WHISPER_MAX then text = build(dest, "") end
+    if #text > Adv.WHISPER_MAX then text = build(cutUtf8(dest, Adv.WHISPER_MAX - #build("", "")), "") end
+    return text
+end
+
+-- The name to whisper: a guild member's best form (Share.whisperName), else as typed.
+function Adv.whisperTarget(c)
+    local name = str(c and c.name)
+    if c and c.member and S().whisperName then name = S().whisperName(name) or name end
+    return name
+end
+-- Put 「/w 名字 句子」 in the chat box; never sends it (the player presses Enter).
+Adv.lastWhisper = nil
+function Adv.openWhisper(name, text)
+    name = str(name)
+    if name == "" or name:find("%s") then return false end
+    local line = "/w " .. name .. " " .. str(text)
+    Adv.lastWhisper = { name = name, text = str(text), line = line }
+    if type(ChatFrame_OpenChat) == "function" then
+        return (pcall(ChatFrame_OpenChat, line)) and true or false
+    end
+    return false
+end
+
+-- Invite after Adv.inviteCheck (the UI asks first when c.refused): the
+-- invitation (yes / maybe), and the ready whisper (maybe / no).
+-- slots: the slot ids (nil: the finalized one, else every slot).
+function Adv.invitePerson(v, c, slots)
+    local res = {}
+    if not c then return res end
+    if c.can then
+        if not slots then
+            slots = {}
+            if v.final then slots[1] = v.final
+            elseif #(v.slots or {}) > 1 then for _, sl in ipairs(v.slots) do slots[#slots + 1] = sl.id end end
+            if #slots == 0 then slots = nil end
+        end
+        local okI, why = Adv.leader(v.id, "invite", c.a, slots)
+        res.invited, res.why = okI, why
+        if not okI then return res end
+    end
+    if c.whisper and (c.can or c.why == "not-member") then
+        res.whisper = Adv.openWhisper(Adv.whisperTarget(c), Adv.inviteWhisperText(v))
+    end
+    return res
+end
+
+-- GF-021-C fills this (最近冒險夥伴, guild members first); empty until then.
+function Adv.recentPartners() return {} end
 
 -- GF-002-G (owner: 「已建立冒險單要可編輯」): change my open ticket. Admitted
 -- people stay; the view replays every application against the new seats,
@@ -2856,7 +3097,8 @@ end
 
 -- The events of one ticket for me: { { module, key, at, text, group } }.
 -- prev = my status on it at the last scan ("m" / "w" / "p" / nil).
-function Adv.notifyEvents(v, my, prev, t)
+-- prevInvite = when I was invited to it at the last scan (GF-021-B), or nil.
+function Adv.notifyEvents(v, my, prev, t, prevInvite)
     local out = {}
     if not (v and my) then return out end
     local destText
@@ -2919,6 +3161,17 @@ function Adv.notifyEvents(v, my, prev, t)
         for _, i in ipairs(v.invited) do
             if i.a == my then add("adv_result", "invite|" .. tostring(i.at), i.at, leader() .. " 邀請你加入冒險單 " .. dest()) end
         end
+        -- GF-021-B: the leader took the invitation back (撤回), before my answer or
+        -- while my 接受 was on its way (the leader wins). My own 婉拒 is not news.
+        if not st and not Adv.invitedNow(v, my) and not v.kicked[my] then
+            local refused = v.refused and v.refused[my]
+            local lost = v.lostAccept and v.lostAccept[my]
+            if prevInvite and not (refused and refused >= prevInvite) then
+                add("adv_result", "uninvite|" .. tostring(prevInvite), t, leader() .. " 撤回了邀請：冒險單 " .. dest())
+            elseif lost and (prev == "m" or prev == "w" or prev == "p") then
+                add("adv_result", "uninvite|a|" .. tostring(lost), t, leader() .. " 撤回了邀請：冒險單 " .. dest())
+            end
+        end
         if st == "m" and mine.refilled then
             add("adv_result", "refill|" .. tostring(mine.refilled), mine.refilled, "你從候補遞補上了冒險單 " .. dest())
         elseif st == "m" and prev == "p" then
@@ -2958,13 +3211,14 @@ function Adv.notifyScan()
     local t = now()
     local mem = N.memory("adv_result")
     if type(mem.st) ~= "table" then mem.st = {} end
+    if type(mem.iv) ~= "table" then mem.iv = {} end -- GF-021-B: [id] = when I was invited
     local views, pushed = Adv.all(), 0
     local function push(n)
         local r = N.push(n)
         if r == "stored" or r == "merged" or r == "quiet" or r == "queued" then pushed = pushed + 1 end
     end
     for id, v in pairs(views) do
-        local list, st = Adv.notifyEvents(v, my, mem.st[id], t)
+        local list, st = Adv.notifyEvents(v, my, mem.st[id], t, mem.iv[id])
         local signups = {}
         for _, ev in ipairs(list) do
             if N.once(ev.module, ev.key, ev.at) then
@@ -2983,10 +3237,15 @@ function Adv.notifyScan()
                 text = who .. " 報名了你的冒險單 " .. Adv.notifyDest(v) .. (waiting and "，等你審核" or ""),
                 target = { page = "adventure", id = id }, overflow = true })
         end
-        if v.leader ~= my then mem.st[id] = st end
+        if v.leader ~= my then
+            mem.st[id] = st
+            local inv = Adv.invitedNow(v, my)
+            mem.iv[id] = inv and inv.at or nil
+        end
     end
     Adv.notifyStats.pushed = Adv.notifyStats.pushed + pushed
     for id in pairs(mem.st) do if not views[id] then mem.st[id] = nil end end
+    for id in pairs(mem.iv) do if not views[id] then mem.iv[id] = nil end end
     for _, module in ipairs({ "adv_signup", "adv_result", "adv_final", "adv_update", "adv_remind", "adv_leader" }) do
         N.forget(module, function(k) local id = k:match("^(.-)|"); return id ~= nil and views[id] ~= nil end)
     end

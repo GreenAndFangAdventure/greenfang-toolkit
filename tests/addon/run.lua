@@ -5096,6 +5096,11 @@ assert(loadfile(ROOT .. "/tests/addon/gf001d27_tests.lua"))()({ test = test, eq 
 -- (tests/addon/gf002k_tests.lua).
 assert(loadfile(ROOT .. "/tests/addon/gf002k_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
     ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
+-- GF-021-B: 冒險單主動邀請: roster / typed name, 撤回, the limit, asking again
+-- after a 婉拒, has-the-toolkit levels, the ready whisper, replay and the race
+-- (tests/addon/gf021b_tests.lua).
+assert(loadfile(ROOT .. "/tests/addon/gf021b_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
+    ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
 ---------------------------------------------------------------------------
 
 local passed = 0
