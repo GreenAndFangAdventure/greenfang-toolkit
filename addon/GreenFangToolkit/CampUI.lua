@@ -25,13 +25,13 @@ U.MAP_BUTTON = "看地圖"
 U.NONE_NEAR = "附近沒有營火"
 U.NEAR = "附近有營火"
 U.NO_FRIENDS = "目前沒有會友分享營火"
+U.OTHERS_FIRE = "你在營火旁（不是你放的，不會分享給會友）"
 -- GF-007-E: the columns of a member's fire row (x and width in the 440 px
 -- row; 看地圖 is the last 90). 剩餘時間 holds 8 characters at the upper
 -- estimate (ns.labelWidth: 「不明（他沒放）」 125 px), so it is never cut.
 U.ROW_W, U.MAP_W = 440, 90
 U.FCOL = { name = { x = 4, w = 106 }, map = { x = 116, w = 94 }, time = { x = 216, w = 128 } }
 U.FHEAD = { map = "地圖", time = C.TIME.head }
-U.FAINT = { 0.75, 0.75, 0.75 } -- 不明 / 估計時間到了
 U.MORE_LABEL, U.LESS_LABEL = "顯示高階物品", "只看第一階"
 U.DOUBLED_LINE = "紫色營火：" .. C.DOUBLED_TEXT .. "（營地增益 2 小時）"
 U.TABLE_NOTE = {
@@ -81,9 +81,8 @@ function U.mineLines()
     if m and m.placedAt then
         out[#out + 1] = string.format("你的營火：%s，%s｜由%s記下", C.mapName(m.mapID or 0), C.leftText(m.endAt) or "",
             C.HOW_TEXT[m.how] or "按鈕")
-    elseif m then
-        out[#out + 1] = string.format("你在營火旁：%s%s", C.mapName(m.mapID or 0),
-            (C.shareOn() and C.agreed()) and "｜每分鐘告訴會友一次" or "")
+    elseif C.atFire then
+        out[#out + 1] = U.OTHERS_FIRE -- GF-007-G: not shared
     else
         out[#out + 1] = nearby and U.NEAR or U.NONE_NEAR
     end
@@ -177,8 +176,7 @@ function U.refresh()
             row.text:SetText(r.name)
             row.where:SetText(r.map)
             row.time:SetText(r.time)
-            local c = r.kind == "left" and { 1, 1, 1 } or U.FAINT
-            if row.time.SetTextColor then row.time:SetTextColor(c[1], c[2], c[3]) end
+            if row.time.SetTextColor then row.time:SetTextColor(1, 1, 1) end
             row:Show()
         else
             row.fire = nil
