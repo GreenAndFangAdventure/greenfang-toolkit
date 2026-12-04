@@ -11,11 +11,11 @@ return function(T)
 
     local B = "0000-0000000B"
     local NEW = {
-        { "thanes", "族長之廳", 13, 18 }, { "lordr", "羅德隆廢墟", 15, 20 },
-        { "excav", "挖掘場：濕地", 24, 29 }, { "dalaran", "達拉然城", 28, 33 },
-        { "drowned", "沉沒之城", 35, 40 }, { "kroldok", "克羅多克要塞", 40, 45 },
-        { "alcaz", "奧卡茲監獄", 48, 53 }, { "blackmaw", "黑喉要塞", 55, 60 },
-        { "shaper", "塑造者殿堂", 58, 60 },
+        { "thanes", "族長之廳", 13, 18, 3065 }, { "lordr", "羅德隆廢墟", 15, 20, 2999 },
+        { "excav", "挖掘場：濕地", 24, 29, 2998 }, { "dalaran", "達拉然城", 28, 33, 2959 },
+        { "drowned", "沉沒之城", 35, 40, 2970 }, { "kroldok", "克羅多克要塞", 40, 45, 3039 },
+        { "alcaz", "奧卡茲監獄", 48, 53, 2994 }, { "blackmaw", "黑喉要塞", 55, 60, 2974 },
+        { "shaper", "塑造者殿堂", 58, 60, 3001 },
     }
 
     local function login()
@@ -56,7 +56,8 @@ return function(T)
             ok(d.min <= d.max and d.max <= 60, "levels within 1-60: " .. n[1])
             ok(type(d.short) == "string" and d.short ~= "", "short " .. n[1])
             eq(d.category, "dungeon", "dungeon " .. n[1]); eq(d.size, 5, "5 players " .. n[1])
-            eq(d.instance, nil, "no made-up instance ID: " .. n[1]); eq(d.icon, nil, "no LFGIcon art: " .. n[1])
+            -- GF-002-K3: the map ID from the client's data tables; still no LFGIcon art.
+            eq(d.instance, n[5], "instance (map) ID: " .. n[1]); eq(d.icon, nil, "no LFGIcon art: " .. n[1])
             ok(d.forever, "marked forever: " .. n[1])
             local r = Data.defaultRoles(n[1]); eq(r.t .. r.h .. r.d, "113", "5-player roles " .. n[1])
             eq(Data.name(n[1]), n[2], "Data.name"); eq(Data.short(n[1]), d.short, "Data.short")
@@ -140,7 +141,8 @@ return function(T)
         ok(Adv.inDestination(Adv.get(id)), "inside 奧卡茲監獄")
         ok(not Adv.inDestination(Adv.get(stk)), "not the Stockades")
         outside(); Adv.onEnterWorld()
-        eq(G.dungeonKey("alcaz"), "key", "no LFGIcon: the key")
+        eq(G.dungeonKey("alcaz"), "key", "no LFGIcon: the key (outside the picker and the list, GF-002-K3)")
+        eq(G.dungeonKey("alcaz", true), "dungeon_alcaz", "GF-002-K3: the loading screen in the picker and the list")
         eq(G.dungeonKey("stk"), "dungeon_stk", "classic art unchanged")
         eq(U.destText(Adv.get(id)), "奧卡茲監獄", "row name"); eq(U.levelText("alcaz"), "48-53", "levels")
         U.openTicket()
@@ -182,7 +184,7 @@ return function(T)
         local Data, Adv = ns.AdventureData, ns.Adventure
         local want = {
             { "bfd", "黑澗深淵", "黑澗淵", 24, 32, 48 }, { "stk", "暴風城監獄", "監獄", 24, 32, 34 },
-            { "excav", "挖掘場：濕地", "挖掘場", 24, 29, nil }, { "st", "沉沒的神廟", "神廟", 50, 56, 109 },
+            { "excav", "挖掘場：濕地", "挖掘場", 24, 29, 2998 }, { "st", "沉沒的神廟", "神廟", 50, 56, 109 },
             { "sma", "血色修道院：軍械庫", "軍械庫", 32, 42, 189 },
         }
         for _, w in ipairs(want) do

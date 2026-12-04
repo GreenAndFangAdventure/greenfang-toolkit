@@ -163,6 +163,8 @@ local function newObject(kind, name)
     end
     function methods.GetVerticalScroll(self) return self._vscroll or 0 end
     function methods.IsShown(self) return self._shown end
+    -- GF-002-K3: as in the client (a texture's parent is the frame that made it).
+    function methods.GetParent(self) return self._parent end
     -- GF-011-B: like the client, shown only when every parent is shown too.
     function methods.IsVisible(self)
         local f = self
