@@ -1443,7 +1443,9 @@ end
 -- and the window is not redrawn in combat. Nothing a player can read is
 -- sent: YELL and the channel carry addon messages only (prefix GFTKP0), the
 -- whispers are addon messages too. The channel has a random name and
--- password, is taken out of every chat frame, its notices are hidden, and it
+-- password, its messages and notices are hidden by chat filters only (the
+-- chat frames' channel lists are never changed: Happy Camper 1.3.1 found
+-- that taints the chat code on Forever, GF-020-C §2e), and it
 -- is left after Live.COMM_SECONDS (or 15 s after a /reload cut the test).
 -- Privacy: player names are shown on screen only, never saved; GUIDs are
 -- saved only for NPCs and objects, cut to their parts.
@@ -1649,14 +1651,6 @@ local function channelID()
     return (type(id) == "number" and id > 0) and id or nil
 end
 
--- Take our channel out of every chat frame (GuildOS / campfires do the same).
-local function unlistChannel(name)
-    if not name or type(ChatFrame_RemoveChannel) ~= "function" then return end
-    for i = 1, (tonumber(rawget(_G, "NUM_CHAT_WINDOWS")) or 10) do
-        local f = rawget(_G, "ChatFrame" .. i)
-        if f then pcall(ChatFrame_RemoveChannel, f, name) end
-    end
-end
 
 -- Our channel's notices (join, leave, refusals): hidden in the chat frames.
 local filtersOn
@@ -1838,7 +1832,6 @@ local function sendTimer(token, tries)
         changed()
         return
     end
-    unlistChannel(m.channel)
     c.chanTimer.r = sendAddon("C2~" .. token, "CHANNEL", id)
     c.chanTimer.sent = true
     c.roster = rosterCount(id)
@@ -1871,7 +1864,6 @@ function Live.startComm()
         local ok = pcall(JoinTemporaryChannel, name, newToken())
         c.channel = ok and name or nil
         c.join = ok and "ok" or "err"
-        unlistChannel(name)
         if ok then ns.after(Live.TIMER_SEND_DELAY, function() sendTimer(token, 1) end) end
     else
         c.join = "no-api"
@@ -1908,7 +1900,6 @@ function Live.channelClick()
     if not (m and c) then return nil, "idle" end
     local id = channelID()
     if not id then c.chanClick.r = "no-channel"; changed(); return nil, "nochannel" end
-    unlistChannel(m.channel)
     c.chanClick.r = sendAddon("C1~" .. m.token, "CHANNEL", id)
     c.chanClick.sent = true
     c.roster = rosterCount(id)
@@ -1998,6 +1989,16 @@ Live.handlers.comm = function(event, ...)
     if c and mem.comm and ourChannel(...) then
         local kind = ns.str(plain((...)))
         if kind ~= "" then c.notices[kind] = (c.notices[kind] or 0) + 1 end
+        -- The notice as the client gave it (event and first text values), at most 10.
+        c.noticeText = c.noticeText or {}
+        if #c.noticeText < 10 then
+            local parts = { event }
+            for k = 1, 5 do
+                local v = select(k, ...)
+                if v ~= nil and not isSecret(v) and tostring(v) ~= "" then parts[#parts + 1] = tostring(v):sub(1, 60) end
+            end
+            c.noticeText[#c.noticeText + 1] = table.concat(parts, "|")
+        end
         changed()
     end
 end
@@ -2460,6 +2461,14 @@ function Live.commLines()
             for k, n in sortedPairs(c.notices or {}) do notices[#notices + 1] = k .. " " .. n .. " 次" end
             out[#out + 1] = "頻道名單：" .. roster .. "｜頻道：" .. (c.channel and "還在（測完自動離開）" or "已離開")
                 .. "｜伺服器通知：" .. (#notices > 0 and table.concat(notices, "、") or "沒有")
+            -- Happy Camper (GF-020-C §2e) reads NOT_ALLOWED_IN_CHANNEL as a full
+            -- channel turning newcomers away, not the server blocking addon messages.
+            local refused = false
+            for k in pairs(c.notices or {}) do if k:find("NOT_ALLOWED", 1, true) then refused = true end end
+            if refused then out[#out + 1] = "頻道可能已滿或被拒（不一定是伺服器擋）" end
+            if type(c.noticeText) == "table" and #c.noticeText > 0 then
+                out[#out + 1] = "通知原文：" .. table.concat(c.noticeText, "；")
+            end
         end
         local w = c.whisper or {}
         if w.none then
