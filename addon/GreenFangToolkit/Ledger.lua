@@ -354,11 +354,15 @@ function L:drain()
     local burst, refill = cfg.burst or 4, cfg.refill or 0.5
     if self.lastTick then self.allowance = math.min(burst, self.allowance + (now - self.lastTick) * refill) end
     self.lastTick = now
+    -- GF-001-D28 (review): time held back only by the whisper pace does not count.
+    local Sh = S()
+    local closed = Sh.whisperReady and not Sh.whisperReady(now)
     for i = #self.queue, 1, -1 do
         local item = self.queue[i]
+        local held = item.to and Sh.holdTick and Sh.holdTick(item, now, closed) or 0
         -- Review 1-3: whisper only someone heard from just now (as Share does).
-        local unwanted = item.to and now - (self.lastHeard[ns.keyName(item.to)] or 0) > Ledger.TARGET_FRESH
-        if now - item.at > (cfg.stale or 600) or unwanted then
+        local unwanted = item.to and now - held - (self.lastHeard[ns.keyName(item.to)] or 0) > Ledger.TARGET_FRESH
+        if now - held - item.at > (cfg.stale or 600) or unwanted then
             table.remove(self.queue, i); self.stats.dropped = self.stats.dropped + 1
         end
     end
@@ -379,12 +383,12 @@ function L:drain()
             end
             if not idx then break end
             local item = table.remove(self.queue, idx)
-            local r
+            local r, failed
             -- GF-001-D16: the form of their name the server has not refused.
             local target = item.to and (Share.whisperName and Share.whisperName(item.to) or item.to)
             if item.to then
                 r = ns.call(C_ChatInfo.SendAddonMessage, cfg.prefix, item.msg, "WHISPER", target)
-                if Share.whisperSent then Share.whisperSent(r, now) end
+                if Share.whisperSent and not Share.whisperSent(r, now) then failed = true end
             else
                 r = ns.call(C_ChatInfo.SendAddonMessage, cfg.prefix, item.msg, "GUILD")
             end
@@ -397,12 +401,23 @@ function L:drain()
                 self.stats.throttled = self.stats.throttled + 1
                 break
             end
-            self.allowance = self.allowance - 1
-            self.stats.sent = self.stats.sent + 1
-            self.stats.lastSentAt = now -- GF-001-D25
-            self.sentThisSession = self.sentThisSession + 1
-            -- Review 1-3: Share hides "No player named X" for names we just whispered.
-            if item.to and Share.noteWhisper then Share.noteWhisper(target, item.to) end
+            if failed then
+                -- GF-001-D28 (review): a failed whisper stays queued for after the
+                -- pause (GUILD items still go); dropped after Share.WHISPER_TRIES.
+                item.tries = (item.tries or 0) + 1
+                if item.tries < (Share.WHISPER_TRIES or 3) then
+                    table.insert(self.queue, idx, item)
+                else
+                    self.stats.dropped = self.stats.dropped + 1
+                end
+            else
+                self.allowance = self.allowance - 1
+                self.stats.sent = self.stats.sent + 1
+                self.stats.lastSentAt = now -- GF-001-D25
+                self.sentThisSession = self.sentThisSession + 1
+                -- Review 1-3: Share hides "No player named X" for names we just whispered.
+                if item.to and Share.noteWhisper then Share.noteWhisper(target, item.to) end
+            end
         end
     end
     if #self.queue > 0 then self:schedule(1 / math.max(refill, 0.05)) end

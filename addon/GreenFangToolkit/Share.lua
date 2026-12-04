@@ -107,6 +107,10 @@ Share.GONE_HIDE = 150             -- seconds a "player not found" may follow our
 -- and WHISPER_PAUSE = 0.
 Share.WHISPER_PER_MIN = 15
 Share.WHISPER_PAUSE = 60
+-- GF-001-D28 (review): a whisper whose send failed (not too fast: that one
+-- simply waits) stays queued and is tried again after the pause; after this
+-- many failed tries it is dropped.
+Share.WHISPER_TRIES = 3
 -- GF-001-D16: this realm writes names 「名字 姓氏」 (no realm). A whisper goes
 -- to the name the server itself put on that member's last message; when the
 -- server answers "No player named", the next way of writing it is tried
@@ -1071,6 +1075,18 @@ function Share.whisperSent(r, now)
     return true
 end
 
+-- GF-001-D28 (review): the time a queued whisper waits only for the whisper
+-- pace (the minute's 15 used up, or the pause) does not count towards
+-- TARGET_FRESH / STALE: those would otherwise drop what the pace holds back
+-- from a member who asked once and is quiet since. Called once per drain for
+-- each queued whisper with closed = not Share.whisperReady(now) at its start;
+-- returns the seconds held so far.
+function Share.holdTick(item, now, closed)
+    if item.checkAt and item.wasHeld then item.held = (item.held or 0) + (now - item.checkAt) end
+    item.checkAt, item.wasHeld = now, closed and true or false
+    return item.held or 0
+end
+
 -- GF-006-B2 (review 1-3): a ledger whispered name: hide its "No player named
 -- X" line like ours, and drop the ledgers' queues when it comes.
 -- GF-001-D16: whispers to one name within GONE_HIDE are counted, so each
@@ -1106,9 +1122,11 @@ drain = function()
     if lastTick then allowance = math.min(Share.ALLOWANCE, allowance + (now - lastTick) * Share.REFILL) end
     lastTick = now
     local control = 0
+    local closed = not Share.whisperReady(now) -- GF-001-D28 (review)
     for i = #queue, 1, -1 do
         local item = queue[i]
-        local stale = item.kind == "data" and now - item.at > Share.STALE
+        local held = item.to and Share.holdTick(item, now, closed) or 0
+        local stale = item.kind == "data" and now - held - item.at > Share.STALE
         -- GF-FIX-A (review 中-1): an index / catalog part / claim for someone
         -- else's request is no use once that request is two minutes old.
         local guildControl = not item.to and item.kind ~= "data"
@@ -1117,7 +1135,7 @@ drain = function()
         if reply and now - item.at > Share.CONTROL_STALE then stale = true end
         -- Whisper only someone who asked just now and is still online.
         local unwanted = item.to and (gone[item.to.a]
-            or now - (lastHeard[item.to.a] or 0) > Share.TARGET_FRESH)
+            or now - held - (lastHeard[item.to.a] or 0) > Share.TARGET_FRESH)
         if stale or unwanted then
             table.remove(queue, i); stats.dropped = stats.dropped + 1
             if item.tag then tagged[item.tag] = (tagged[item.tag] or 1) - 1 end
@@ -1140,9 +1158,10 @@ drain = function()
             if not idx then break end
             local item = queue[idx]
             local r
+            local whisperOk = true
             if item.to then
                 r = ns.call(C_ChatInfo.SendAddonMessage, Share.PREFIX, item.msg, "WHISPER", item.to.name)
-                Share.whisperSent(r, now)
+                whisperOk = Share.whisperSent(r, now)
             else
                 r = ns.call(C_ChatInfo.SendAddonMessage, Share.PREFIX, item.msg, "GUILD")
             end
@@ -1151,15 +1170,25 @@ drain = function()
                 allowance = 0; stats.throttled = stats.throttled + 1
                 break
             end
-            table.remove(queue, idx)
-            if not item.to and item.kind ~= "data" then controlQueued = math.max(0, controlQueued - 1) end
-            if item.tag then tagged[item.tag] = (tagged[item.tag] or 1) - 1 end
-            allowance = allowance - 1
-            stats.sent = stats.sent + 1
-            stats.lastSentAt = now -- GF-001-D25
-            if item.to then
-                stats.whispered = stats.whispered + 1
-                noteSentWhisper(ns.keyName(item.to.name), item.to.a)
+            if not whisperOk then
+                -- GF-001-D28 (review): a failed whisper stays queued for after
+                -- the pause (whispers now wait; GUILD items still go).
+                item.tries = (item.tries or 0) + 1
+                if item.tries >= Share.WHISPER_TRIES then
+                    table.remove(queue, idx); stats.dropped = stats.dropped + 1
+                    if item.tag then tagged[item.tag] = (tagged[item.tag] or 1) - 1 end
+                end
+            else
+                table.remove(queue, idx)
+                if not item.to and item.kind ~= "data" then controlQueued = math.max(0, controlQueued - 1) end
+                if item.tag then tagged[item.tag] = (tagged[item.tag] or 1) - 1 end
+                allowance = allowance - 1
+                stats.sent = stats.sent + 1
+                stats.lastSentAt = now -- GF-001-D25
+                if item.to then
+                    stats.whispered = stats.whispered + 1
+                    noteSentWhisper(ns.keyName(item.to.name), item.to.a)
+                end
             end
         end
     end
