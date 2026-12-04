@@ -615,3 +615,31 @@ local function onChange()
 end
 ns.Sync.onChange(onChange)
 ns.Share.onUpdate(onChange)
+
+-- GF-PROBE-2 (D-025, owner: buttons only): 「探測」 at the left of 問題回報's
+-- row opens the live probe window (Probe.Live, in Probe.lua).
+Diag.PROBE_LABEL = "探測"
+Diag.PROBE_TIP = "測外包通訊、冒險訊號、位面、營火法術；結果寫在畫面上，只存在這台電腦"
+do
+    local open = Diag.open
+    function Diag.open(...)
+        local w = open(...)
+        local L = ns.Probe and ns.Probe.Live
+        if w and L and not Diag.probeButton then
+            local b = ns.OrdersUI.textButton(w, Diag.PROBE_LABEL, function() L.ui.open() end)
+            b:SetPoint("BOTTOMLEFT", w, "BOTTOMLEFT", 20, Diag.REPORT_ROW_Y)
+            b:SetScript("OnEnter", function(self)
+                GameTooltip:SetOwner(self, "ANCHOR_TOP")
+                GameTooltip:AddLine(Diag.PROBE_TIP, 1, 1, 1, true)
+                GameTooltip:Show()
+            end)
+            b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+            -- No 問題回報 row: the text area ends above this button instead.
+            if Diag.reportURL() == "" and w.scroll then
+                w.scroll:SetPoint("BOTTOMRIGHT", w, "BOTTOMRIGHT", -40, Diag.REPORT_ROW_Y + 38)
+            end
+            Diag.probeButton = b
+        end
+        return w
+    end
+end

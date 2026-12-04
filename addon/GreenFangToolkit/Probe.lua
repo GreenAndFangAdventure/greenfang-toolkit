@@ -1422,3 +1422,1425 @@ do
         return r, why
     end
 end
+
+---------------------------------------------------------------------------
+-- GF-PROBE-2 (D-025, owner 2026-12-04: buttons only, no commands): the
+-- 「探測」 window, opened from 同步與診斷. Four live probes, each with its own
+-- 開始 / 停止 and a result written plainly on screen (for a screenshot) and
+-- kept in GreenFangToolkitDB.probe.live (this computer only: GF Sync does
+-- not read it, nothing is shared or uploaded).
+--   外包通訊 (GF-020-A §2c): an addon message by YELL, a hidden channel (one
+--     send from a button press, one from a timer; is our own echo heard?),
+--     whispers in three name forms to the target, and a receiver side.
+--   冒險訊號 (GF-021-A §3.4): ENCOUNTER_START / END, BOSS_KILL, boss target
+--     classification, GetInstanceInfo, quests 未完成 to 完成, who is nearby.
+--   位面 (GF-007-F §2e): the zone code of NPC / object GUIDs (target, mouse
+--     over, soft interact), UnitPhaseReason.
+--   營火法術 (GF-007-F §2e steps 7-9): spells cast, the kit's item spell and
+--     cooldown, when 「營火在附近」 comes and goes.
+-- Safety: off by default; the events are registered only while a probe is
+-- on and unregistered when it stops; no OnUpdate; nothing starts in combat
+-- and the window is not redrawn in combat. Nothing a player can read is
+-- sent: YELL and the channel carry addon messages only (prefix GFTKP0), the
+-- whispers are addon messages too. The channel has a random name and
+-- password, is taken out of every chat frame, its notices are hidden, and it
+-- is left after Live.COMM_SECONDS (or 15 s after a /reload cut the test).
+-- Privacy: player names are shown on screen only, never saved; GUIDs are
+-- saved only for NPCs and objects, cut to their parts.
+---------------------------------------------------------------------------
+
+local Live = {}
+Probe.Live = Live
+Live.SCHEMA = 1
+Live.PREFIX = "GFTKP0"
+Live.MAX = { adv = 60, layer = 40, fire = 20, rx = 20 }
+Live.COMM_SECONDS = 60
+Live.RECEIVE_SECONDS = 180
+Live.TIMER_SEND_DELAY = 3
+Live.LEAVE_AFTER_LOGIN = 15
+Live.AUTO_OFF = 3 * 3600 -- a probe left on stops by itself after 3 hours
+Live.KIT_ITEM = 279981   -- 營火套件 (GF-007-F §2e step 8)
+Live.FIRE_AURA = 1283391 -- 營火在附近 (CAMP_AURAS)
+Live.QUEST_MAX = 60
+Live.CHAT_TYPES = { YELL = true, CHANNEL = true, WHISPER = true } -- all this probe ever sends
+
+Live.EVENTS = {
+    comm = { "CHAT_MSG_ADDON", "CHAT_MSG_CHANNEL_NOTICE", "CHAT_MSG_CHANNEL_NOTICE_USER", "CHAT_MSG_SYSTEM" },
+    adv = { "ENCOUNTER_START", "ENCOUNTER_END", "BOSS_KILL", "PLAYER_TARGET_CHANGED", "QUEST_LOG_UPDATE",
+        "QUEST_WATCH_UPDATE", "UNIT_QUEST_LOG_CHANGED", "UI_INFO_MESSAGE", "CRITERIA_UPDATE",
+        "PLAYER_LEAVING_WORLD", "PLAYER_ENTERING_WORLD" },
+    layer = { "PLAYER_TARGET_CHANGED", "UPDATE_MOUSEOVER_UNIT", "PLAYER_SOFT_INTERACT_CHANGED", "UNIT_PHASE",
+        "ZONE_CHANGED_NEW_AREA" },
+    fire = { "UNIT_SPELLCAST_SUCCEEDED", "UNIT_AURA" },
+}
+Live.SECTIONS = { "comm", "adv", "layer", "fire" }
+-- Unit events read for the player only.
+local PLAYER_UNIT_EVENTS = { UNIT_SPELLCAST_SUCCEEDED = true, UNIT_AURA = true }
+
+-- SendAddonMessageResult (Forever 1.60.1, GF-020-A §2a).
+Live.CODES = { ["0"] = "成功", ["true"] = "成功", ["3"] = "太快", ["4"] = "不允許這種頻道", ["7"] = "頻道不對",
+    ["8"] = "頻道太快", ["11"] = "鎖定中", ["12"] = "對方不在線", ["no-api"] = "沒有這個功能", err = "出錯",
+    ["nil"] = "沒有回傳", ["no-channel"] = "還沒拿到頻道" }
+
+local mem = {}       -- this session only (names, the quest baseline, what was seen)
+local active = {}    -- section -> true while on
+local registered = {}
+local liveFrame
+
+function Live.store(existing)
+    local p = Probe.store(existing)
+    if not p then return nil end
+    if type(p.live) ~= "table" then
+        if existing then return nil end
+        p.live = {}
+    end
+    p.live.schema = Live.SCHEMA
+    return p.live
+end
+
+local function liveDB() return Live.store(true) end
+
+function Live.isOn(sec) return active[sec] == true end
+function Live.registeredEvents()
+    local out = {}
+    for e in pairs(registered) do out[#out + 1] = e end
+    table.sort(out)
+    return out
+end
+function Live.memory() return mem end
+
+local function changed()
+    local U = Live.ui
+    if U and U.isShown() then ns.coalesce("gfprobe-live", 0.5, U.refresh) end
+end
+Live.changed = changed
+
+local function dispatch(event, ...)
+    for _, sec in ipairs(Live.SECTIONS) do
+        if active[sec] then
+            for _, e in ipairs(Live.EVENTS[sec]) do
+                if e == event then
+                    local h = Live.handlers[sec]
+                    if h then pcall(h, event, ...) end
+                    break
+                end
+            end
+        end
+    end
+end
+
+-- Register exactly the events of the probes that are on.
+function Live.sync()
+    local want = {}
+    for sec, on in pairs(active) do
+        if on then for _, e in ipairs(Live.EVENTS[sec]) do want[e] = true end end
+    end
+    if not next(want) and not liveFrame then return end
+    if not liveFrame then
+        liveFrame = CreateFrame("Frame")
+        liveFrame:SetScript("OnEvent", function(_, event, ...) dispatch(event, ...) end)
+    end
+    for _, list in pairs(Live.EVENTS) do
+        for _, e in ipairs(list) do
+            if want[e] and not registered[e] then
+                local ok
+                if PLAYER_UNIT_EVENTS[e] and liveFrame.RegisterUnitEvent then
+                    ok = pcall(liveFrame.RegisterUnitEvent, liveFrame, e, "player")
+                else
+                    ok = pcall(liveFrame.RegisterEvent, liveFrame, e)
+                end
+                if ok then registered[e] = true else mem.missing = mem.missing or {}; mem.missing[e] = true end
+            elseif not want[e] and registered[e] then
+                pcall(liveFrame.UnregisterEvent, liveFrame, e)
+                registered[e] = nil
+            end
+        end
+    end
+end
+function Live.frame() return liveFrame end
+
+local function setActive(sec, on)
+    active[sec] = on and true or nil
+    Live.sync()
+end
+
+-- Events of a section this client does not have.
+local function missingOf(sec)
+    local out = {}
+    for _, e in ipairs(Live.EVENTS[sec]) do if mem.missing and mem.missing[e] then out[#out + 1] = e end end
+    return out
+end
+
+local function inInstance()
+    local ok, inside = pcall(IsInInstance)
+    return ok and inside == true
+end
+
+local function buildText()
+    local res = { pcall(GetBuildInfo) }
+    return res[1] and (tostring(plain(res[2])) .. "/" .. tostring(plain(res[5]))) or "?"
+end
+
+local function addLog(sec, entry, ring)
+    local s = liveDB()
+    local t = s and s[sec]
+    if type(t) ~= "table" then return nil end
+    t.log = t.log or {}
+    if #t.log >= Live.MAX[sec] then
+        if not ring then t.dropped = (t.dropped or 0) + 1; return nil end
+        table.remove(t.log, 1)
+    end
+    entry.at = ns.now()
+    t.log[#t.log + 1] = entry
+    changed()
+    return entry
+end
+Live.addLog = addLog
+
+local function tally(sec, key)
+    local s = liveDB()
+    local t = s and s[sec]
+    if type(t) ~= "table" then return end
+    t.counts = t.counts or {}
+    t.counts[key] = (t.counts[key] or 0) + 1
+end
+
+-- A probe left on longer than AUTO_OFF.
+local function expired(sec)
+    local s = liveDB()
+    local t = s and s[sec]
+    return type(t) == "table" and type(t.startedAt) == "number" and ns.now() - t.startedAt > Live.AUTO_OFF
+end
+
+-- GUID parts of an NPC, vehicle or object; nil for players, pets and secrets.
+function Live.guidParts(g)
+    if type(g) ~= "string" or isSecret(g) then return nil end
+    local parts = {}
+    for part in (g .. "-"):gmatch("([^-]*)-") do parts[#parts + 1] = part end
+    local kind = parts[1]
+    if kind ~= "Creature" and kind ~= "Vehicle" and kind ~= "GameObject" then return nil end
+    return { kind = kind, server = parts[3], inst = parts[4], zone = parts[5], npc = tonumber(parts[6]) or parts[6],
+        spawnLen = parts[7] and #parts[7] or 0 }
+end
+
+---------------------------------------------------------------------------
+-- 外包通訊
+---------------------------------------------------------------------------
+
+local function sendAddon(msg, chatType, target)
+    if not Live.CHAT_TYPES[chatType] then return "err" end
+    if not (C_ChatInfo and type(C_ChatInfo.SendAddonMessage) == "function") then return "no-api" end
+    local ok, r = pcall(C_ChatInfo.SendAddonMessage, Live.PREFIX, msg, chatType, target)
+    if not ok then return "err" end
+    return tostring(plain(r))
+end
+
+local function newToken()
+    local r = (math.random and math.random(0, 46655)) or (ns.now() % 46656)
+    return string.format("%x%x", ns.now() % 4096, r)
+end
+
+local function channelID()
+    local name = mem.comm and mem.comm.channel
+    if not name or type(GetChannelName) ~= "function" then return nil end
+    local ok, id = pcall(GetChannelName, name)
+    id = ok and plain(id) or nil
+    return (type(id) == "number" and id > 0) and id or nil
+end
+
+-- Take our channel out of every chat frame (GuildOS / campfires do the same).
+local function unlistChannel(name)
+    if not name or type(ChatFrame_RemoveChannel) ~= "function" then return end
+    for i = 1, (tonumber(rawget(_G, "NUM_CHAT_WINDOWS")) or 10) do
+        local f = rawget(_G, "ChatFrame" .. i)
+        if f then pcall(ChatFrame_RemoveChannel, f, name) end
+    end
+end
+
+-- Our channel's notices (join, leave, refusals): hidden in the chat frames.
+local filtersOn
+local function ourChannel(...)
+    local name = mem.hideName
+    if not name then return false end
+    for i = 1, 9 do
+        local v = select(i, ...)
+        if type(v) == "string" and not isSecret(v) and v:lower():find(name, 1, true) then return true end
+    end
+    return false
+end
+Live.ourChannel = ourChannel
+local function installFilters()
+    if filtersOn or type(ChatFrame_AddMessageEventFilter) ~= "function" then return end
+    filtersOn = true
+    local function filter(_, _, ...) return ourChannel(...) end
+    for _, e in ipairs({ "CHAT_MSG_CHANNEL_NOTICE", "CHAT_MSG_CHANNEL_NOTICE_USER", "CHAT_MSG_CHANNEL" }) do
+        pcall(ChatFrame_AddMessageEventFilter, e, filter)
+    end
+end
+
+local function leaveChannel(name)
+    if not name then return end
+    if type(LeaveChannelByName) == "function" then pcall(LeaveChannelByName, name) end
+    local s = liveDB()
+    if s and type(s.comm) == "table" and s.comm.channel == name then s.comm.channel = nil; s.comm.left = true end
+end
+
+local function rosterCount(id)
+    local fn = type(C_ChatInfo) == "table" and C_ChatInfo.GetChannelRosterInfo
+    if type(fn) ~= "function" then return "no-api" end
+    local n = 0
+    for i = 1, 50 do
+        local ok, name = pcall(fn, id, i)
+        if not ok or name == nil then break end
+        n = n + 1
+    end
+    return n
+end
+
+-- Every way the client writes the target's name (screen only, never saved).
+local function targetNames()
+    local out = {}
+    local function add(n)
+        n = ns.str(plain(n))
+        if n ~= "" then out[#out + 1] = n end
+    end
+    local okN, n, realm = pcall(UnitName, "target")
+    if okN then add(n) end
+    if type(GetUnitName) == "function" then local ok, v = pcall(GetUnitName, "target", true); if ok then add(v) end end
+    local okG, guid = pcall(UnitGUID, "target")
+    guid = okG and plain(guid) or nil
+    if guid and ns.Data and ns.Data.fullName then add(ns.Data.fullName(guid)) end
+    if guid and type(GetPlayerInfoByGUID) == "function" then
+        local ok, _, _, _, _, _, gname, grealm = pcall(GetPlayerInfoByGUID, guid)
+        if ok then
+            add(gname)
+            if realm == nil or realm == "" then realm = plain(grealm) end
+        end
+    end
+    return out, ns.str(plain(realm))
+end
+
+-- The three ways to write a name: 1 名字, 2 名字 姓氏, 3 名字 姓氏-伺服器.
+Live.FORM_LABELS = { "只有名字", "名字 姓氏", "名字 姓氏-伺服器" }
+function Live.whisperForms(list, realm)
+    local first, spaced, listRealm
+    for _, n in ipairs(list) do
+        local bare = n:match("^([^-]+)") or n
+        -- (a plain space only: %s also takes bytes inside some CJK characters)
+        first = first or bare:match("^([^ ]+)")
+        if not spaced and bare:find(" ", 1, true) then spaced = bare end
+        listRealm = listRealm or n:match("^[^-]+%-(.+)$")
+    end
+    realm = ns.str(realm)
+    if realm == "" then realm = ns.str(listRealm) end
+    if realm == "" then realm = ns.str(ns.realm and ns.realm() or "") end
+    return { first, spaced, (spaced and realm ~= "") and (spaced .. "-" .. realm) or nil }
+end
+
+local function targetIsOtherPlayer()
+    local okE, e = pcall(UnitExists, "target")
+    local okP, p = pcall(UnitIsPlayer, "target")
+    if not (okE and e and okP and p) then return false end
+    if type(UnitIsUnit) == "function" then
+        local ok, me = pcall(UnitIsUnit, "target", "player")
+        if ok and me then return false end
+    end
+    return true
+end
+
+-- The not-found system line ("No player named X is currently playing.").
+local notFoundPattern
+local function notFoundName(text)
+    if not notFoundPattern then
+        local fmt = type(ERR_CHAT_PLAYER_NOT_FOUND_S) == "string" and ERR_CHAT_PLAYER_NOT_FOUND_S
+            or "No player named '%s' is currently playing."
+        local i, j = fmt:find("%s", 1, true)
+        if not i then return nil end
+        local function lit(x) return (x:gsub("[%^%$%(%)%%%.%[%]%*%+%-%?]", "%%%0")) end
+        notFoundPattern = "^" .. lit(fmt:sub(1, i - 1)) .. "(.+)" .. lit(fmt:sub(j + 1)) .. "$"
+    end
+    return ns.str(text):match(notFoundPattern)
+end
+
+-- How a sender is written, without the name itself.
+function Live.nameShape(n)
+    n = ns.str(n)
+    if n == "" then return "空白" end
+    local bare, realm = n:match("^([^-]+)%-(.+)$")
+    bare = bare or n
+    local s = bare:find(" ", 1, true) and "名字 姓氏" or "名字"
+    if realm then s = s .. "-伺服器" end
+    return s
+end
+
+local function isSelf(sender)
+    if ns.Comm and ns.Comm.isSelf then
+        local ok, v = pcall(ns.Comm.isSelf, sender)
+        if ok then return v and true or false end
+    end
+    local okN, own = pcall(UnitName, "player")
+    return okN and own ~= nil and (ns.str(sender):match("^([^-]+)") or "") == own
+end
+
+local function comm() local s = liveDB(); return s and s.comm end
+
+local function sendTimer(token, tries)
+    local m = mem.comm
+    if not m or m.token ~= token then return end
+    local c = comm()
+    if not c then return end
+    local id = channelID()
+    if not id then
+        if tries < 3 then ns.after(Live.TIMER_SEND_DELAY, function() sendTimer(token, tries + 1) end)
+        else c.chanTimer.r = "no-channel" end
+        changed()
+        return
+    end
+    unlistChannel(m.channel)
+    c.chanTimer.r = sendAddon("C2~" .. token, "CHANNEL", id)
+    c.chanTimer.sent = true
+    c.roster = rosterCount(id)
+    changed()
+end
+
+-- 開始 (the side that sends).
+function Live.startComm()
+    if Probe.inCombat() then return nil, "combat" end
+    if inInstance() then return nil, "instance" end
+    if mem.comm then return nil, "running" end
+    local s = Live.store()
+    if not s then return nil, "nodb" end
+    if ns.Comm and ns.Comm.registerPrefix then ns.Comm.registerPrefix(Live.PREFIX) end
+    local token = newToken()
+    local c = { at = ns.now(), build = buildText(), running = true, notices = {},
+        yell = {}, chanClick = {}, chanTimer = {}, whisper = {} }
+    s.comm = c
+    mem.comm = { token = token, forms = {} }
+    mem.lastForms = mem.comm.forms -- screen only
+    setActive("comm", true)
+    -- 1 YELL (an addon message: nobody sees any text).
+    c.yell.r = sendAddon("Y~" .. token, "YELL")
+    c.yell.sent = true
+    -- 2 a hidden channel with a random name and password.
+    if type(JoinTemporaryChannel) == "function" then
+        local name = "GFTKP" .. token
+        mem.comm.channel, mem.hideName = name, name:lower()
+        installFilters()
+        local ok = pcall(JoinTemporaryChannel, name, newToken())
+        c.channel = ok and name or nil
+        c.join = ok and "ok" or "err"
+        unlistChannel(name)
+        if ok then ns.after(Live.TIMER_SEND_DELAY, function() sendTimer(token, 1) end) end
+    else
+        c.join = "no-api"
+    end
+    -- 3 whispers in three forms to the target (another player).
+    if targetIsOtherPlayer() then
+        local list, realm = targetNames()
+        local forms = Live.whisperForms(list, realm)
+        for i = 1, 3 do
+            local n = forms[i]
+            local w = { form = Live.FORM_LABELS[i] }
+            if n then
+                w.r = sendAddon("W" .. i .. "~" .. token, "WHISPER", n)
+                w.sent = true
+                mem.comm.forms[i] = n
+            else
+                w.skip = "noname"
+            end
+            c.whisper[i] = w
+        end
+    else
+        c.whisper.none = "notarget"
+    end
+    ns.after(Live.COMM_SECONDS, function() Live.finishComm(token) end)
+    changed()
+    return c
+end
+
+-- 頻道送: the send from a button press (the channel is joined by then).
+function Live.channelClick()
+    local m, c = mem.comm, comm()
+    if not (m and c) then return nil, "idle" end
+    local id = channelID()
+    if not id then c.chanClick.r = "no-channel"; changed(); return nil, "nochannel" end
+    unlistChannel(m.channel)
+    c.chanClick.r = sendAddon("C1~" .. m.token, "CHANNEL", id)
+    c.chanClick.sent = true
+    c.roster = rosterCount(id)
+    changed()
+    return true
+end
+
+function Live.finishComm(token)
+    local m = mem.comm
+    if not m or (token and m.token ~= token) then return end
+    local c = comm()
+    leaveChannel(m.channel)
+    mem.comm = nil
+    if c then c.running = false; c.endedAt = ns.now() end
+    if not mem.rx then setActive("comm", false) end
+    changed()
+end
+function Live.stopComm() Live.finishComm(nil) end
+function Live.commRunning() return mem.comm ~= nil end
+function Live.receiving() return mem.rx ~= nil end
+
+-- 接收 (the second character): listen RECEIVE_SECONDS, answer whispers once.
+function Live.startReceive()
+    if Probe.inCombat() then return nil, "combat" end
+    local s = Live.store()
+    if not s then return nil, "nodb" end
+    if ns.Comm and ns.Comm.registerPrefix then ns.Comm.registerPrefix(Live.PREFIX) end
+    local token = newToken()
+    mem.rx = { token = token, untilAt = ns.now() + Live.RECEIVE_SECONDS, replied = {}, senders = {} }
+    mem.rxSenders = mem.rx.senders -- screen only
+    s.rx = { at = ns.now(), untilAt = mem.rx.untilAt, build = buildText(), got = {} }
+    setActive("comm", true)
+    ns.after(Live.RECEIVE_SECONDS, function() Live.stopReceive(token) end)
+    changed()
+    return s.rx
+end
+function Live.stopReceive(token)
+    if not mem.rx or (token and mem.rx.token ~= token) then return end
+    mem.rx = nil
+    local s = liveDB()
+    if s and type(s.rx) == "table" then s.rx.endedAt = ns.now() end
+    if not mem.comm then setActive("comm", false) end
+    changed()
+end
+
+local function onAddon(prefix, text, chatType, sender)
+    if prefix ~= Live.PREFIX then return end
+    local kind, token = ns.str(text):match("^(%w+)~(%w+)$")
+    if not kind then return end
+    local me = isSelf(sender)
+    local m, c = mem.comm, comm()
+    if m and c and token == m.token then
+        if me then
+            if kind == "Y" then c.yell.echo = true
+            elseif kind == "C1" then c.chanClick.echo = true
+            elseif kind == "C2" then c.chanTimer.echo = true end
+        elseif kind == "R" then
+            c.reply = Live.nameShape(sender)
+            m.replyFrom = sender
+        end
+    end
+    local rx, s = mem.rx, liveDB()
+    if rx and not me and s and type(s.rx) == "table" and ns.now() <= rx.untilAt and kind ~= "R" then
+        local got = s.rx.got
+        if #got < Live.MAX.rx then
+            local e = { kind = kind, chatType = ns.str(chatType), shape = Live.nameShape(sender), at = ns.now() }
+            got[#got + 1] = e
+            rx.senders[#got] = sender
+            if kind:match("^W%d$") and not rx.replied[token] then
+                rx.replied[token] = true
+                e.reply = sendAddon("R~" .. token, "WHISPER", sender)
+            end
+        end
+    end
+    changed()
+end
+
+Live.handlers = {}
+Live.handlers.comm = function(event, ...)
+    if event == "CHAT_MSG_ADDON" then return onAddon(...) end
+    local c = comm()
+    if event == "CHAT_MSG_SYSTEM" then
+        local n = notFoundName((...))
+        if n and mem.comm and c then
+            for i, f in pairs(mem.comm.forms) do
+                if ns.keyName(f) == ns.keyName(n) and c.whisper[i] then c.whisper[i].notFound = true end
+            end
+            changed()
+        end
+        return
+    end
+    -- Notices of our channel: what the server said (refusals come here).
+    if c and mem.comm and ourChannel(...) then
+        local kind = ns.str(plain((...)))
+        if kind ~= "" then c.notices[kind] = (c.notices[kind] or 0) + 1 end
+        changed()
+    end
+end
+
+---------------------------------------------------------------------------
+-- 冒險訊號
+---------------------------------------------------------------------------
+
+local function instanceInfo()
+    local res = { pcall(GetInstanceInfo) }
+    if not res[1] then return nil end
+    local out = {}
+    for i = 2, 9 do out[#out + 1] = tostring(plain(res[i])) end
+    return table.concat(out, "/")
+end
+Live.instanceInfo = instanceInfo
+
+local function mapOf(unit)
+    local ok, id = call("C_Map.GetBestMapForUnit", unit)
+    return ok and plain(id) or nil
+end
+
+local function yes(v) if v == nil then return nil end return v and true or false end
+
+-- Party members near me: no names, no GUIDs.
+function Live.nearby()
+    local out = {}
+    local myMap = mapOf("player")
+    for i = 1, 4 do
+        local u = "party" .. i
+        local okE, e = pcall(UnitExists, u)
+        if okE and e then
+            local function v(fn)
+                local ok, r = call(fn, u)
+                if not ok then return nil end
+                return yes(plain(r))
+            end
+            local m = mapOf(u)
+            local same
+            if m ~= nil and myMap ~= nil then same = m == myMap end
+            out[#out + 1] = { u = u, visible = v("UnitIsVisible"), inRange = v("UnitInRange"),
+                connected = v("UnitIsConnected"), sameMap = same }
+        end
+    end
+    return out
+end
+
+local function complete(v) return v == 1 or v == true end
+
+-- questID -> { c = complete, legacy = GetQuestLogTitle's complete value, title }.
+local function readQuests()
+    local out, n = {}, 0
+    local okN, shown = call("C_QuestLog.GetNumQuestLogEntries")
+    if not okN then okN, shown = call("GetNumQuestLogEntries") end
+    shown = okN and plain(shown) or 0
+    if type(shown) ~= "number" then shown = 0 end
+    for i = 1, math.min(shown, Live.QUEST_MAX) do
+        local id, c, title
+        local okI, info = call("C_QuestLog.GetInfo", i)
+        if okI and type(info) == "table" and not isSecret(info) and not info.isHeader then
+            id, c, title = plain(info.questID), complete(plain(info.isComplete)), plain(info.title)
+        end
+        -- GetQuestLogTitle: title, level, tag, isHeader, collapsed, isComplete, frequency, questID.
+        local res = { call("GetQuestLogTitle", i) }
+        local legacy
+        if res[1] and not res[5] then
+            legacy = plain(res[7])
+            id = id or plain(res[9])
+            title = title or plain(res[2])
+            if c == nil then c = complete(legacy) end
+        end
+        if type(id) == "number" and id > 0 then
+            out[id] = { c = c and true or false, legacy = legacy, title = title }
+            n = n + 1
+        end
+    end
+    return out, n
+end
+Live.readQuests = readQuests
+
+local function inTransit()
+    return mem.transit == true or (mem.transitUntil ~= nil and ns.now() < mem.transitUntil)
+end
+
+local function compareQuests()
+    if not active.adv then return end
+    if Probe.inCombat() then ns.after(2, function() ns.coalesce("gfprobe-quest", 1, compareQuests) end); return end
+    local cur, n = readQuests()
+    local base = mem.baseline
+    if not base then
+        mem.baseline = cur
+        addLog("adv", { e = "BASE", n = n, transit = inTransit() or nil })
+        return
+    end
+    for id, q in pairs(cur) do
+        local prev = base[id]
+        if prev and not prev.c and q.c then
+            addLog("adv", { e = "DONE", q = id, title = q.title, legacy = q.legacy ~= nil and tostring(q.legacy) or nil,
+                order = table.concat(mem.order or {}, ","), info = mem.lastInfo, near = Live.nearby(),
+                transit = inTransit() or nil })
+        elseif prev and prev.c and not q.c then
+            if inTransit() then
+                q.c = true -- Questie: while loading the client says 未完成; keep 完成
+                addLog("adv", { e = "UNDONE", q = id, title = q.title, ignored = true })
+            else
+                addLog("adv", { e = "UNDONE", q = id, title = q.title })
+            end
+        end
+    end
+    mem.baseline = cur
+    mem.order = {}
+end
+Live.compareQuests = compareQuests
+
+local function order(event)
+    mem.order = mem.order or {}
+    if #mem.order >= 8 then table.remove(mem.order, 1) end
+    mem.order[#mem.order + 1] = event
+end
+
+local BOSS_CLASS = { worldboss = true, elite = true, rareelite = true, rare = true }
+
+Live.handlers.adv = function(event, a1, a2, a3, a4, a5)
+    if expired("adv") then return Live.setAdv(false) end
+    tally("adv", event)
+    if event == "ENCOUNTER_START" then
+        addLog("adv", { e = event, id = plain(a1), name = plain(a2), diff = plain(a3), size = plain(a4), inst = instanceInfo() })
+    elseif event == "ENCOUNTER_END" then
+        addLog("adv", { e = event, id = plain(a1), name = plain(a2), diff = plain(a3), size = plain(a4),
+            success = plain(a5), inst = instanceInfo(), near = Live.nearby() })
+    elseif event == "BOSS_KILL" then
+        addLog("adv", { e = event, id = plain(a1), name = plain(a2), inst = instanceInfo() })
+    elseif event == "PLAYER_TARGET_CHANGED" then
+        local okE, e = pcall(UnitExists, "target")
+        local okP, p = pcall(UnitIsPlayer, "target")
+        if not (okE and e) or (okP and p) then return end
+        local okC, cls = call("UnitClassification", "target")
+        local okL, lvl = call("UnitLevel", "target")
+        cls, lvl = okC and plain(cls) or nil, okL and plain(lvl) or nil
+        if not (BOSS_CLASS[cls] or lvl == -1) then return end
+        local okG, g = pcall(UnitGUID, "target")
+        local parts = okG and Live.guidParts(g) or nil
+        local key = parts and tostring(parts.npc) or (tostring(cls) .. tostring(lvl))
+        mem.bossSeen = mem.bossSeen or {}
+        if mem.bossSeen[key] then return end
+        mem.bossSeen[key] = true
+        addLog("adv", { e = "BOSS_TARGET", cls = cls, level = lvl, npc = parts and parts.npc, kind = parts and parts.kind,
+            inst = instanceInfo() })
+    elseif event == "QUEST_LOG_UPDATE" then
+        order(event)
+        ns.coalesce("gfprobe-quest", 1, compareQuests)
+    elseif event == "QUEST_WATCH_UPDATE" or event == "CRITERIA_UPDATE" then
+        order(event)
+    elseif event == "UNIT_QUEST_LOG_CHANGED" then
+        if a1 == "player" then order(event) end
+    elseif event == "UI_INFO_MESSAGE" then
+        local msg = plain(a2)
+        if type(msg) == "string" then mem.lastInfo = msg:sub(1, 60); order(event) end
+    elseif event == "PLAYER_LEAVING_WORLD" then
+        mem.transit = true
+        addLog("adv", { e = event })
+    elseif event == "PLAYER_ENTERING_WORLD" then
+        mem.transit = false
+        mem.transitUntil = ns.now() + 5
+        addLog("adv", { e = event, login = plain(a1), reload = plain(a2) })
+    end
+end
+
+function Live.setAdv(on)
+    local s = Live.store(not on)
+    if not s then return nil end
+    if on then
+        if Probe.inCombat() then return nil, "combat" end
+        s.adv = { on = true, startedAt = ns.now(), build = buildText(), log = {}, counts = {} }
+        mem.baseline, mem.bossSeen, mem.order, mem.lastInfo = nil, nil, nil, nil
+        setActive("adv", true)
+        s.adv.missing = missingOf("adv")
+        ns.coalesce("gfprobe-quest", 1, compareQuests) -- the baseline
+    else
+        if type(s.adv) == "table" then s.adv.on = false; s.adv.stoppedAt = ns.now() end
+        setActive("adv", false)
+        mem.baseline = nil
+    end
+    changed()
+    return s.adv
+end
+
+---------------------------------------------------------------------------
+-- 位面
+---------------------------------------------------------------------------
+
+local function layerGuid(src, g)
+    if Probe.inCombat() or inInstance() then tally("layer", "skipped"); return end
+    if g ~= nil and isSecret(g) then
+        if not mem.layerSecret then mem.layerSecret = true; addLog("layer", { e = "SECRET", src = src }) end
+        return
+    end
+    local parts = Live.guidParts(g)
+    if not parts then return end
+    local key = tostring(parts.zone) .. ":" .. tostring(parts.npc)
+    mem.layerSeen = mem.layerSeen or {}
+    if mem.layerSeen[key] then return end
+    mem.layerSeen[key] = true
+    local entry = { e = "NPC", src = src, kind = parts.kind, server = parts.server, inst = parts.inst,
+        zone = parts.zone, npc = parts.npc, spawnLen = parts.spawnLen, map = mapOf("player") }
+    if src ~= "soft" then
+        local ok, sec = call("C_Secrets.ShouldUnitIdentityBeSecret", src)
+        entry.secretFlag = ok and tostring(plain(sec)) or nil
+    end
+    addLog("layer", entry)
+end
+
+Live.handlers.layer = function(event, a1, a2)
+    if expired("layer") then return Live.setLayer(false) end
+    if event == "PLAYER_TARGET_CHANGED" then
+        local ok, g = pcall(UnitGUID, "target")
+        if ok then layerGuid("target", g) end
+    elseif event == "UPDATE_MOUSEOVER_UNIT" then
+        local ok, g = pcall(UnitGUID, "mouseover")
+        if ok then layerGuid("mouseover", g) end
+    elseif event == "PLAYER_SOFT_INTERACT_CHANGED" then
+        layerGuid("soft", a2)
+    elseif event == "UNIT_PHASE" then
+        local u = ns.str(a1)
+        if u:match("^party%d$") or u:match("^raid%d+$") then
+            local ok, r = call("UnitPhaseReason", u)
+            addLog("layer", { e = "PHASE", u = u, reason = ok and tostring(plain(r)) or "nofn" })
+        end
+    elseif event == "ZONE_CHANGED_NEW_AREA" then
+        addLog("layer", { e = "ZONE", map = mapOf("player") })
+    end
+end
+
+function Live.setLayer(on)
+    local s = Live.store(not on)
+    if not s then return nil end
+    if on then
+        if Probe.inCombat() then return nil, "combat" end
+        s.layer = { on = true, startedAt = ns.now(), build = buildText(), log = {}, counts = {} }
+        mem.layerSeen, mem.layerSecret = nil, nil
+        setActive("layer", true)
+        s.layer.missing = missingOf("layer")
+        local ok, g = pcall(UnitGUID, "target")
+        if ok then layerGuid("target", g) end
+    else
+        if type(s.layer) == "table" then s.layer.on = false; s.layer.stoppedAt = ns.now() end
+        setActive("layer", false)
+    end
+    changed()
+    return s.layer
+end
+
+---------------------------------------------------------------------------
+-- 營火法術
+---------------------------------------------------------------------------
+
+local function kit()
+    local k = { item = Live.KIT_ITEM }
+    local okS, name, id = call("C_Item.GetItemSpell", Live.KIT_ITEM)
+    if not okS then okS, name, id = call("GetItemSpell", Live.KIT_ITEM) end
+    k.spell = okS and tostring(plain(name)) or name -- "nil" (no function) / "err"
+    k.spellID = okS and plain(id) or nil
+    local okC, start, dur = call("C_Item.GetItemCooldown", Live.KIT_ITEM)
+    if not okC then okC, start, dur = call("GetItemCooldown", Live.KIT_ITEM) end
+    start, dur = okC and plain(start) or nil, okC and plain(dur) or nil
+    local now = clock()
+    if type(start) == "number" and type(dur) == "number" then
+        k.cdLeft = (dur > 0 and now) and math.max(0, math.floor(start + dur - now)) or 0
+    end
+    local okN, n = call("C_Item.GetItemCount", Live.KIT_ITEM)
+    if not okN then okN, n = call("GetItemCount", Live.KIT_ITEM) end
+    k.count = okN and plain(n) or nil
+    return k
+end
+Live.kit = kit
+
+local function hasFireAura()
+    local ok, a = call("C_UnitAuras.GetPlayerAuraBySpellID", Live.FIRE_AURA)
+    if not ok then return nil end
+    return a ~= nil
+end
+
+local function campLike(id, name)
+    for _, s in ipairs(Probe.CAMP_SPELLS) do if s.id == id then return true end end
+    -- placing a basic / skilled / expert campfire (CampfireBuddy; GF-007-F §1, §2e step 8)
+    if id == 1307227 or id == 1307252 or id == 1307237 then return true end
+    name = ns.str(name)
+    return name:find("營火", 1, true) ~= nil or name:find("篝火", 1, true) ~= nil or name:find("營地", 1, true) ~= nil
+end
+
+local function checkAura()
+    if not active.fire or Probe.inCombat() then return end
+    local has = hasFireAura()
+    if has == nil or has == mem.fireAura then return end
+    mem.fireAura = has
+    addLog("fire", { e = has and "AURA_ON" or "AURA_OFF",
+        since = mem.lastCampCast and (ns.now() - mem.lastCampCast) or nil }, true)
+end
+
+Live.handlers.fire = function(event, unit, _, spellID)
+    if expired("fire") then return Live.setFire(false) end
+    if unit ~= "player" then return end
+    if event == "UNIT_SPELLCAST_SUCCEEDED" then
+        local id = plain(spellID)
+        local okN, name = call("C_Spell.GetSpellName", id)
+        name = okN and plain(name) or nil
+        local camp = campLike(id, name)
+        addLog("fire", { e = "CAST", id = id, name = name, camp = camp or nil }, true)
+        if camp then
+            mem.lastCampCast = ns.now()
+            ns.after(1, function()
+                local s = liveDB()
+                if active.fire and s and type(s.fire) == "table" then s.fire.kitAfter = kit(); changed() end
+            end)
+        end
+    elseif event == "UNIT_AURA" then
+        ns.coalesce("gfprobe-aura", 1, checkAura)
+    end
+end
+
+function Live.setFire(on)
+    local s = Live.store(not on)
+    if not s then return nil end
+    if on then
+        if Probe.inCombat() then return nil, "combat" end
+        s.fire = { on = true, startedAt = ns.now(), build = buildText(), log = {}, kit = kit() }
+        mem.fireAura, mem.lastCampCast = hasFireAura(), nil
+        s.fire.auraAtStart = mem.fireAura
+        setActive("fire", true)
+        s.fire.missing = missingOf("fire")
+    else
+        if type(s.fire) == "table" then s.fire.on = false; s.fire.stoppedAt = ns.now() end
+        setActive("fire", false)
+    end
+    changed()
+    return s.fire
+end
+
+---------------------------------------------------------------------------
+-- Stop everything; 清除探測紀錄; after a /reload
+---------------------------------------------------------------------------
+
+function Live.stopAll()
+    if mem.comm then Live.finishComm(nil) end
+    if mem.rx then Live.stopReceive(nil) end
+    local s = liveDB()
+    for _, sec in ipairs({ "adv", "layer", "fire" }) do
+        if active[sec] then
+            if s and type(s[sec]) == "table" then s[sec].on = false; s[sec].stoppedAt = ns.now() end
+            active[sec] = nil
+        end
+    end
+    Live.sync()
+end
+
+-- Everything off and the saved results gone (the channel is left first).
+function Live.clear()
+    Live.stopAll()
+    local p = ns.db and ns.db.probe
+    if type(p) == "table" then p.live = nil end
+    local hide = mem.hideName
+    mem = { missing = mem.missing, hideName = hide }
+    changed()
+end
+
+-- A /reload or logout cut a test: leave the channel 15 s after login and
+-- mark the test cut; the probes that were on carry on (until AUTO_OFF).
+function Live.onLogin()
+    local s = liveDB()
+    if not s then return end
+    local c = s.comm
+    if type(c) == "table" then
+        if c.running then c.running = false; c.cut = true end
+        local name = c.channel
+        if name then
+            mem.hideName = name:lower()
+            installFilters()
+            ns.after(Live.LEAVE_AFTER_LOGIN, function() leaveChannel(name) end)
+        end
+    end
+    if type(s.rx) == "table" and not s.rx.endedAt then s.rx.endedAt = ns.now(); s.rx.cut = true end
+    for _, sec in ipairs({ "adv", "layer", "fire" }) do
+        local t = s[sec]
+        if type(t) == "table" and t.on then
+            if expired(sec) then t.on = false; t.stoppedAt = ns.now()
+            else active[sec] = true end
+        end
+    end
+    Live.sync()
+end
+
+do
+    local f = CreateFrame("Frame")
+    f:RegisterEvent("PLAYER_LOGIN")
+    f:SetScript("OnEvent", function(self)
+        self:UnregisterEvent("PLAYER_LOGIN")
+        ns.after(1, function() pcall(Live.onLogin) end)
+    end)
+end
+
+---------------------------------------------------------------------------
+-- What the window says (plain words; also the copy text)
+---------------------------------------------------------------------------
+
+local function codeText(r)
+    if r == nil then return "沒送" end
+    local m = Live.CODES[tostring(r)]
+    return "遊戲回 " .. tostring(r) .. (m and ("（" .. m .. "）") or "")
+end
+Live.codeText = codeText
+
+local function when(t)
+    if type(t) ~= "number" then return "?" end
+    return ns.localTime and ns.localTime(t) or tostring(t)
+end
+local function yn(v) return v == true and "是" or v == false and "否" or "不明" end
+local function left(untilAt) return math.max(0, math.floor((untilAt or 0) - ns.now())) end
+
+Live.KIND_TEXT = { Y = "喊", C1 = "隱藏頻道（按鈕送）", C2 = "隱藏頻道（計時器送）", W1 = "密語（只有名字）",
+    W2 = "密語（名字 姓氏）", W3 = "密語（名字 姓氏-伺服器）" }
+
+local function chanText(c, t, hint)
+    local s
+    if t.echo then s = "通（聽到自己的回音）"
+    elseif not t.sent then s = c.running and hint or "沒測"
+    elseif c.running then s = "已送出，等回音中"
+    else s = "不通（沒有回音）" end
+    if t.r ~= nil then s = s .. "，" .. codeText(t.r) end
+    return s
+end
+
+function Live.commLines()
+    local s = liveDB() or {}
+    local c, rx = s.comm, s.rx
+    local out, big = {}, nil
+    if mem.comm and type(c) == "table" then
+        big = string.format("外包通訊：測試中，剩 %d 秒", left((c.at or 0) + Live.COMM_SECONDS))
+    elseif type(c) == "table" then
+        big = "外包通訊：" .. when(c.endedAt or c.at) .. " 測完" .. (c.cut and "（被重新載入打斷）" or "")
+    else
+        big = "外包通訊：還沒測"
+    end
+    if type(c) == "table" then
+        local y = c.yell or {}
+        local yv
+        if y.echo then yv = "通（聽到自己的回音）"
+        elseif tostring(y.r) == "4" then yv = "不通"
+        elseif c.running then yv = "等回音中"
+        else yv = "沒聽到回音（看接收方有沒有收到）" end
+        out[#out + 1] = "1 喊（YELL）：" .. yv .. "，" .. codeText(y.r)
+        if c.join == "no-api" then
+            out[#out + 1] = "2 隱藏頻道：這個用戶端沒有加入頻道的功能"
+        elseif c.join == "err" then
+            out[#out + 1] = "2 隱藏頻道：加入失敗"
+        else
+            out[#out + 1] = "2 隱藏頻道（按鈕送）：" .. chanText(c, c.chanClick or {}, "請按「頻道送」")
+            out[#out + 1] = "3 隱藏頻道（計時器送）：" .. chanText(c, c.chanTimer or {}, "幾秒後自動送")
+            local roster = type(c.roster) == "number" and (c.roster .. " 人") or c.roster == "no-api" and "沒有讀名單的功能" or "還沒讀"
+            local notices = {}
+            for k, n in sortedPairs(c.notices or {}) do notices[#notices + 1] = k .. " " .. n .. " 次" end
+            out[#out + 1] = "頻道名單：" .. roster .. "｜頻道：" .. (c.channel and "還在（測完自動離開）" or "已離開")
+                .. "｜伺服器通知：" .. (#notices > 0 and table.concat(notices, "、") or "沒有")
+        end
+        local w = c.whisper or {}
+        if w.none then
+            out[#out + 1] = "4 密語：沒測。要測請先點選另一位玩家當目標，再按「開始」。"
+        else
+            local forms = mem.lastForms or {}
+            for i = 1, 3 do
+                local x = w[i]
+                if x then
+                    local name = forms[i] and ("「" .. forms[i] .. "」") or ""
+                    out[#out + 1] = string.format("4-%d 密語（%s%s）：%s", i, x.form or "?", name,
+                        x.skip and "沒測（讀不到這種寫法）" or (codeText(x.r) .. (x.notFound and "，跳出「找不到玩家」" or "")))
+                end
+            end
+            out[#out + 1] = "對方回覆：" .. (c.reply and ("收到（對方名字寫成 " .. c.reply .. "）")
+                or c.running and "等待中（對方要先按「接收」）" or "沒收到")
+        end
+    end
+    if mem.rx or type(rx) == "table" then
+        local got = type(rx) == "table" and rx.got or {}
+        out[#out + 1] = string.format("接收：%s，收到 %d 則", mem.rx and string.format("等待中，剩 %d 秒", left(mem.rx.untilAt))
+            or ("已結束" .. ((type(rx) == "table" and rx.cut) and "（被重新載入打斷）" or "")), #got)
+        local senders = mem.rxSenders or {}
+        for i, e in ipairs(got) do
+            out[#out + 1] = string.format("收到 %s（%s），寄件人寫成「%s」%s", Live.KIND_TEXT[e.kind] or tostring(e.kind),
+                tostring(e.chatType), senders[i] or e.shape or "?", e.reply and ("，已回覆，" .. codeText(e.reply)) or "")
+        end
+    end
+    if type(c) ~= "table" and type(rx) ~= "table" then
+        out[#out + 1] = "一個人：直接按「開始」，測喊和隱藏頻道。"
+        out[#out + 1] = "兩個人：請另一位也打開這頁、按「接收」；你點選他當目標，再按「開始」。"
+    end
+    return big, out
+end
+
+local function nearText(list)
+    if type(list) ~= "table" then return "" end
+    if #list == 0 then return "｜附近：沒有隊友" end
+    local parts = {}
+    for _, p in ipairs(list) do
+        parts[#parts + 1] = string.format("%s 看得到 %s、40 碼內 %s、在線 %s、同地圖 %s", p.u, yn(p.visible), yn(p.inRange),
+            yn(p.connected), yn(p.sameMap))
+    end
+    return "｜附近：" .. table.concat(parts, "；")
+end
+
+local function advEntry(e)
+    local t, k = when(e.at), e.e
+    local s
+    if k == "ENCOUNTER_START" then
+        s = string.format("首領戰開始 #%s「%s」難度 %s 人數 %s｜副本 %s", tostring(e.id), tostring(e.name), tostring(e.diff),
+            tostring(e.size), tostring(e.inst))
+    elseif k == "ENCOUNTER_END" then
+        s = string.format("首領戰結束 #%s「%s」%s｜副本 %s", tostring(e.id), tostring(e.name),
+            e.success == 1 and "擊殺" or ("沒打倒（" .. tostring(e.success) .. "）"), tostring(e.inst)) .. nearText(e.near)
+    elseif k == "BOSS_KILL" then
+        s = string.format("首領擊殺 #%s「%s」", tostring(e.id), tostring(e.name))
+    elseif k == "BOSS_TARGET" then
+        s = string.format("選取首領級目標：分類 %s，等級 %s，NPC #%s", tostring(e.cls), tostring(e.level), tostring(e.npc))
+    elseif k == "BASE" then
+        s = string.format("建底：任務日誌 %d 個任務（這些不算剛完成）", e.n or 0) .. (e.transit and "，過場中" or "")
+    elseif k == "DONE" then
+        s = string.format("任務 #%s「%s」未完成變完成%s%s%s", tostring(e.q), tostring(e.title or "?"),
+            e.legacy and ("，舊式讀法 " .. e.legacy) or "", (e.order and e.order ~= "") and ("｜事件順序 " .. e.order) or "",
+            e.info and ("｜訊息「" .. e.info .. "」") or "") .. (e.transit and "（過場中）" or "") .. nearText(e.near)
+    elseif k == "UNDONE" then
+        s = e.ignored and string.format("任務 #%s 過場時讀到未完成（不採信）", tostring(e.q))
+            or string.format("任務 #%s「%s」完成變未完成", tostring(e.q), tostring(e.title or "?"))
+    elseif k == "PLAYER_LEAVING_WORLD" then
+        s = "離開世界（過場開始）"
+    elseif k == "PLAYER_ENTERING_WORLD" then
+        s = string.format("進入世界（登入 %s、重新載入 %s）", yn(e.login), yn(e.reload))
+    else
+        s = tostring(k)
+    end
+    return t .. " " .. s
+end
+
+local function lastEntries(t, n, fmt)
+    local out = {}
+    local log = type(t) == "table" and t.log or {}
+    for i = math.max(1, #log - n + 1), #log do out[#out + 1] = fmt(log[i]) end
+    return out
+end
+Live.SHOW = 8 -- entries shown on screen (the copy has them all)
+
+local function stateText(t, name, on)
+    if type(t) ~= "table" then return name .. "：還沒開" end
+    local n = type(t.log) == "table" and #t.log or 0
+    return string.format("%s：%s（%d 筆%s）", name, on and "記錄中" or "已停止", n,
+        (t.dropped or 0) > 0 and ("，滿了另有 " .. t.dropped .. " 筆沒記") or "")
+end
+
+local function footer(t, out)
+    if type(t) ~= "table" then return end
+    if type(t.missing) == "table" and #t.missing > 0 then
+        out[#out + 1] = "這個用戶端沒有的事件：" .. table.concat(t.missing, "、")
+    end
+end
+
+function Live.advLines(all)
+    local t = (liveDB() or {}).adv
+    local big = stateText(t, "冒險訊號", active.adv)
+    local out = lastEntries(t, all and Live.MAX.adv or Live.SHOW, advEntry)
+    if type(t) == "table" and type(t.counts) == "table" then
+        local c = {}
+        for k, n in sortedPairs(t.counts) do c[#c + 1] = k .. " " .. n end
+        if #c > 0 then out[#out + 1] = "收到的事件：" .. table.concat(c, "、") end
+    end
+    footer(t, out)
+    if type(t) ~= "table" then
+        out[#out + 1] = "按「開始」後去打首領、做任務；過場、重新載入也照常記，關掉就停。"
+    end
+    return big, out
+end
+
+local SRC_TEXT = { target = "目標", mouseover = "滑鼠指著", soft = "互動提示" }
+local function layerEntry(e)
+    local t, k = when(e.at), e.e
+    local s
+    if k == "NPC" then
+        s = string.format("%s %s #%s｜區域代號 %s｜伺服器 %s｜副本 %s｜第 7 段 %d 字｜地圖 %s｜要保密 %s",
+            SRC_TEXT[e.src] or tostring(e.src), tostring(e.kind), tostring(e.npc), tostring(e.zone), tostring(e.server),
+            tostring(e.inst), e.spawnLen or 0, tostring(e.map), tostring(e.secretFlag or "不明"))
+    elseif k == "SECRET" then
+        s = "讀到的是保密值，看不到代號（" .. (SRC_TEXT[e.src] or tostring(e.src)) .. "）"
+    elseif k == "PHASE" then
+        s = string.format("%s 的位面原因：%s", tostring(e.u), tostring(e.reason))
+    elseif k == "ZONE" then
+        s = "換區域，地圖 " .. tostring(e.map)
+    else
+        s = tostring(k)
+    end
+    return t .. " " .. s
+end
+
+-- The zone code of the last NPC read on this map, and how many codes this map gave.
+function Live.currentZone()
+    local t = (liveDB() or {}).layer
+    if type(t) ~= "table" or type(t.log) ~= "table" then return nil, 0 end
+    local map = mapOf("player")
+    local last, codes, n = nil, {}, 0
+    for _, e in ipairs(t.log) do
+        if e.e == "NPC" and (map == nil or e.map == map) then
+            last = e.zone
+            if not codes[e.zone] then codes[e.zone] = true; n = n + 1 end
+        end
+    end
+    return last, n
+end
+
+function Live.layerLines(all)
+    local t = (liveDB() or {}).layer
+    local big = stateText(t, "位面", active.layer)
+    local zone, n = Live.currentZone()
+    if zone then big = big .. string.format("｜區域代號 %s%s", tostring(zone), n > 1 and ("（這張地圖讀到 " .. n .. " 種）") or "") end
+    local out = lastEntries(t, all and Live.MAX.layer or Live.SHOW, layerEntry)
+    if type(t) == "table" and type(t.counts) == "table" and (t.counts.skipped or 0) > 0 then
+        out[#out + 1] = "戰鬥中或副本裡略過 " .. t.counts.skipped .. " 次"
+    end
+    footer(t, out)
+    out[#out + 1] = "開著時點選或滑鼠指著 NPC 就會記。兩人站在一起點同一隻 NPC，比對上面的區域代號。"
+    return big, out
+end
+
+local function kitText(k)
+    if type(k) ~= "table" then return "不明" end
+    local spell = (k.spell == "nil" and "沒有查物品法術的功能") or (k.spell == "err" and "讀取出錯")
+        or ("法術「" .. tostring(k.spell) .. "」#" .. tostring(k.spellID))
+    return string.format("%s，冷卻剩 %s，身上 %s 個", spell, k.cdLeft and (k.cdLeft .. " 秒") or "不明", tostring(k.count or "不明"))
+end
+
+local function fireEntry(e)
+    local t, k = when(e.at), e.e
+    local s
+    if k == "CAST" then
+        s = string.format("施放 #%s「%s」%s", tostring(e.id), tostring(e.name or "?"), e.camp and "（像營火或營地）" or "")
+    elseif k == "AURA_ON" then
+        s = "「營火在附近」出現" .. (e.since and ("，放火後 " .. mmss(e.since)) or "")
+    elseif k == "AURA_OFF" then
+        s = "「營火在附近」消失" .. (e.since and ("，放火後 " .. mmss(e.since)) or "")
+    else
+        s = tostring(k)
+    end
+    return t .. " " .. s
+end
+
+function Live.fireLines(all)
+    local t = (liveDB() or {}).fire
+    local big = stateText(t, "營火法術", active.fire)
+    local out = {}
+    if type(t) == "table" then
+        out[#out + 1] = string.format("營火套件 #%d（開始時）：%s｜「營火在附近」：%s", Live.KIT_ITEM, kitText(t.kit),
+            t.auraAtStart == true and "有" or t.auraAtStart == false and "沒有" or "查不到")
+        if t.kitAfter then out[#out + 1] = "營火套件（放下後）：" .. kitText(t.kitAfter) end
+    end
+    for _, line in ipairs(lastEntries(t, all and Live.MAX.fire or Live.SHOW, fireEntry)) do out[#out + 1] = line end
+    footer(t, out)
+    out[#out + 1] = "開著時做一個營火套件，再用套件放下營火，坐到火熄再按「停止」。"
+    return big, out
+end
+
+Live.LINES = { comm = Live.commLines, adv = Live.advLines, layer = Live.layerLines, fire = Live.fireLines }
+
+function Live.sectionText(sec, all)
+    local fn = Live.LINES[sec]
+    local ok, big, lines = pcall(fn, all)
+    if not ok then return "讀取失敗：" .. errText(big) end
+    return big .. "\n" .. table.concat(lines, "\n")
+end
+
+-- The whole copy text: what 總控 reads (the same values are in the saved file).
+function Live.text()
+    local out = { string.format("GFTK-PROBE2 schema %d｜工具箱 %s｜用戶端 %s", Live.SCHEMA, tostring(ns.VERSION), buildText()) }
+    for _, sec in ipairs(Live.SECTIONS) do out[#out + 1] = Live.sectionText(sec, true) end
+    return table.concat(out, "\n")
+end
+
+---------------------------------------------------------------------------
+-- The window
+---------------------------------------------------------------------------
+
+local UI = {}
+Live.ui = UI
+UI.WINDOW_NAME = "GreenFangToolkit_ProbeLiveWindow"
+UI.WIDTH, UI.HEIGHT, UI.BODY_W, UI.GAP = 720, 700, 640, 16
+UI.CLEAR_LABEL = "清除紀錄"
+UI.CLEAR_TIP = "清除探測紀錄：先停止所有探測、離開探測頻道，再刪掉這台電腦存的探測結果。按下去會先問一次。"
+UI.NOTE = "這頁只讀遊戲資訊、只存在這台電腦，不分享、不上傳。每段按「開始」，結果直接寫在下面，截圖即可。"
+UI.WHY = { combat = "戰鬥中不能開始，脫離戰鬥再按。", instance = "副本裡不測通訊，出副本再按。",
+    running = "已經在測了。", nodb = "存檔還沒載入，等一下再按。", idle = "請先按「開始」。",
+    nochannel = "頻道還沒加好，過兩秒再按一次。" }
+local window
+local blocks = {}
+UI.notes = {}
+
+local function say(sec, why)
+    UI.notes[sec] = why and UI.WHY[why] or nil
+    changed()
+end
+local function run(sec, fn)
+    return function()
+        local r, why = fn()
+        say(sec, (r == nil or r == false) and why or nil)
+        UI.refresh()
+    end
+end
+local function toggle(sec, fn)
+    return function()
+        local r, why = fn(not active[sec])
+        say(sec, r == nil and why or nil)
+        UI.refresh()
+    end
+end
+local function copy(sec) return function() Probe.showCopy(Live.sectionText(sec, true)) end end
+
+UI.SECTIONS = {
+    { key = "comm", title = "外包通訊（喊、隱藏頻道、密語）", buttons = {
+        { "開始", run("comm", Live.startComm) },
+        { "頻道送", run("comm", Live.channelClick) },
+        { "接收", run("comm", Live.startReceive) },
+        { "停止", run("comm", function() Live.stopComm(); Live.stopReceive(nil); return true end) },
+        { "複製", copy("comm") } } },
+    { key = "adv", title = "冒險訊號（首領、任務）", toggle = Live.setAdv },
+    { key = "layer", title = "位面（NPC 的區域代號）", toggle = Live.setLayer },
+    { key = "fire", title = "營火法術（套件、法術編號）", toggle = Live.setFire },
+}
+
+local function button(parent, text, fn)
+    return ns.OrdersUI.textButton(parent, text, fn)
+end
+
+function UI.layout()
+    if not window then return 0 end
+    local y = 0
+    for _, b in ipairs(blocks) do
+        b.head:ClearAllPoints(); b.head:SetPoint("TOPLEFT", window.content, "TOPLEFT", 0, -y)
+        y = y + 26
+        local x = 0
+        for _, btn in ipairs(b.buttons) do
+            btn:ClearAllPoints(); btn:SetPoint("TOPLEFT", window.content, "TOPLEFT", x, -y)
+            x = x + btn.gfWidth + 8
+        end
+        y = y + ns.BUTTON_H + 8
+        b.big:ClearAllPoints(); b.big:SetPoint("TOPLEFT", window.content, "TOPLEFT", 4, -y)
+        local hb = ns.textHeight(b.big, UI.BODY_W)
+        b.big:SetHeight(hb)
+        y = y + hb + 4
+        b.body:ClearAllPoints(); b.body:SetPoint("TOPLEFT", window.content, "TOPLEFT", 8, -y)
+        local h = ns.textHeight(b.body, UI.BODY_W - 8)
+        b.body:SetHeight(h)
+        y = y + h + UI.GAP
+    end
+    window.content:SetHeight(math.max(1, y))
+    return y
+end
+
+function UI.refresh()
+    if not (window and window:IsShown()) then return end
+    if ns.inCombat() then -- not drawn in combat; looked at again after it
+        if not UI.waiting then
+            UI.waiting = true
+            ns.after(3, function() UI.waiting = false; UI.refresh() end)
+        end
+        return
+    end
+    for _, b in ipairs(blocks) do
+        local fn = Live.LINES[b.key]
+        local ok, big, lines = pcall(fn)
+        if not ok then big, lines = "讀取失敗", { errText(big) } end
+        b.big:SetText(big)
+        local note = UI.notes[b.key]
+        if note then table.insert(lines, 1, "提醒：" .. note) end
+        b.body:SetText(table.concat(lines, "\n"))
+        if b.toggle then b.toggle:SetText(active[b.key] and "停止" or "開始") end
+    end
+    UI.layout()
+end
+
+local function create()
+    if window then return window end
+    local f = ns.popupWindow(UI.WINDOW_NAME, UI.WIDTH, UI.HEIGHT)
+    ns.Theme.formPanel(f)
+    f.gfEscLevel = ns.ESC_LEVEL.popup -- ESC closes this before 同步與診斷 under it
+    f:SetPoint("CENTER", 20, 0)
+    f:SetMovable(true)
+    f:EnableMouse(true)
+    f:RegisterForDrag("LeftButton")
+    f:SetScript("OnDragStart", f.StartMoving)
+    f:SetScript("OnDragStop", f.StopMovingOrSizing)
+    f:SetClampedToScreen(true)
+    if f.TitleText then f.TitleText:SetText("綠皮冒險工具箱｜探測") end
+    f.note = f:CreateFontString(nil, "ARTWORK", ns.LABEL_FONT)
+    f.note:SetPoint("TOPLEFT", f, "TOPLEFT", 20, -38)
+    f.note:SetWidth(UI.WIDTH - 40)
+    f.note:SetJustifyH("LEFT")
+    if f.note.SetWordWrap then f.note:SetWordWrap(true) end
+    f.note:SetText(UI.NOTE)
+    local scroll = ns.createFrame("ScrollFrame", nil, f, "UIPanelScrollFrameTemplate")
+    scroll:SetPoint("TOPLEFT", f, "TOPLEFT", 20, -84)
+    scroll:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -40, 60)
+    local content = CreateFrame("Frame", nil, scroll)
+    content:SetSize(UI.BODY_W + 10, 1)
+    scroll:SetScrollChild(content)
+    f.scroll, f.content = scroll, content
+    for _, sec in ipairs(UI.SECTIONS) do
+        local b = { key = sec.key, buttons = {} }
+        b.head = content:CreateFontString(nil, "ARTWORK", ns.FIELD_FONT)
+        b.head:SetJustifyH("LEFT")
+        b.head:SetText(sec.title)
+        if sec.toggle then
+            b.toggle = button(content, "開始", toggle(sec.key, sec.toggle))
+            b.buttons[1] = b.toggle
+            b.buttons[2] = button(content, "複製", copy(sec.key))
+        else
+            for _, it in ipairs(sec.buttons) do b.buttons[#b.buttons + 1] = button(content, it[1], it[2]) end
+        end
+        b.big = content:CreateFontString(nil, "ARTWORK", ns.TITLE_FONT)
+        b.big:SetWidth(UI.BODY_W)
+        b.big:SetJustifyH("LEFT")
+        if b.big.SetWordWrap then b.big:SetWordWrap(true) end
+        b.body = content:CreateFontString(nil, "ARTWORK", ns.LABEL_FONT)
+        b.body:SetWidth(UI.BODY_W - 8)
+        b.body:SetJustifyH("LEFT")
+        if b.body.SetJustifyV then b.body:SetJustifyV("TOP") end
+        if b.body.SetWordWrap then b.body:SetWordWrap(true) end
+        blocks[#blocks + 1] = b
+    end
+    -- [全部複製] [清除紀錄] ... [關閉]
+    local x = 20
+    UI.copyAllButton = button(f, "全部複製", function() Probe.showCopy(Live.text()) end)
+    UI.copyAllButton:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", x, 16)
+    x = x + UI.copyAllButton.gfWidth + 10
+    UI.clearButton = button(f, UI.CLEAR_LABEL, function() UI.askClear() end)
+    UI.clearButton:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", x, 16)
+    UI.clearButton:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:AddLine(UI.CLEAR_TIP, 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    UI.clearButton:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    UI.closeButton = button(f, "關閉", function() f:Hide() end)
+    UI.closeButton:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -20, 16)
+    f:HookScript("OnShow", UI.refresh)
+    f:Hide()
+    window = f
+    return f
+end
+
+function UI.askClear()
+    local text = "清除探測紀錄？會先停止所有探測、離開探測頻道，再刪掉這台電腦存的探測結果。"
+    local G = ns.GuildAdmin
+    local shown = G and G.confirm and G.confirm(text, function() Live.clear(); UI.notes = {}; UI.refresh() end)
+    if shown then return shown end
+    Live.clear(); UI.notes = {}; UI.refresh()
+    return nil
+end
+
+function UI.open()
+    local w = create()
+    if w:IsShown() then UI.refresh() else w:Show() end
+    return w
+end
+function UI.isShown() return window ~= nil and window:IsShown() end
+function UI.window() return window end
+function UI.blocks() return blocks end
+
+-- 同步與診斷's 功能探測 line points to the button.
+do
+    local diagText = Probe.diagText
+    function Probe.diagText(...)
+        local s = diagText(...)
+        local on = {}
+        for _, sec in ipairs(Live.SECTIONS) do
+            if (sec == "comm" and (mem.comm or mem.rx)) or (sec ~= "comm" and active[sec]) then
+                on[#on + 1] = ({ comm = "外包通訊", adv = "冒險訊號", layer = "位面", fire = "營火法術" })[sec]
+            end
+        end
+        return s .. "\n按左下「探測」：外包通訊、冒險訊號、位面、營火法術（只存在這台電腦）"
+            .. (#on > 0 and ("｜開著：" .. table.concat(on, "、")) or "｜都關著")
+    end
+end
