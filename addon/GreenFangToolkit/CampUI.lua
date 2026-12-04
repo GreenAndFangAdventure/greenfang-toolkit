@@ -33,10 +33,12 @@ U.FCOL = { name = { x = 4, w = 106 }, map = { x = 116, w = 94 }, time = { x = 21
 U.FHEAD = { map = "地圖", time = C.TIME.head }
 U.FAINT = { 0.75, 0.75, 0.75 } -- 不明 / 估計時間到了
 U.MORE_LABEL, U.LESS_LABEL = "顯示高階物品", "只看第一階"
+U.DOUBLED_LINE = "紫色營火：" .. C.DOUBLED_TEXT .. "（營地增益 2 小時）"
 U.TABLE_NOTE = {
     "坐在營火旁 1 分鐘拿到增益，約 1 小時。",
     "每人在同一個營火放 1 件，營地物品共用 1 小時冷卻。",
     "和職業的同類增益不疊加。",
+    "烹飪那列第一格是營火（烹飪 1 級），不是營地物品。",
 }
 U.COLUMNS = { { key = "prof", head = "專業" }, { key = "c1", head = "物品" },
     { key = "c2", head = "效果" }, { key = "c3", head = "學習" } }
@@ -93,6 +95,8 @@ function U.mineLines()
             parts[#parts + 1] = str(a.name or a.label) .. ((a.left and a.left > 0) and (" 剩 " .. C.mmss(a.left)) or "")
         end
         out[#out + 1] = "營地增益：" .. (#parts > 0 and table.concat(parts, "、") or "沒有")
+        -- GF-007-G: a purple campfire.
+        if C.doubled(auras) then out[#out + 1] = U.DOUBLED_LINE end
     end
     if C.atFire and auras ~= nil then
         local objs, fresh = C.benefitObjects(C.arrivedAt)
@@ -125,7 +129,7 @@ end
 function U.cellSpell(p, j, wide)
     if j == 1 or (not wide and j > 2) then return nil end
     local t = p.tiers[wide and (j - 1) or 1]
-    return t and t[1] or nil
+    return D.tierSpell(t) -- GF-007-G: a Horde player's banner is the Horde one
 end
 
 -- GF-007-D: an object's icon, from its spell (the way of CampWise and
@@ -149,11 +153,15 @@ function U.resetIcons() icons = {} end -- tests
 
 -- One row of the object table: the four cells' texts.
 function U.tableRow(p, wide)
-    local function nameOf(t) return t and (D.nameOf(D.BY_SPELL[t[1]] or { spell = t[1], name = t[2] }) or t[2]) or "" end
+    local function nameOf(t)
+        if not t then return "" end
+        local spell = D.tierSpell(t)
+        return D.nameOf(D.BY_SPELL[spell] or { spell = spell, name = t[2] }) or t[2]
+    end
     if wide then return { p.prof, nameOf(p.tiers[1]), nameOf(p.tiers[2]), nameOf(p.tiers[3]) } end
     local first = p.tiers[1]
-    local effect = p.stat and D.EFFECT[p.stat] or "烹飪；可放 3 件物品"
-    return { p.prof, nameOf(first), effect, p.stat and D.TIER_LEVEL[1] or "1" }
+    local effect = p.stat and D.EFFECT[p.stat] or D.FIRE_EFFECT
+    return { p.prof, nameOf(first), effect, p.stat and D.TIER_LEVEL[1] or D.FIRE_LEVEL }
 end
 
 function U.refresh()
@@ -222,6 +230,16 @@ function U.placeCell(i, j, spell)
     end
 end
 
+-- GF-007-G: the note of a cell's object (or the campfire), nil when none.
+function U.cellNote(spell)
+    for _, p in ipairs(D.PROFESSIONS) do
+        for _, t in ipairs(p.tiers) do
+            if (t[1] == spell or t.horde == spell) and t[3] then return "工具箱註記：" .. t[3] end
+        end
+    end
+    return nil
+end
+
 -- An object's tooltip: the game's own spell tooltip (as the recipe rows
 -- show theirs), else just its name.
 local function cellTip(hit)
@@ -233,6 +251,9 @@ local function cellTip(hit)
         local o = D.BY_SPELL[hit.spell]
         GameTooltip:AddLine(o and D.nameOf(o) or str(hit.fs and hit.fs:GetText()), 1, 1, 1)
     end
+    -- GF-007-G: what this tier adds (GF-007-F §1e), under the game's tooltip.
+    local note = U.cellNote(hit.spell)
+    if note then GameTooltip:AddLine(note, 0.6, 1, 0.6, true) end
     GameTooltip:Show()
 end
 

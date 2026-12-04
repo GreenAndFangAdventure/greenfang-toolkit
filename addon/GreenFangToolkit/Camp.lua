@@ -4,9 +4,11 @@
 -- The game gives an AddOn no list of campfires; what is on me tells a lot
 -- (GF-007-C: the way the CampWise, campfires and CampfireBuddy AddOns
 -- already do it on Forever):
---   * I placed a fire: the campfire spell succeeds (UNIT_SPELLCAST_SUCCEEDED,
---     player only, spell ID checked for secret first: the campfires AddOn's
---     way), or I press 「我在這裡放了營火」. Then its end is estimated.
+--   * I placed a fire: the spell of USING a campfire kit succeeds
+--     (UNIT_SPELLCAST_SUCCEEDED, player only, spell ID checked for secret
+--     first: the campfires AddOn's way), or I press 「我在這裡放了營火」. Then
+--     its end is estimated. GF-007-G: the Cooking recipe that makes the kit
+--     is not placing (it was taken for it before); see C.placeTier.
 --   * I sit at a fire (mine or anyone's): Welcoming Campfire appears. My
 --     position then is the fire's (CampWise's way; Campfire Nearby reaches
 --     about 100 yards, so it is not used for the place).
@@ -23,7 +25,7 @@
 -- counts as nothing; after combat the auras are read once again.
 --
 -- Time left, on the short side (owner: the countdown may end early, never late):
---   placed by me: placedAt + 10 min - margins (C.estimateEnd), 「約剩 N 分（估計）」
+--   placed by me: placedAt + 14 min - margins (C.estimateEnd), 「約剩 N 分（估計）」
 --   only sat at:  nobody knows when it was placed, so it is shown as
 --                 「不明（他沒放）」 for as long as someone confirms it (every
 --                 minute; gone C.CONFIRM_TTL after the last word), and gone
@@ -67,8 +69,13 @@ ns.Camp = C
 
 C.ID = "camp"
 C.GROUP = "CF"
-C.BASE = 600          -- CampWise: about 10 minutes (the campfires AddOn says 15; we take the shorter)
-C.MARGIN = 120        -- 20 % off the base
+-- GF-007-G (owner 2026-12-04, D-025: 「依照其他插件建議我們取 14 分鐘」): five
+-- AddOns say 15 minutes (campfires, CozyFire, CampfireBuddy, super-tweaks;
+-- CampWise alone 10); we take 14, one minute short, and no longer cut 20 %
+-- (it was 600 - 120). Not measured in the game. Old versions still cap a
+-- received fire at their own 600 - 120 - 30: they show it shorter, never longer.
+C.BASE = 840          -- 14 minutes
+C.MARGIN = 0          -- the minute short of 15 is the margin
 C.CLOCK = 30          -- server-time difference between two clients, rounding
 C.BUTTON_LATE = 60    -- the button may be pressed a while after placing
 C.LATE = { c = 0, b = C.BUTTON_LATE }
@@ -81,9 +88,10 @@ C.TICK = 60           -- page / map countdown redraw
 C.HOW_TEXT = { c = "放營火的施法", b = "按鈕", s = "坐在營火旁" }
 C.MAX_ROWS = 8
 
-C.TIER_TEXT = { [1] = "基本營火", [2] = "熟練營火", [3] = "專家營火" }
+-- The fallback tier names (GF-007-G: the game's words); C.tierName asks the game first.
+C.TIER_TEXT = { [1] = D.FIRES[1].name, [2] = D.FIRES[2].name, [3] = D.FIRES[3].name }
 C.NEARBY_AURA = D.AURAS.nearby
-C.OBJECT_SPELLS = { 1229432, 1230564, 1230171, 1229517, 1263425, 1230117, 1229705 } -- the shared 1-hour cooldown
+C.OBJECT_SPELLS = { 1229432, 1230564, 1230171, 1229517, 1263425, 1229504, 1230117, 1229705 } -- the shared 1-hour cooldown
 
 C.stats = { sent = 0, received = 0, expired = 0, withdrawn = 0 }
 local expiredSeen = {}
@@ -288,7 +296,8 @@ C.aura = aura
 -- The camp auras on me for the page: { { id, label, name, left } }; nil without the function or locked.
 C.AURA_LIST = {
     { id = D.AURAS.nearby, label = "營火在附近" }, { id = D.AURAS.welcoming, label = "歡迎營火" },
-    { id = D.AURAS.benefits, label = "營地效果" }, { id = D.AURAS.boostedRest, label = "加強休息冷卻" },
+    { id = D.AURAS.benefits, label = "營地效果" }, { id = D.AURAS.purple, label = "紫焰" },
+    { id = D.AURAS.boostedRest, label = "加強休息冷卻" },
     { id = D.AURAS.wellRested, label = "睡袋休息" },
 }
 function C.auras()
@@ -304,6 +313,19 @@ function C.auras()
         end
     end
     return out
+end
+
+-- GF-007-G: a purple campfire's doubled Camp Benefits (2 hours, effects
+-- doubled): 紫焰 on me, or Camp Benefits longer than D.DOUBLED_AFTER (CampWise's
+-- way). auras: C.auras()' list (nil: read it). Only on my screen: not shared.
+C.DOUBLED_TEXT = "效果加倍"
+function C.doubled(auras)
+    auras = auras or C.auras()
+    for _, a in ipairs(auras or {}) do
+        if a.id == D.AURAS.purple then return true end
+        if a.id == D.AURAS.benefits and a.duration and a.duration > D.DOUBLED_AFTER then return true end
+    end
+    return false
 end
 
 -- The objects listed in my Camp Benefits tooltip ({ CampData object }, in
@@ -698,11 +720,36 @@ function C.checkAuras()
     C.changed()
 end
 
+-- GF-007-G: the tier of a spell that placed a campfire, or nil. The placing
+-- spells of CampData (from another AddOn, not checked in the game), and what
+-- C_Item.GetItemSpell says the kits cast (asked when a spell of mine succeeds
+-- out of combat; kept once known). A recipe (making a kit) is never placing.
+local kitSpells = {}
+function C.placeTier(spellID)
+    if type(spellID) ~= "number" or D.FIRE_TIER[spellID] then return nil end
+    if D.PLACE_TIER[spellID] then return D.PLACE_TIER[spellID] end
+    if kitSpells[spellID] then return kitSpells[spellID] end
+    local ci = C_Item -- a plain read (not rawget): the way BankStock reads it
+    local getItemSpell = (type(ci) == "table" and ci.GetItemSpell) or rawget(_G, "GetItemSpell")
+    if type(getItemSpell) ~= "function" then return nil end
+    for tier, f in ipairs(D.FIRES) do
+        local _, id = try(getItemSpell, f.kit)
+        if type(id) == "number" and not D.FIRE_TIER[id] then kitSpells[id] = tier end
+    end
+    return kitSpells[spellID]
+end
+
 function C.onSpell(unit, _, spellID)
     if unit ~= "player" or ns.inCombat() then return end
-    spellID = plain(spellID)
-    local tier = type(spellID) == "number" and D.FIRE_TIER[spellID] or nil
+    local tier = C.placeTier(plain(spellID))
     if tier then C.placed("c", tier) end
+end
+
+-- A campfire tier's name: the game's (its recipe's spell name), else ours.
+function C.tierName(tier)
+    local f = D.FIRES[tier or 0]
+    if not f then return nil end
+    return spellName(f.recipe) or C.TIER_TEXT[tier]
 end
 
 local listeners = {}
@@ -800,6 +847,7 @@ function C.resetSession()
     for k in pairs(C.stats) do C.stats[k] = 0 end
     expiredSeen, lastSeen, mapNames, sizes, ticking, confirming = {}, {}, {}, {}, false, false
     for a in pairs(pastEst) do pastEst[a] = nil end
+    for k in pairs(kitSpells) do kitSpells[k] = nil end
     seenWelcoming = false
     C.lastHow, C.confirmShown, C.atFire, C.arrivedAt, C.nearbySeen = nil, false, false, nil, false
 end
