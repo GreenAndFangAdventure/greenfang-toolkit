@@ -1039,7 +1039,7 @@ local function questIds(w)
 end
 UI.dungeonIds, UI.questIds = dungeonIds, questIds
 
--- "死礦、影牙、黑暗淵 +8"
+-- "死礦、影牙、黑澗淵 +8"
 function UI.workerDest(w)
     local list = dungeonIds(w)
     local names = {}

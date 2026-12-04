@@ -91,7 +91,7 @@ return function(T)
         ok(plain(row.name:GetText()):find("+2", 1, true), "the row: three dungeons and +2: " .. plain(row.name:GetText()))
         row._scripts.OnEnter(row)
         local tip = tipText()
-        for _, name in ipairs({ "監獄", "黑暗深淵", "影牙城堡", "哀嚎洞穴", "死亡礦坑" }) do
+        for _, name in ipairs({ "暴風城監獄", "黑澗深淵", "影牙城堡", "哀嚎洞穴", "死亡礦坑" }) do
             ok(tip:find(name, 1, true), "every dungeon: " .. name)
         end
         ok(tip:find("貧瘠之地 全區", 1, true), "the zone")
@@ -128,7 +128,7 @@ return function(T)
         local b = row.buttons[1]
         if b:IsShown() then
             b._scripts.OnEnter(b)
-            ok(not tipText():find("黑暗深淵", 1, true), "the button shows its own tooltip, not the ticket")
+            ok(not tipText():find("黑澗深淵", 1, true), "the button shows its own tooltip, not the ticket")
         end
         UIParent.GetWidth, UIParent.GetHeight = nil, nil
     end)
