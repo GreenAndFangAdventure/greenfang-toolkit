@@ -180,7 +180,7 @@ test("TOC declares the agreed names and loads every file", function()
     local f = assert(io.open(ADDON_DIR .. "/GreenFangToolkit.toc", "rb"))
     local toc = f:read("*a"); f:close()
     ok(toc:find("## Interface: 16001", 1, true), "Interface")
-    ok(toc:find("## Title: 綠皮冒險工具箱", 1, true), "Title")
+    ok(toc:find("## Title: 爐邊的綠皮箱", 1, true), "Title") -- GF-026-A A2 (owner 2026-12-05)
     ok(toc:find("## Author: 綠皮與獠牙冒險事務所", 1, true), "Author")
     ok(toc:find("## Version: 0.16.46", 1, true), "Version")
     ok(toc:find("## SavedVariables: GreenFangToolkitDB\r?\n"), "SavedVariables")
@@ -2200,7 +2200,8 @@ test("D9 sync button removed: no button, dialog, /reload text or reload anywhere
     for _, t in ipairs(wow.allTexts()) do
         ok(not t:find("同步到網站", 1, true), "widget text mentions the button: " .. t)
         ok(not t:find("/reload", 1, true), "widget text mentions /reload: " .. t)
-        ok(not t:find("重新載入", 1, true), "widget text mentions reloading: " .. t)
+        -- GF-026-A A2: the one reload is 外觀's 重新載入介面 button (colours, plan §5.3).
+        if t ~= ns.Themes.RELOAD_LABEL then ok(not t:find("重新載入", 1, true), "widget text mentions reloading: " .. t) end
     end
     for _, line in ipairs(wow.printed()) do
         ok(not line:find("同步到網站", 1, true), "chat mentions the button: " .. line)
@@ -2615,7 +2616,8 @@ test("D10 slash: /gftk and /綠皮; /gf is not registered (GuildForge uses it)",
     wow.login(ADDON_DIR)
     eq(SLASH_GREENFANGTOOLKIT1, "/gftk", "/gftk")
     eq(SLASH_GREENFANGTOOLKIT2, "/綠皮", "/綠皮")
-    eq(SLASH_GREENFANGTOOLKIT3, nil, "no third alias")
+    eq(SLASH_GREENFANGTOOLKIT3, "/爐石", "GF-026-A A2: the 爐石 theme's alias")
+    eq(SLASH_GREENFANGTOOLKIT4, nil, "no fourth alias")
     for k, v in pairs(_G) do
         if type(k) == "string" and k:find("^SLASH_GREENFANG") then ok(v ~= "/gf", "no /gf: " .. k) end
     end
@@ -5234,6 +5236,10 @@ assert(loadfile(ROOT .. "/tests/addon/gf021b_tests.lua"))()({ test = test, eq = 
 
 -- GF-026-A: every guild, partly without one; sync list; data per guild (tests/addon/gf026a_tests.lua).
 assert(loadfile(ROOT .. "/tests/addon/gf026a_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
+    ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
+
+-- GF-026-A A2: three themes, 爐邊的綠皮箱, the corner name, Alliance pictures (tests/addon/gf026a2_tests.lua).
+assert(loadfile(ROOT .. "/tests/addon/gf026a2_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
     ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
 ---------------------------------------------------------------------------
 

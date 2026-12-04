@@ -1,0 +1,286 @@
+-- Themes (GF-026-A A2, D-026; plan docs/research/GF-026-A_multi-guild-plan.md §5).
+-- Three looks of one toolkit; every name, prefix, colour and report link that
+-- differs between them is in this one table. The owner (and later the 爐石
+-- officers) change a theme here only.
+--
+--   name       : the toolkit's name (window titles, chat prefix, tooltips)
+--   label      : the theme's own button in 事務設定「外觀」
+--   prefixColor: the chat prefix colour (hex)
+--   supplyName : the name of the 調貨所 tab and its whispers
+--   slash      : the command alias named in the help (all are registered, Init.lua)
+--   report     : where problems are reported (Diag「問題回報」); nil = no button
+--   guilds     : guilds that get this theme automatically (exact in-game
+--                names; kept in Config.lua themeGuilds with the other guild names)
+--   corner     : show the family name 「爐邊的綠皮箱」 next to the version
+--                (top right of the main window); the neutral theme's name
+--                already is that name
+--   colors     : Theme.C fields to override (hex, alpha); nil = the base look
+--
+-- Choice (plan §5.2): 自動 by the character's guild, else what the player
+-- picked in 事務設定「外觀」; kept per character (settings.modules.theme.
+-- characters[GUID]), with the last guild seen so a login still loading the
+-- guild does not flash the neutral look first.
+-- Text is read live every time (titles, prefix, names). Colours are put into
+-- Theme.C before the first themed window is built; after that a change asks
+-- for a UI reload (a line and a button in 同步與診斷), plan §5.3.
+
+local _, ns = ...
+
+local Th = {}
+ns.Themes = Th
+
+Th.FAMILY = "爐邊的綠皮箱" -- owner 2026-12-05 (D-026): the toolkit's overall name
+Th.ORDER = { "greenfang", "hearth", "neutral" }
+Th.AUTO = "auto"
+Th.AUTO_LABEL = "自動"
+
+Th.list = {
+    greenfang = {
+        name = "綠皮冒險工具箱", label = "綠皮", prefixColor = "54c89a",
+        supplyName = "綠皮調貨所", slash = "/綠皮",
+        report = ns.Config.report, -- the same table (Config.lua keeps the link)
+        guilds = ns.Config.themeGuilds.greenfang,
+        corner = true,
+    },
+    -- Provisional: the owner and the 爐石 officers set the name, colours and link.
+    hearth = {
+        name = "爐石度假服務台", label = "爐石", prefixColor = "e2b85a",
+        supplyName = "旅店交換櫃台", slash = "/爐石",
+        report = nil,
+        guilds = ns.Config.themeGuilds.hearth,
+        corner = true,
+        -- From the 爐石 web page; selFill / goldFill and line are guessed from it.
+        colors = {
+            bg = { "100d0a" }, main = { "100d0a" },
+            side = { "211912" }, rowA = { "211912" }, panel = { "211912" },
+            rowB = { "2b2117" }, form = { "2b2117" }, input = { "2b2117" },
+            head = { "365B76" },
+            text = { "f2e4c8" }, hover = { "f2e4c8" },
+            sub = { "b9ab91" }, muted = { "b9ab91" }, lineHover = { "b9ab91" }, disabled = { "b9ab91" },
+            title = { "e2b85a" }, gold = { "e2b85a" },
+            selLine = { "c28b2c" }, goldLine = { "c28b2c" },
+            selFill = { "3a2c1c" }, goldFill = { "3a2c1c" },
+            line = { "4a3a2a" },
+        },
+    },
+    neutral = {
+        name = Th.FAMILY, label = "中性", prefixColor = "cfb77e",
+        supplyName = "調貨所", slash = nil,
+        report = nil,
+        guilds = {},
+        corner = false,
+    },
+}
+
+Th.RELOAD_NOTE = "配色要重新載入介面才會全部換好"
+Th.RELOAD_LABEL = "重新載入介面"
+
+---------------------------------------------------------------------------
+-- Choice
+---------------------------------------------------------------------------
+
+local function state()
+    local F = ns.Framework
+    if not (ns.db and F and F.charState) then return {} end
+    local ok, st = pcall(F.charState, "theme")
+    return ok and type(st) == "table" and st or {}
+end
+Th.state = state
+
+-- "auto" or a theme id.
+function Th.choice()
+    local c = state().choice
+    if type(c) == "string" and Th.list[c] then return c end
+    return Th.AUTO
+end
+
+-- The theme a guild name gets automatically.
+function Th.forGuild(guild)
+    if type(guild) == "string" and guild ~= "" then
+        for _, id in ipairs(Th.ORDER) do
+            for _, g in ipairs(Th.list[id].guilds or {}) do
+                if g == guild then return id end
+            end
+        end
+    end
+    return "neutral"
+end
+
+-- The guild 自動 goes by: the current one, the last one seen while the guild
+-- is still loading, none without a guild.
+function Th.autoGuild()
+    local gs = ns.guildState and ns.guildState() or "loading"
+    if gs == "guild" then return ns.currentGuildName() end
+    if gs == "loading" then
+        local last = state().lastGuild
+        return type(last) == "string" and last ~= "" and last or nil
+    end
+    return nil
+end
+
+function Th.currentId()
+    local c = Th.choice()
+    if c ~= Th.AUTO then return c end
+    return Th.forGuild(Th.autoGuild())
+end
+function Th.current() return Th.list[Th.currentId()] end
+
+-- Live text.
+function Th.name() return Th.current().name end
+function Th.supplyName() return Th.current().supplyName end
+function Th.prefix()
+    local t = Th.current()
+    return "|cff" .. t.prefixColor .. "[" .. t.name .. "]|r "
+end
+function Th.report()
+    local r = Th.current().report
+    return type(r) == "table" and r or nil
+end
+-- The version corner: 「爐邊的綠皮箱 v0.16.47」 for the guild themes; the neutral
+-- theme's title already says 爐邊的綠皮箱, so only the version there.
+function Th.cornerText(version)
+    if Th.current().corner then return Th.FAMILY .. " " .. version end
+    return version
+end
+-- The command help: /gftk and the current theme's alias.
+function Th.slashHelp()
+    local s = Th.current().slash
+    return s and ("/gftk 或 " .. s) or "/gftk"
+end
+
+---------------------------------------------------------------------------
+-- Colours
+---------------------------------------------------------------------------
+
+local function rgb(hex, a)
+    return { tonumber(hex:sub(1, 2), 16) / 255, tonumber(hex:sub(3, 4), 16) / 255, tonumber(hex:sub(5, 6), 16) / 255, a }
+end
+
+local base -- Theme.C as Theme.lua made it (the 綠皮 / neutral look)
+Th.colorsApplied = nil
+Th.reloadNeeded = false
+
+-- The colour a theme gives a Theme.C field (r, g, b, a); the base alpha unless the theme says one.
+function Th.colorOf(id, key)
+    local T = ns.Theme
+    if not base and T then
+        base = {}
+        for k, v in pairs(T.C) do
+            if type(v) == "table" then base[k] = { v[1], v[2], v[3], v[4] } end
+        end
+    end
+    local b = base and base[key]
+    if not b then return nil end
+    local over = (Th.list[id] and Th.list[id].colors or {})[key]
+    if not over then return { b[1], b[2], b[3], b[4] } end
+    local c = rgb(over[1], over[2] or b[4])
+    return c
+end
+
+-- Put a theme's colours into Theme.C (the same tables, so every later read
+-- has them) and recolour the toolkit's own fonts.
+function Th.applyColors(id)
+    local T = ns.Theme
+    if not (T and T.C and Th.list[id]) then return false end
+    Th.colorOf(id, "text") -- takes the base copy first
+    for k, dst in pairs(T.C) do
+        if type(dst) == "table" and base[k] then
+            local c = Th.colorOf(id, k)
+            dst[1], dst[2], dst[3], dst[4] = c[1], c[2], c[3], c[4]
+        end
+    end
+    if T.recolorFonts then T.recolorFonts() end
+    Th.colorsApplied = id
+    return true
+end
+
+---------------------------------------------------------------------------
+-- Refresh: remember the guild, put the names where the pages read them,
+-- colours while nothing themed is built yet.
+---------------------------------------------------------------------------
+
+local function remember()
+    if not ns.db then return end
+    local gs = ns.guildState and ns.guildState()
+    local st = state()
+    if gs == "guild" then
+        local g = ns.currentGuildName()
+        if g and st.lastGuild ~= g then st.lastGuild = g end
+    elseif gs == "none" and st.lastGuild ~= nil then
+        st.lastGuild = nil
+    end
+end
+
+local function applyText(t)
+    local F = ns.Framework
+    if F and F.NAMES then F.NAMES.page.supply = t.supplyName end
+    local def = F and F.get and F.get("supply")
+    if def then def.title = t.supplyName end
+    local RL = ns.RecipeLink
+    if RL and RL.TEXT then
+        RL.TEXT.tip = "到" .. t.supplyName .. "徵求這張圖紙（不會自動送出）"
+        RL.TEXT.off = "手動刊登已關閉（在" .. t.supplyName .. "打開「手動刊登」）"
+    end
+end
+
+function Th.refresh()
+    remember()
+    local id = Th.currentId()
+    applyText(Th.list[id])
+    if Th.colorsApplied ~= id then
+        local T = ns.Theme
+        if T and T.built then
+            -- A themed window exists: its colours stay until a reload.
+            -- (nothing applied yet = Theme.lua's own colours, the neutral look)
+            Th.reloadNeeded = Th.colorOfDiffers(Th.colorsApplied or "neutral", id)
+        else
+            Th.applyColors(id)
+            Th.reloadNeeded = false
+        end
+    else
+        Th.reloadNeeded = false
+    end
+    local F = ns.Framework
+    if F and F.refreshTitle then pcall(F.refreshTitle) end
+    if F and F.placeInfo then pcall(F.placeInfo) end -- (never reads the GF Sync signal)
+    if F and F.refreshNav then pcall(F.refreshNav) end
+    return id
+end
+
+-- Do two themes look different (only the colours count)?
+function Th.colorOfDiffers(a, b)
+    local T = ns.Theme
+    for k in pairs(T and T.C or {}) do
+        local x, y = Th.colorOf(a, k), Th.colorOf(b, k)
+        if x and y then
+            for i = 1, 4 do if x[i] ~= y[i] then return true end end
+        end
+    end
+    return false
+end
+
+-- 事務設定「外觀」: "auto" or a theme id, kept for this character only.
+function Th.choose(choice)
+    if choice ~= Th.AUTO and not Th.list[choice] then return nil end
+    if not ns.db then return nil end
+    local st = state()
+    st.choice = choice ~= Th.AUTO and choice or nil
+    return Th.refresh()
+end
+
+-- The 外觀 buttons, in order: 自動, 綠皮, 爐石, 中性.
+function Th.choices()
+    local out = { { id = Th.AUTO, label = Th.AUTO_LABEL } }
+    for _, id in ipairs(Th.ORDER) do out[#out + 1] = { id = id, label = Th.list[id].label } end
+    return out
+end
+
+-- One line for 同步與診斷 and the probe.
+function Th.diagText()
+    local c = Th.choice()
+    local id = Th.currentId()
+    local s = "外觀：" .. Th.list[id].label .. "（" .. Th.list[id].name .. "）｜選擇："
+        .. (c == Th.AUTO and (Th.AUTO_LABEL .. "，依公會") or Th.list[c].label)
+    if Th.reloadNeeded then s = s .. "｜" .. Th.RELOAD_NOTE end
+    return s
+end

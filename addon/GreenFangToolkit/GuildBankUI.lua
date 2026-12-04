@@ -511,7 +511,7 @@ function UI.runExport()
         ex.frame:Hide()
         local guild = str((ns.call(GetGuildInfo, "player")))
         ns.UI.showExport({
-            format = format, parts = parts, title = "綠皮冒險工具箱｜公會銀行收支匯出",
+            format = format, parts = parts, title = ns.Themes.name() .. "｜公會銀行收支匯出",
             info = string.format("%s｜%s｜%d 筆｜公會：%s", format == "json" and "JSON" or "TSV（可貼到試算表）",
                 ns.Export.RANGE_TEXT[range] or range, info.rows, guild),
             instruction = "點「全選內容」，按 Ctrl+C 複製；資料多時分成幾段，每段各自複製。JSON 每段都是完整的 JSON。",

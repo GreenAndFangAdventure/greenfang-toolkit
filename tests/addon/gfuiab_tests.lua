@@ -79,7 +79,7 @@ return function(T)
             eq(table.concat(K.fitProblems(bar), " | "), "", id .. ": sub-tab row, nothing cut")
             eq(table.concat((K.hitProblems(bar)), " | "), "", id .. ": sub-tab row, every button takes its click")
             local info = F.infoButton()
-            ok(info:IsShown() and plain(info:GetText()) == F.versionText(), id .. ": the version still shown")
+            ok(info:IsShown() and plain(info:GetText()) == ns.Themes.cornerText(F.versionText()), id .. ": the version still shown")
             ok(K.rectOf(info).l >= r.r + 8, id .. ": the version right of 流程")
             for _, t in ipairs(F.subTabButtons()) do
                 if t:IsShown() then ok(K.rectOf(t).r + 8 <= r.l, id .. ": right of the sub-tabs") end
