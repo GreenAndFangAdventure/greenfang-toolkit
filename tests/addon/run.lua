@@ -5095,6 +5095,11 @@ assert(loadfile(ROOT .. "/tests/addon/gf018e_tests.lua"))()({ test = test, eq = 
 -- gftestl_tests.lua (tests/addon/gf019b_tests.lua).
 assert(loadfile(ROOT .. "/tests/addon/gf019b_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
     ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
+-- GF-019-C: the customer's 已寄款 (gold mailed to the crafter of an unpaid
+-- order, kept only here until his 已付款 comes back); COD / items do not
+-- count; cleared by a click, a returned mail or 30 days (tests/addon/gf019c_tests.lua).
+assert(loadfile(ROOT .. "/tests/addon/gf019c_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
+    ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
 -- GF-009-17: 調貨看板's 細項 shows 臨時黑箱's notes (each custodian's, only the
 -- valid ones), 可申領 and 保管; long notes wrap inside the window; layout by
 -- GFTESTL_KIT, so after gftestl_tests.lua (tests/addon/gf00917_tests.lua).

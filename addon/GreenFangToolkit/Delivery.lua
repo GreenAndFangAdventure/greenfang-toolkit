@@ -25,6 +25,7 @@ Delivery.BAG_WAIT = 3             -- seconds to wait for the bags after "complet
 Delivery.LOG_MAX = 20
 Delivery.MONEY_WAIT = 3           -- GF-006-I: seconds to wait for the money after taking it from a mail
 Delivery.COMBAT_RETRY = 5         -- GF-006-I: in combat, look again this many seconds later
+Delivery.SENT_KEEP = 30 * 86400   -- GF-019-C: 已寄款 lasts as long as a mail (30 days), then 未付款 again
 
 local function O() return ns.Orders end
 local function S() return ns.Share end
@@ -245,6 +246,129 @@ function Delivery.payFromMail(who, money)
 end
 
 ---------------------------------------------------------------------------
+-- GF-019-C (owner 2026-12-05): gold I (the customer) mailed to the crafter of
+-- my unpaid orders. Only the crafter's side records 已付款 (his J, as above);
+-- until his record comes back this client shows 已寄款 on mine. Kept only
+-- here, in the order's local pay record (Orders.local_().pay[id].sent =
+-- { at, money }), never on the wire. Gone when the order is paid (or
+-- cancelled, or free), after SENT_KEEP, when the money comes back (a returned
+-- mail), or when I clear it myself (the words, after asking).
+---------------------------------------------------------------------------
+
+-- Orders I owe `crafter`: mine, a price > 0, not paid, taken (製作中, 待交付,
+-- 待付款); oldest first. The mirror of owedBy (what his client can mark paid).
+function Delivery.owedTo(crafter)
+    local my, out = me(), {}
+    if not (my and crafter) or crafter == my then return out end
+    for _, v in pairs(O().all()) do
+        if v.customer == my and v.crafter == crafter and not v.test and O().payState(v) == "unpaid"
+            and (v.state == "making" or v.state == "checking" or v.state == "deal") then
+            out[#out + 1] = v
+        end
+    end
+    table.sort(out, function(x, y)
+        if x.created ~= y.created then return x.created < y.created end
+        return x.id < y.id
+    end)
+    return out
+end
+
+local function payRecord(v, make)
+    local pay = O().local_().pay
+    local p = pay[v.id]
+    if type(p) ~= "table" then
+        if not make then return nil end
+        p = { wait = true } -- as Orders.trackPay would write it (seen unpaid)
+        pay[v.id] = p
+    end
+    return p
+end
+
+-- { at, money } when I mailed gold for this order and it is not paid yet.
+function Delivery.sentFor(v)
+    if not (v and v.id) or v.test then return nil end
+    local p = payRecord(v)
+    local s = p and p.sent
+    if s == nil then return nil end
+    local at, money = type(s) == "table" and ns.num(s.at), type(s) == "table" and ns.num(s.money)
+    if not (at and money and money > 0) or O().payState(v) ~= "unpaid"
+        or O().now() - at > Delivery.SENT_KEEP then
+        p.sent = nil
+        return nil
+    end
+    return s
+end
+
+-- Still to send for this order (its price less what I already mailed).
+function Delivery.sentNeed(v)
+    local s = Delivery.sentFor(v)
+    return math.max(0, O().priceOf(v) - (s and s.money or 0))
+end
+
+-- I mailed `money` copper to `crafter`. Which order: the one still needing
+-- exactly that much when only one does (his client's rule too); else
+-- oldest first, each up to what it still needs, so the money is counted
+-- once; anything over goes on the last one (the tooltip says how much).
+-- Returns the orders marked.
+function Delivery.markSent(crafter, money)
+    money = math.floor(ns.num(money) or 0)
+    local owed = money > 0 and Delivery.owedTo(crafter) or {}
+    if #owed == 0 then return {} end
+    local t = O().now()
+    local function add(v, n)
+        local s = Delivery.sentFor(v)
+        if s then s.money, s.at = s.money + n, t
+        else payRecord(v, true).sent = { at = t, money = n } end
+    end
+    local exact = {}
+    for _, v in ipairs(owed) do if Delivery.sentNeed(v) == money then exact[#exact + 1] = v end end
+    if #exact == 1 then add(exact[1], money); return exact end
+    local out, left = {}, money
+    for _, v in ipairs(owed) do
+        if left <= 0 then break end
+        local n = Delivery.sentNeed(v)
+        if n > 0 then
+            local give = math.min(left, n)
+            add(v, give)
+            left = left - give
+            out[#out + 1] = v
+        end
+    end
+    if left > 0 then
+        local v = out[#out] or owed[1] -- every order already covered: on the oldest
+        add(v, left)
+        if #out == 0 then out[1] = v end
+    end
+    return out
+end
+
+-- I clear the mark myself (sent to the wrong person, the money came back).
+function Delivery.clearSent(v)
+    local p = v and payRecord(v)
+    if not (p and p.sent) then return false end
+    p.sent = nil
+    return true
+end
+
+-- A mail of mine with `money` came back from `crafter` (returned, or it
+-- expired): take that much off the marks to him, newest order first.
+function Delivery.sentBack(crafter, money)
+    money = ns.num(money) or 0
+    if not crafter or money <= 0 then return 0 end
+    local owed, n = Delivery.owedTo(crafter), 0
+    for i = #owed, 1, -1 do
+        if money <= 0 then break end
+        local s = Delivery.sentFor(owed[i])
+        if s then
+            local take = math.min(money, s.money)
+            s.money, money, n = s.money - take, money - take, n + 1
+            if s.money <= 0 then Delivery.clearSent(owed[i]) end
+        end
+    end
+    return n
+end
+
+---------------------------------------------------------------------------
 -- Trade (R-7.2)
 ---------------------------------------------------------------------------
 
@@ -433,14 +557,28 @@ function Delivery.onSendMail(recipient)
         if not id and fn(GetSendMailItemLink) then id = Delivery.itemIDOf(ns.call(GetSendMailItemLink, i)) end
         if id then slots[#slots + 1] = { id = id, n = ns.num(count) or 1 } end
     end
-    if #slots == 0 then return end
-    sending = { to = to, items = Delivery.sum(slots) }
+    -- GF-019-C: the gold in the mail, read before it goes (COD is money asked
+    -- of them, not sent: never counts).
+    local money = fn(GetSendMailMoney) and ns.num((ns.call(GetSendMailMoney))) or 0
+    local cod = fn(GetSendMailCOD) and ns.num((ns.call(GetSendMailCOD))) or 0
+    if cod > 0 then money = 0 end
+    if #slots == 0 and money <= 0 then return end
+    sending = { to = to, items = Delivery.sum(slots), money = money }
 end
 
 function Delivery.onMailSent()
     local s = sending
     sending = nil
     if not s then return end
+    -- GF-019-C: gold for the crafter of my unpaid orders: 已寄款 here.
+    if (s.money or 0) > 0 then
+        local marked = Delivery.markSent(s.to, s.money)
+        if #marked > 0 then
+            Delivery.log("money", "sent", s.to)
+            if ns.OrdersUI and ns.OrdersUI.refresh then ns.OrdersUI.refresh() end
+        end
+    end
+    if not next(s.items) then return end
     -- Only "sent" counts: the mail left (R-7.3). Not sure it arrives, so
     -- this is the crafter's half only; the customer's side checks on taking it.
     Delivery.markVerified("mailSend")
@@ -587,10 +725,19 @@ function Delivery.onTakeMoney(index)
     local cached = inboxCache[index]
     local m = (live.sender ~= "" and (live.money or 0) > 0) and live or cached
     if not m or m.sender == "" or (m.money or 0) <= 0 then return "no-money" end
-    if m.returned then return "returned" end
     local key, clock = tostring(index) .. ":" .. m.sender .. ":" .. m.money, takeClock()
     if key == lastMoneyKey and clock == lastMoneyClock then return "duplicate" end
     lastMoneyKey, lastMoneyClock = key, clock
+    if m.returned then
+        -- GF-019-C: my gold came back from him (returned, or it expired): not 已寄款 any more.
+        local from = authorByName(m.sender)
+        if from and Delivery.sentBack(from, m.money) > 0 then
+            Delivery.log("money", "sent-back", from)
+            if cached then cached.money = 0 end
+            if ns.OrdersUI and ns.OrdersUI.refresh then ns.OrdersUI.refresh() end
+        end
+        return "returned"
+    end
     local who = authorByName(m.sender)
     if not who then Delivery.log("money", "not-member"); return "not-member" end
     if #Delivery.owedBy(who) == 0 then Delivery.log("money", "no-order", who); return "no-order" end
