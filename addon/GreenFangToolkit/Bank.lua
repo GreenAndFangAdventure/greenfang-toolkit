@@ -718,10 +718,10 @@ function Bank.notifyScan()
     if is == was or (is == nil and was == "off") then return nil end
     local text
     if is and is ~= "off" then
-        text = string.format("會長指定你為臨時黑箱保管人（%s）", Bank.KINDS_TEXT[is] or is)
+        text = string.format(ns.Themes.tr("會長指定你為臨時黑箱保管人（%s）"), Bank.KINDS_TEXT[is] or is)
         if was and was ~= "off" then text = string.format("會長把你的保管範圍改成%s", Bank.KINDS_TEXT[is] or is) end
     elseif was and was ~= "off" then
-        text = "會長撤銷了你的臨時黑箱保管人資格"
+        text = ns.Themes.tr("會長撤銷了你的臨時黑箱保管人資格")
     else
         return nil
     end

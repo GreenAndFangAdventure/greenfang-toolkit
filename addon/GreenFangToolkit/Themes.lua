@@ -15,6 +15,9 @@
 --                (top right of the main window); the neutral theme's name
 --                already is that name
 --   colors     : Theme.C fields to override (hex, alpha); nil = the base look
+--   terms      : GF-026-A3 (owner 2026-12-05): feature names that differ
+--                (directory = 職工名冊, bank = 臨時黑箱, bankShort = 黑箱);
+--                every visible string goes through Themes.tr (below)
 --
 -- Choice (plan §5.2): 自動 by the character's guild, else what the player
 -- picked in 事務設定「外觀」; kept per character (settings.modules.theme.
@@ -41,6 +44,7 @@ Th.list = {
         report = ns.Config.report, -- the same table (Config.lua keeps the link)
         guilds = ns.Config.themeGuilds.greenfang,
         corner = true,
+        terms = { directory = "職工名冊", bank = "臨時黑箱", bankShort = "黑箱" },
     },
     -- Provisional: the owner and the 爐石 officers set the name, colours and link.
     hearth = {
@@ -49,6 +53,7 @@ Th.list = {
         report = nil,
         guilds = ns.Config.themeGuilds.hearth,
         corner = true,
+        terms = { directory = "旅團名冊", bank = "臨時庫房", bankShort = "庫房" },
         -- From the 爐石 web page; selFill / goldFill and line are guessed from it.
         colors = {
             bg = { "100d0a" }, main = { "100d0a" },
@@ -69,6 +74,7 @@ Th.list = {
         report = nil,
         guilds = {},
         corner = false,
+        terms = { directory = "公會名冊", bank = "臨時倉庫", bankShort = "倉庫" },
     },
 }
 
@@ -211,7 +217,93 @@ local function remember()
     end
 end
 
-local function applyText(t)
+---------------------------------------------------------------------------
+-- GF-026-A3: feature names per theme. The 綠皮 words are what the code is
+-- written with; tr() puts the current theme's words in their place (the
+-- long words first: 臨時黑箱 before 黑箱). Static text tables register once
+-- (Themes.register) and are rewritten from their 綠皮 originals on every
+-- refresh; text built at run time calls tr() itself. Comments, save keys
+-- and message formats keep the 綠皮 words.
+---------------------------------------------------------------------------
+Th.TERM_ORDER = { "bank", "directory", "bankShort" }
+Th.BASE_TERMS = { directory = "職工名冊", bank = "臨時黑箱", bankShort = "黑箱" }
+
+function Th.term(key)
+    local t = Th.current().terms or Th.BASE_TERMS
+    return t[key] or Th.BASE_TERMS[key]
+end
+
+-- Put the theme's words into a text written with the 綠皮 words.
+function Th.tr(text, id)
+    if type(text) ~= "string" then return text end
+    local terms = (Th.list[id or Th.currentId()] or {}).terms or Th.BASE_TERMS
+    for _, key in ipairs(Th.TERM_ORDER) do
+        local from, to = Th.BASE_TERMS[key], terms[key] or Th.BASE_TERMS[key]
+        if from ~= to and text:find(from, 1, true) then
+            local out, i = {}, 1
+            while true do
+                local a, b = text:find(from, i, true)
+                if not a then break end
+                out[#out + 1] = text:sub(i, a - 1); out[#out + 1] = to
+                i = b + 1
+            end
+            out[#out + 1] = text:sub(i)
+            text = table.concat(out)
+        end
+    end
+    return text
+end
+
+local function hasTerm(s)
+    for _, key in ipairs(Th.TERM_ORDER) do
+        if s:find(Th.BASE_TERMS[key], 1, true) then return true end
+    end
+    return false
+end
+
+-- Registered strings: { t, k, orig } (the 綠皮 original, kept to rewrite from).
+Th.registered = {}
+local seenTables = {}
+local function collect(t, keys, depth)
+    if seenTables[t] or depth > 4 then return end
+    seenTables[t] = true
+    local function one(k, v)
+        if type(v) == "string" then
+            if hasTerm(v) then Th.registered[#Th.registered + 1] = { t = t, k = k, orig = v } end
+        elseif type(v) == "table" and not keys then
+            collect(v, nil, depth + 1)
+        end
+    end
+    if keys then for _, k in ipairs(keys) do one(k, t[k]) end
+    else for k, v in pairs(t) do one(k, v) end end
+end
+-- A text table (and its nested tables), or only keys of it, to follow the
+-- theme. Only recorded here (the 綠皮 words stay until Themes.refresh, so a
+-- table copied from it at load copies the originals and can register too).
+function Th.register(t, keys)
+    if type(t) ~= "table" then return end
+    if keys then
+        -- the same table may give more keys later
+        for _, k in ipairs(keys) do
+            local v = t[k]
+            if type(v) == "string" and hasTerm(v) then Th.registered[#Th.registered + 1] = { t = t, k = k, orig = v } end
+        end
+    else
+        collect(t, nil, 0)
+    end
+end
+local function applyTerms(id)
+    for _, r in ipairs(Th.registered) do r.t[r.k] = Th.tr(r.orig, id) end
+    local F = ns.Framework
+    if F and F.NAMES then F.NAMES.entry.directory = Th.tr(Th.BASE_TERMS.directory, id) end
+    local def = F and F.get and F.get("bank")
+    if def then
+        def.title, def.subTitle, def.short = Th.tr("臨時黑箱", id), Th.tr("臨時黑箱", id), Th.tr("黑箱", id)
+    end
+end
+
+local function applyText(t, id)
+    applyTerms(id)
     local F = ns.Framework
     if F and F.NAMES then F.NAMES.page.supply = t.supplyName end
     local def = F and F.get and F.get("supply")
@@ -226,7 +318,7 @@ end
 function Th.refresh()
     remember()
     local id = Th.currentId()
-    applyText(Th.list[id])
+    applyText(Th.list[id], id)
     if Th.colorsApplied ~= id then
         local T = ns.Theme
         if T and T.built then
@@ -284,3 +376,6 @@ function Th.diagText()
     if Th.reloadNeeded then s = s .. "｜" .. Th.RELOAD_NOTE end
     return s
 end
+
+-- GF-026-A3: the no-guild sentences (Core.lua) carry the feature names too.
+Th.register(ns.NO_GUILD_TEXT)

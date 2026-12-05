@@ -87,7 +87,7 @@ F.NAMES = {
     -- Sub-tab names of the pages there are today (spec §3 建議子頁).
     page = {
         character = "角色資料", roster = "在籍職工", recipes = "工匠配方", orders = "製作委託",
-        adventure = "業務大廳", sleepingbag = "睡袋指南", supply = "綠皮調貨所", -- GF-UI-K: the owner's name, now only on the tab (the title says 物資調度)
+        adventure = "業務大廳", sleepingbag = "睡袋指南", supply = "調貨所", -- GF-026-A3: the theme's name (Themes.lua) replaces it -- GF-UI-K: the owner's name, now only on the tab (the title says 物資調度)
     },
     settingsTip = "同步與診斷",
 }
@@ -486,8 +486,11 @@ F.GFSYNC_CLICK = "點一下打開「同步與診斷」"
 F.SYNC_COLOR_TIP = {
     on = "版本號是綠色：同步資料正常記錄中，下線後會上傳到公會網站。",
     off = "版本號是灰色：同步資料還沒準備好（剛登入或沒有公會時會這樣）。",
+    -- GF-026-A3: a guild not on the sync list never uploads.
+    nosite = "這個公會沒有連網站，不會上傳；公會內的分享照常。",
 }
 function F.syncColorKey()
+    if ns.guildState() == "guild" and not ns.isSyncGuild(ns.currentGuildName(), ns.realm()) then return "nosite" end
     local c = ns.Sync and ns.Sync.statusColor and ns.Sync.statusColor()
     if c and ns.Sync.COLOR_OFF and c == ns.Sync.COLOR_OFF then return "off" end
     return "on"

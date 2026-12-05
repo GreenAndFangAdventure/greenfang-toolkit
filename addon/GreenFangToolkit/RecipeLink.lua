@@ -43,9 +43,9 @@ RL.RECIPE_CLASS = 9
 RL.LABEL = "尋找圖紙"
 RL.ICON = "Interface\\Icons\\INV_Scroll_03"
 RL.TEXT = {
-    tip = "到綠皮調貨所徵求這張圖紙（不會自動送出）",
+    tip = "到調貨所徵求這張圖紙（不會自動送出）", -- GF-026-A3: Themes.lua puts the theme's name in
     combat = "戰鬥中不能開刊登",
-    off = "手動刊登已關閉（在綠皮調貨所打開「手動刊登」）",
+    off = "手動刊登已關閉（在調貨所打開「手動刊登」）",
     busy = "刊登視窗裡還有沒送出的內容，請先送出或取消",
     existing = "已經有這張圖紙的徵求，已帶到那一筆",
 }

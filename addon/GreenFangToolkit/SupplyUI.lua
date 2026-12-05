@@ -247,6 +247,10 @@ UI.KIND_TIP = "徵求＝有人在找；供應＝會友可能有多或刊登供�
 UI.SCOPE_ITEMS = { { value = "all", text = "全部" }, { value = "need", text = "我缺的" }, { value = "offer", text = "我可能有多的" },
     { value = "match", text = "和我有關的" } }
 UI.SCOPE_TIP = "我缺的／我可能有多的：自動集料算出的或我自己刊登的；和我有關的：我缺而有人供應或臨時黑箱有、我多而有人徵求"
+-- GF-026-A3: the theme's 黑箱 name in the page's fixed words.
+ns.Themes.register(UI.HEADINGS); ns.Themes.register(UI.HEADINGS_WIDE); ns.Themes.register(UI.EMPTY)
+ns.Themes.register(UI.KIND_ITEMS)
+ns.Themes.register(UI, { "STOCK_TEXT", "STOCK_NAME", "STOCK_OWN_NAME", "KIND_TIP", "SCOPE_TIP" })
 -- state.filter: the page's filters; search is lower case, trimmed.
 UI.FILTER_OFF = { search = "", kind = "all", scope = "all" }
 UI.filterStats = { built = 0, hits = 0, base = 0 }
@@ -570,7 +574,7 @@ function UI.boardSub(it)
     local n, o, k = UI.needCount(it), UI.offerCount(it), UI.stockQty(it)
     if n > 0 then parts[#parts + 1] = "徵求 " .. n .. " 位" end
     if o > 0 then parts[#parts + 1] = "供應 " .. o .. " 位" end
-    if k > 0 then parts[#parts + 1] = "臨時黑箱 " .. k .. " 個" end
+    if k > 0 then parts[#parts + 1] = ns.Themes.tr("臨時黑箱") .. " " .. k .. " 個" end
     if #it.others > 0 then parts[#parts + 1] = it.onlineCount > 0 and ("在線 " .. it.onlineCount .. " 位") or "都不在線" end
     return table.concat(parts, "｜")
 end
@@ -1313,6 +1317,7 @@ end
 -- GF-009-17: 申領 is on a line of the others' 臨時黑箱 (BankRequests loaded).
 UI.ASK_GAP = 4
 UI.ASK_DONE = "已送出，到「臨時黑箱」的「申領」看進度、可取消"
+ns.Themes.register(UI, { "ASK_DONE" }) -- GF-026-A3
 function UI.askShown(e)
     return e ~= nil and e.stock ~= nil and not e.own and ns.BankRequests ~= nil and ns.BankUI ~= nil
 end
@@ -2959,7 +2964,7 @@ ns.Framework.register({
     id = UI.ID,
     noGuild = "supply", -- GF-026-A
     flow = "supply", -- GF-UI-AB: 流程 in the sub-tab row (FlowText.lua)
-    title = "綠皮調貨所",
+    title = "調貨所", -- GF-026-A3: the theme's name (Themes.lua) replaces it
     short = "調貨",
     group = "logistics", -- 物資調度 (GF-UI-E places it)
     order = 16,

@@ -35,6 +35,7 @@ for k, v in pairs({ order_guild = "委託", order_remind = "委託", adv_update 
     UI.MODULE_SHORT[k] = v -- GF-014-05
 end
 UI.MODULE_SHORT.bank_request = "黑箱" -- GF-012-D
+ns.Themes.register(UI.MODULE_SHORT) -- GF-026-A3
 
 -- GF-UI-N (owner 0.16.12: 「未讀與已讀也應該要清楚辨識」): an unread row has the
 -- game's small yellow light before its tag, a warm fill and gold words; a read
