@@ -86,8 +86,8 @@ function T.lines(key)
         m("談好之後記得按「結束」，看板上才不會一直掛著。")
         head("refresh", "自動出現在看板上的")
         a(ns.Themes.tr("臨時黑箱的存貨自動出現在看板，標") .. q(U.STOCK_TEXT) .. "。")
-        a(q(U.AUTO_TEXT) .. "是實驗功能，預設 " .. U.SWITCH_STATE.off .. "；開了才會算。")
-        a("開了以後，依任務和存貨算出缺的、多的，分享給公會。")
+        a(q(U.AUTO_TEXT) .. "預設 " .. U.SWITCH_STATE.on .. "，可隨時關；關了就不算、不分享。")
+        a("開著的時候，依任務和存貨算出缺的、多的，分享給公會。")
     elseif key == "bank" then
         local R = ns.BankRequests
         local A = R.ACTION_TEXT

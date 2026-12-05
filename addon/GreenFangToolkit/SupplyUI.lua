@@ -58,7 +58,7 @@ UI.SWITCH_LINE = {
     manual = { on = "自己發布徵求或供應並分享", off = "已關閉：不分享、不顯示刊登" },
 }
 UI.SWITCH_TIP = {
-    auto = "自動集料（實驗功能，預設關）：依白名單任務的進度和你的行囊、材料袋、銀行、信箱，自動算出缺的和可能多的物品，"
+    auto = "自動集料（預設開，可隨時關）：依白名單任務的進度和你的行囊、材料袋、銀行、信箱，自動算出缺的和可能多的物品，"
         .. "只把這些物品的數量分享給公會。按「集料項目」看包含的物品。",
     manual = "手動刊登：自己發布徵求或供應，分享給公會。關掉後不再分享我的刊登，也不顯示別人的刊登。",
 }
@@ -75,9 +75,12 @@ UI.SHARE_TEXT = "分享的餘料"
 UI.SHARE_STATE = { on = "全部", off = "只算身上" }
 UI.SHARE_CELL_W = { on = 56, off = 84 }
 UI.SHARE_TIP = "分享給公會的「可能多幾個」要算哪裡：全部＝行囊、材料袋、銀行、信箱（未收）；只算身上＝行囊和材料袋。缺幾個一律四處都算。"
-UI.CARD_RULE_STATE = { experimental = "實驗，尚未實機確認", enabled = "已實機確認" }
+UI.CARD_RULE_STATE = { experimental = "實驗，尚未實機確認", enabled = "正式規則" }
 -- GF-009-Q: four across (a four-page chapter is one row), so four collections still fit on screen.
-UI.CARD_COLS, UI.CARD_ROW_H = 4, 30
+-- GF-009-R (owner: 「介面有點重疊」): the icon fits inside its row (a 36 px icon in a 28 px
+-- row reached up into the chapter label), and a chapter whose names do not fit four
+-- across (紅色水晶 x7) uses fewer columns.
+UI.CARD_COLS, UI.CARD_ROW_H, UI.CARD_ICON = 4, 30, 24
 -- GF-UI-K: an ended listing of mine sits after the live ones, faded.
 UI.ENDED_ALPHA = 0.55
 -- GF-UI-K: 交易條件 / 備註 lines of my listing: label 4..80, value from 84.
@@ -1715,6 +1718,21 @@ function UI.cardLines(key)
     end
     return out
 end
+-- GF-009-R: how many across a chapter's items fit: the most (up to CARD_COLS)
+-- where every name and its 「x7」 fit beside the icon (the same sum as W.itemRow's layout).
+function UI.cardCols(items, w)
+    local textX = 6 + UI.CARD_ICON + 10
+    for cols = UI.CARD_COLS, 2, -1 do
+        local rowW = math.floor(w / cols) - 6
+        local fits = true
+        for _, it in ipairs(items) do
+            local countW = (it.need or 1) > 1 and ns.labelWidth("x" .. it.need) or 0
+            if it.label and ns.labelWidth(it.label) > rowW - textX - 1 - countW - 26 then fits = false; break end
+        end
+        if fits then return cols end
+    end
+    return 1
+end
 function UI.drawCard(key)
     local f = cards[key]
     if not f then return nil end
@@ -1760,17 +1778,19 @@ function UI.drawCard(key)
         f.itemsTitle = put(UI.CARD_ITEMS_TITLE, ns.FIELD_FONT, Th.C.gold)
         f.groups = UI.collectionGroups()
         if #f.groups == 0 then put("目前沒有收集組", ns.LABEL_FONT, Th.C.muted) end
-        local colW = math.floor(w / UI.CARD_COLS)
         for _, g in ipairs(f.groups) do
             local st = UI.CARD_RULE_STATE[g.state]
             put(g.title .. (st and ("（" .. st .. "）") or ""), ns.FIELD_FONT, Th.C.title, 4)
             for _, ch in ipairs(g.chapters) do
-                put(ch.title, ns.LABEL_FONT, Th.C.sub, 2)
+                put(ch.title, ns.LABEL_FONT, Th.C.sub, 4)
+                local cols = UI.cardCols(ch.items, w)
+                local colW = math.floor(w / cols)
                 for i, it in ipairs(ch.items) do
                     used = used + 1
                     local row = f.itemRows[used]
-                    if not row then row = W.itemRow(f, colW - 6, UI.CARD_ROW_H - 2); f.itemRows[used] = row end
-                    local col = (i - 1) % UI.CARD_COLS
+                    if not row then row = W.itemRow(f, colW - 6, UI.CARD_ROW_H - 2, UI.CARD_ICON); f.itemRows[used] = row end
+                    row.setWidth(colW - 6)
+                    local col = (i - 1) % cols
                     if col == 0 and i > 1 then y = y - UI.CARD_ROW_H end
                     row:ClearAllPoints()
                     row:SetPoint("TOPLEFT", f, "TOPLEFT", pad + col * colW, y)

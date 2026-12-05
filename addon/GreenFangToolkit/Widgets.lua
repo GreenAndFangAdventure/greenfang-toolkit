@@ -656,8 +656,10 @@ function W.itemTooltip(owner, info)
     GameTooltip:Show()
 end
 
-function W.itemRow(parent, w, h)
+-- iconSize (optional): a smaller icon for a short row (GF-009-R: the 集料項目 card).
+function W.itemRow(parent, w, h, iconSize)
     h = h or W.ITEM_ROW_H
+    local iconPx = iconSize or W.ITEM_ICON
     local row = CreateFrame("Button", nil, parent)
     row:SetSize(w, h)
     row.gfWidget = "itemRow"
@@ -666,7 +668,7 @@ function W.itemRow(parent, w, h)
     if ns.stripe then ns.stripe(row.bg, 1) end
     row.gfHover = ns.Theme.fill(row, ns.Theme.C.hover, "HIGHLIGHT")
     row.icon = row:CreateTexture(nil, "ARTWORK")
-    row.icon:SetSize(W.ITEM_ICON, W.ITEM_ICON)
+    row.icon:SetSize(iconPx, iconPx)
     row.icon:SetPoint("LEFT", row, "LEFT", 6, 0)
     -- A 1 px grey line round the icon (the theme's line colour).
     local edges = {}
@@ -683,7 +685,7 @@ function W.itemRow(parent, w, h)
     edge("TOPRIGHT", "TOPLEFT", 0, 0, "BOTTOMRIGHT", "BOTTOMLEFT", 0, 0, false)
     edge("TOPLEFT", "TOPRIGHT", 0, 0, "BOTTOMLEFT", "BOTTOMRIGHT", 0, 0, false)
     row.iconEdges = edges
-    local textX = 6 + W.ITEM_ICON + 10
+    local textX = 6 + iconPx + 10
     row.textX = textX
     row.right = CreateFrame("Frame", nil, row)
     row.right:SetPoint("TOPRIGHT", row, "TOPRIGHT", -6, 0)
@@ -715,6 +717,12 @@ function W.itemRow(parent, w, h)
         row.sub:SetPoint("LEFT", row, "LEFT", textX, -11)
         row.sub:SetWidth(nameW)
         row.nameWidth = nameW
+    end
+    -- A new width for a reused row (GF-009-R: the card's columns differ per chapter).
+    function row.setWidth(px)
+        w = px
+        row:SetWidth(px)
+        row.layout()
     end
     -- Room on the right for the caller's buttons (聯絡); the name is cut before it.
     function row.setRightWidth(px)

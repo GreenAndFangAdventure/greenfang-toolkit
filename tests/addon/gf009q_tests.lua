@@ -71,7 +71,7 @@ return function(T)
     -- 1. The data
     ---------------------------------------------------------------------------
 
-    test("GF-009-Q rules: every rule valid, experimental only, nums and ItemIDs never shared", function()
+    test("GF-009-Q rules: every rule valid, enabled, nums and ItemIDs never shared", function()
         wow.reset()
         local ns = wow.loadAddon(ADDON_DIR)
         local Rules = ns.SupplyRules
@@ -80,7 +80,7 @@ return function(T)
         local nums, owner = {}, {}
         for _, r in ipairs(Rules.list) do
             ok(r.usable, r.collectionID .. " usable")
-            eq(r.state, "experimental", r.collectionID .. " experimental (only the owner's check enables, 附錄 A §12.1)")
+            eq(r.state, "enabled", r.collectionID .. " enabled (GF-009-R, owner 2026-12-05; 附錄 A §12.1 exception)")
             ok(not nums[r.num], r.collectionID .. " num " .. r.num .. " not reused")
             nums[r.num] = true
             ok(r.candidateTradeable == true, r.collectionID .. " tradeable")
@@ -109,6 +109,47 @@ return function(T)
         eq(neck.items[NECK].need, 5, "5 necklaces")
         eq(Rules.byID("green_hills_pages").items[2725].need, 1, "荊棘谷 pages still need 1")
     end)
+
+    test("GF-009-R the four rules are enabled and active without 試用; a player who turned it off stays off", done(function()
+        local opts = { quests = { [4284] = "active" } }
+        wow.reset(opts)
+        installGame(opts)
+        local ns = wow.loadAddon(ADDON_DIR)
+        local Rules, S = ns.SupplyRules, ns.Supply
+        S.rand = function(a) return a end
+        S.resetSession()
+        wow.fire("PLAYER_LOGIN"); wow.fire("PLAYER_ENTERING_WORLD")
+        wow.advance(30)
+        local want = { "green_hills_pages", "shredder_manual", "power_crystals", "troll_necklaces" }
+        for _, id in ipairs(want) do
+            local r = Rules.byID(id)
+            ok(r and r.usable, id .. " usable")
+            eq(r.state, "enabled", id .. " enabled")
+        end
+        -- Without the player's 試用 (s.auto never set): the four are active.
+        eq(S.db().auto, nil, "the player never touched the switch")
+        eq(#Rules.active(false), 4, "four active without 試用")
+        eq(S.autoOn(), true, "自動集料 on by default")
+        eq(#S.activeRules(), 4, "all four active")
+        for _, id in ipairs(want) do ok(S.isActive(Rules.byID(id)), id .. " active") end
+        -- The experimental mechanism stays: an experimental rule still needs 試用.
+        local x = { collectionID = "x_exp", num = 95, rulesVersion = 1, state = "experimental",
+            chapters = { { questID = 1, title = "x", list = { { itemID = 990950, need = 1 } } } } }
+        Rules.list[#Rules.list + 1] = x
+        Rules.validate()
+        ok(x.usable, "the experimental rule is valid")
+        eq(#Rules.active(false), 4, "experimental left out without 試用")
+        eq(#Rules.active(true), 5, "experimental in with 試用")
+        table.remove(Rules.list); Rules.validate()
+        -- A player who turned it off stays off (also after a reload: the saved false wins).
+        S.setAuto(false)
+        eq(S.autoOn(), false, "off"); eq(#S.activeRules(), 0, "nothing active")
+        local saved = GreenFangToolkitDB
+        wow.reset(opts); installGame(opts)
+        local ns2 = wow.loadAddon(ADDON_DIR, { GreenFangToolkitDB = saved })
+        wow.fire("PLAYER_LOGIN")
+        eq(ns2.Supply.autoOn(), false, "still off after a reload")
+    end))
 
     test("GF-009-Q validate: a bad list, a twice-listed item or a clashing done item turns the rule off", function()
         wow.reset()
@@ -230,6 +271,35 @@ return function(T)
         eq(seven, 4, "four crystals marked x7")
         eq(Rules.byID("power_crystals").chapters[1].items[1].label, "紅色水晶", "short labels (the group says 能量水晶)")
         eq(UI.CARD_COLS, 4, "four across: a four-page chapter is one row")
+        -- GF-009-R (owner: 「介面有點重疊」): no label over a row, no cut name, 正式規則 on the heads.
+        local w = UI.CARD_W - 2 * ns.Widgets.CARD_PAD
+        local texts, heads = {}, 0
+        for _, fs in ipairs(f.gfTexts or {}) do
+            if fs:IsShown() then
+                local top = fs._points[1][5]
+                texts[#texts + 1] = { top = top, bottom = top - ns.textHeight(fs, w), text = fs._text }
+                if fs._text:find("正式規則", 1, true) then heads = heads + 1 end
+                ok(not fs._text:find("實驗", 1, true), "no 實驗 on the card: " .. fs._text)
+            end
+        end
+        eq(heads, 4, "the four heads say 正式規則")
+        local shown = 0
+        for _, row in ipairs(f.itemRows) do
+            if row:IsShown() then
+                shown = shown + 1
+                local top = row._points[1][5]
+                local bottom = top - row._h
+                ok(row.icon._h <= row._h, "the icon fits its row")
+                ok(ns.labelWidth(row.name._text) <= row.nameWidth, "the name fits: " .. row.name._text .. " (" .. ns.labelWidth(row.name._text) .. " <= " .. row.nameWidth .. ")")
+                ok(row._points[1][4] + row._w <= ns.Widgets.CARD_PAD + w, "inside the card: " .. row.name._text)
+                for _, t in ipairs(texts) do
+                    ok(t.bottom >= top or t.top <= bottom, "「" .. t.text .. "」 not over 「" .. row.name._text .. "」")
+                end
+            end
+        end
+        eq(shown, 32, "every item drawn")
+        eq(UI.cardCols(Rules.byID("power_crystals").chapters[1].items, w) < 4, true, "the crystals use fewer columns")
+        eq(UI.cardCols(Rules.byID("green_hills_pages").chapters[1].items, w), 4, "pages stay four across")
         f:Hide()
     end))
 end
