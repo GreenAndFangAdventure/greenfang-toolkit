@@ -449,7 +449,8 @@ return function(T)
         local got = {}
         for _, row in ipairs(f.itemRows) do if row:IsShown() then got[#got + 1] = row.itemID end end
         eq(table.concat(got, ","), table.concat(want, ","), "the rows are the rule's items")
-        eq(#got, 15, "荊棘谷書頁: 15 pages")
+        -- GF-009-Q: 荊棘谷書頁 15 pages + 伐木機操作手冊 12 + 能量水晶 4 + 食人妖部族項鍊 1.
+        eq(#got, 32, "every rule's items: 15 + 12 + 4 + 1")
         ok(f.itemRows[1].icon ~= nil and f.itemRows[1].name._text == Rules.list[1].chapters[1].items[1].label, "icon row named by its page (GF-UI-N)")
         -- A rule added to the data shows up without touching the page.
         Rules.list[#Rules.list + 1] = { collectionID = "test_rule", num = 9, rulesVersion = 1, state = "experimental", title = "測試收集",
@@ -459,8 +460,9 @@ return function(T)
         UI.drawCard("auto")
         local n = 0
         for _, row in ipairs(f.itemRows) do if row:IsShown() then n = n + 1 end end
-        eq(n, 16, "one more row from the data")
-        eq(UI.collectionGroups()[2].title, "測試收集", "its group")
+        eq(n, #got + 1, "one more row from the data")
+        local groups = UI.collectionGroups()
+        eq(groups[#groups].title, "測試收集", "its group")
         table.remove(Rules.list); Rules.validate()
         -- Closes with the page.
         ns.Framework.open("bank")

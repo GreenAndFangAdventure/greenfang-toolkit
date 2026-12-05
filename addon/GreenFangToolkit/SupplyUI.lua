@@ -76,7 +76,8 @@ UI.SHARE_STATE = { on = "全部", off = "只算身上" }
 UI.SHARE_CELL_W = { on = 56, off = 84 }
 UI.SHARE_TIP = "分享給公會的「可能多幾個」要算哪裡：全部＝行囊、材料袋、銀行、信箱（未收）；只算身上＝行囊和材料袋。缺幾個一律四處都算。"
 UI.CARD_RULE_STATE = { experimental = "實驗，尚未實機確認", enabled = "已實機確認" }
-UI.CARD_COLS, UI.CARD_ROW_H = 3, 30
+-- GF-009-Q: four across (a four-page chapter is one row), so four collections still fit on screen.
+UI.CARD_COLS, UI.CARD_ROW_H = 4, 30
 -- GF-UI-K: an ended listing of mine sits after the live ones, faded.
 UI.ENDED_ALPHA = 0.55
 -- GF-UI-K: 交易條件 / 備註 lines of my listing: label 4..80, value from 84.
@@ -1667,7 +1668,7 @@ end
 UI.switchRow = switchRow
 
 -- GF-FIX-F: what 自動集料 covers, straight from SupplyRules (never a copy):
--- { { rule, title, state, chapters = { { title, items = { { itemID, label } } } } } }.
+-- { { rule, title, state, chapters = { { title, items = { { itemID, label, need } } } } } }.
 function UI.collectionGroups()
     local out = {}
     for _, r in ipairs(ns.SupplyRules.list) do
@@ -1675,7 +1676,7 @@ function UI.collectionGroups()
             local g = { rule = r, title = r.title, state = r.state, chapters = {} }
             for _, ch in ipairs(r.chapters or {}) do
                 local c = { title = ch.title, items = {} }
-                for _, it in ipairs(ch.items or {}) do c.items[#c.items + 1] = { itemID = it.itemID, label = it.label } end
+                for _, it in ipairs(ch.items or {}) do c.items[#c.items + 1] = { itemID = it.itemID, label = it.label, need = it.need } end
                 g.chapters[#g.chapters + 1] = c
             end
             out[#out + 1] = g
@@ -1770,7 +1771,8 @@ function UI.drawCard(key)
                     row:SetPoint("TOPLEFT", f, "TOPLEFT", pad + col * colW, y)
                     -- GF-UI-N (owner: 「荊棘谷…」 said nothing): the page itself is the name (the
                     -- group and chapter above say whose pages); the item stays in the tooltip.
-                    row.set(it.itemID, nil, { name = it.label })
+                    -- GF-009-Q: an item the quest wants more than one of shows 「×7」.
+                    row.set(it.itemID, (it.need or 1) > 1 and ("×" .. it.need) or nil, { name = it.label })
                 end
                 y = y - UI.CARD_ROW_H - 4
             end

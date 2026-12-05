@@ -5235,6 +5235,11 @@ assert(loadfile(ROOT .. "/tests/addon/gf021b_tests.lua"))()({ test = test, eq = 
 -- GF-026-A: every guild, partly without one; sync list; data per guild (tests/addon/gf026a_tests.lua).
 assert(loadfile(ROOT .. "/tests/addon/gf026a_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
     ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
+
+-- GF-009-Q: more 自動集料 rules from quests, own needs per item, bound chapters
+-- (tests/addon/gf009q_tests.lua).
+assert(loadfile(ROOT .. "/tests/addon/gf009q_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
+    ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
 ---------------------------------------------------------------------------
 
 local passed = 0
