@@ -54,6 +54,17 @@ end
 Sync.NOTICE = "綠皮冒險工具箱會分享你的等級、職業、專業、配方和所在地給公會內有裝工具箱的人，並可能由他們上傳到公會網站。"
 -- Bumped when the notice gains something players must hear about (0.7.0:
 -- location, D-009); players who saw an older notice see the new one once.
+-- GF-026-A A2: the notice in the theme's name; a guild whose data never goes
+-- to a website (not on Config.syncGuilds) is not told it might.
+Sync.NOTICE_WEB = "，並可能由他們上傳到公會網站"
+function Sync.notice()
+    local text = Sync.NOTICE:gsub("^綠皮冒險工具箱", ns.Themes.name())
+    local gs = ns.guildState()
+    if gs == "none" or (gs == "guild" and not ns.isSyncGuild(ns.currentGuildName(), ns.realm())) then
+        text = text:gsub(Sync.NOTICE_WEB, "")
+    end
+    return text
+end
 Sync.NOTICE_VERSION = 4 -- 0.9.0: always shared and relayed, no switches (D-015)
 Sync.COLOR_ON = { 0.33, 0.85, 0.55 }
 Sync.COLOR_OFF = { 0.6, 0.6, 0.6 }
@@ -730,7 +741,7 @@ function Sync.showNoticeOnce()
     local s = state()
     if not s then return false end
     if s.noticeShown and (s.noticeVersion or 1) >= Sync.NOTICE_VERSION then return false end
-    ns.say(Sync.NOTICE)
+    ns.say(Sync.notice())
     s.noticeShown = true
     s.noticeVersion = Sync.NOTICE_VERSION
     return true
