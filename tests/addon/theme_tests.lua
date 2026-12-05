@@ -54,7 +54,8 @@ return function(T)
             end
         end
         ok(seenTheme, "Theme.lua is loaded")
-        eq(files[1] .. "," .. files[2] .. "," .. files[3], "Config.lua,Core.lua,Theme.lua", "the theme right after Core")
+        eq(files[1] .. "," .. files[2] .. "," .. files[3] .. "," .. files[4], "Config.lua,Core.lua,Themes.lua,Theme.lua",
+            "the theme right after Core (GF-026-A A2: the theme table first)")
     end)
 
     test("GF-UI-D game art only: every texture path is the game's (Interface\\...), the TOC loads only Lua", function()

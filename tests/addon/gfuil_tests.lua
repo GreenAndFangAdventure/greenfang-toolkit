@@ -57,7 +57,7 @@ return function(T)
             F.open(e.pages[1].id)
             local b = F.infoButton()
             ok(b and b:IsShown(), e.key .. ": shown")
-            eq(b:GetText(), "v" .. ns.VERSION, e.key .. ": the version alone")
+            eq(b:GetText(), ns.Themes.cornerText("v" .. ns.VERSION), e.key .. ": the version (GF-026-A A2: after 爐邊的綠皮箱)")
         end
         local p = F.infoButton()._points[1]
         eq(p[1], "TOPRIGHT", "anchored at the row's right end")

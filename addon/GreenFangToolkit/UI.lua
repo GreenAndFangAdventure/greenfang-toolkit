@@ -860,7 +860,7 @@ end
 -- Tooltip for a row: one profession when slot is given (GameTooltip, above
 -- that icon), else the member card (GF-UI-I). Never both.
 -- GF-010-C: the wrench's tooltip lines (tk = Roster.toolkit(guid)).
-UI.TOOLKIT_HAS = "有裝綠皮冒險工具箱"
+UI.TOOLKIT_HAS = "有裝工具箱" -- GF-026-A A2: one wording for every theme
 function UI.toolkitLines(tk)
     if not tk then return {} end
     local lines = { UI.TOOLKIT_HAS }
@@ -2173,7 +2173,7 @@ local function createExport()
     f:SetScript("OnDragStart", f.StartMoving)
     f:SetScript("OnDragStop", f.StopMovingOrSizing)
     f:SetClampedToScreen(true)
-    if f.TitleText then f.TitleText:SetText("綠皮冒險工具箱｜報告匯出") end
+    if f.TitleText then f.TitleText:SetText(UI.exportTitle()) end
     exportWindow = f
     exportInfo = f:CreateFontString(nil, "ARTWORK", ns.LABEL_FONT)
     exportInfo:SetPoint("TOPLEFT", 20, -37)
@@ -2216,7 +2216,8 @@ local function createExport()
     f:Hide()
 end
 
-UI.EXPORT_TITLE = "綠皮冒險工具箱｜報告匯出"
+UI.EXPORT_TITLE = "｜報告匯出" -- GF-026-A A2: after the theme's name (UI.exportTitle)
+function UI.exportTitle() return ns.Themes.name() .. UI.EXPORT_TITLE end
 UI.EXPORT_INSTRUCTION = "點「全選內容」，按 Ctrl+C 複製；JSON 每段都是有效 JSON，網站匯入時按 part 合併。"
 
 -- GF-018-E: show parts in the export window. o = { parts, format, info
@@ -2229,7 +2230,7 @@ function UI.showExport(o)
     local info = o.info
     exportInfoFn = type(info) == "function" and info or (info ~= nil and function() return info end) or nil
     createExport()
-    if exportWindow.TitleText then exportWindow.TitleText:SetText(o.title or UI.EXPORT_TITLE) end
+    if exportWindow.TitleText then exportWindow.TitleText:SetText(o.title or UI.exportTitle()) end
     exportInstruction:SetText(o.instruction or UI.EXPORT_INSTRUCTION)
     refreshExport()
     exportWindow:Show()

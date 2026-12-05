@@ -97,7 +97,7 @@ local function selfSoon(delay)
 end
 
 local function help()
-    ns.say("/gftk 或 /綠皮：開啟工具箱")
+    ns.say(ns.Themes.slashHelp() .. "：開啟工具箱") -- GF-026-A A2: the current theme's alias
     local ids = {}
     for _, def in ipairs(ns.Framework.availableModules()) do ids[#ids + 1] = def.id end
     ns.say("/gftk <" .. table.concat(ids, "｜") .. ">：直接開啟該頁")
@@ -141,6 +141,9 @@ ns.handleSlash = handleSlash
 -- /gf is gone (D-014): GuildForge registers it too.
 SLASH_GREENFANGTOOLKIT1 = "/gftk"
 SLASH_GREENFANGTOOLKIT2 = "/綠皮"
+-- GF-026-A A2 (plan §5.1): every theme's alias is registered at load (the
+-- guild is not known yet); the help names the current theme's only.
+SLASH_GREENFANGTOOLKIT3 = "/爐石"
 SlashCmdList.GREENFANGTOOLKIT = handleSlash
 
 -- GF-DEV-02: the window preview of the dev-only AddOn GreenFangToolkit_Dev (on the
@@ -181,6 +184,7 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
     if event == "PLAYER_LOGIN" then
         -- GFGuildRoster may load after us; every addon is loaded by now.
         if ns.migrateLegacy() then UI.loadSettings() end
+        pcall(ns.Themes.refresh) -- GF-026-A A2: the last guild's theme, before anything is drawn
         ns.Framework.createMinimapButton()
         ns.after(3, Sync.showNoticeOnce)
         ns.after(2, Roster.request)
@@ -259,6 +263,7 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
             -- GF-001-D24: guild info arrived; the scan gives the full name.
             if not loginSelfRecorded and ns.isInGuild() then collectSoon(0.8) end
             if ns.Framework.isModuleShown("roster") then UI.refresh(true) end
+            pcall(ns.Themes.refresh) -- GF-026-A A2: joined / left a guild
         end)
     elseif event == "PLAYER_LEVEL_UP" or event == "SKILL_LINES_CHANGED" then
         selfSoon(2)

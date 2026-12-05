@@ -632,6 +632,10 @@ local function portraits()
     out.redraws = Ch and tostring(Ch.portraitRedraws or 0) or "0"
     -- GF-UI-M: the left bar's 職工檔案 icon (nil: the file icon).
     out.nav = tostring(I.navPortraitAtlas())
+    -- GF-026-A A2: the faction and what the two faction entries really show.
+    out.faction = tostring(I.faction())
+    local shown = ns.Framework.navShown or {}
+    out.navProfile, out.navDirectory = tostring(shown.profile), tostring(shown.directory)
     for _, id in ipairs(I.PORTRAIT_FEMALE_RACES) do out["race" .. id] = I.raceFile(id) or "nil" end
     for _, sex in ipairs({ I.SEX_MALE, I.SEX_FEMALE }) do
         for _, name in ipairs(I.portraitAtlases(sex)) do out[name] = I.atlasExists(name) and "yes" or "no" end
@@ -639,6 +643,22 @@ local function portraits()
     return out
 end
 Probe.portraits = portraits
+
+-- GF-026-A A2 (owner 2026-12-05, LOG #711): one line on the probe page: the
+-- character's faction, the pictures the left bar really shows, the theme.
+Probe.FACTION_WORD = { Alliance = "聯盟", Horde = "部落" }
+local function shortIcon(v)
+    if type(v) ~= "string" or v == "" then return "未顯示" end
+    return (v:gsub("^[Ii]nterface\\[Ii]cons\\", ""))
+end
+function Probe.iconLine()
+    local f = ns.Icons.faction()
+    local shown = ns.Framework.navShown or {}
+    local s = string.format("陣營：%s｜職工檔案圖：%s｜職工名冊圖：%s", f and (Probe.FACTION_WORD[f] .. "（" .. f .. "）") or "查不到",
+        shortIcon(shown.profile), shortIcon(shown.directory))
+    if ns.Themes then s = s .. "｜" .. ns.Themes.diagText() end
+    return s
+end
 
 -- GF-002-K3: the WoW Forever dungeons' art and map IDs (AdventureData, from the
 -- client's data tables of 1.60.1; docs/research/GF-002-K3_forever-dungeon-icons.md).
@@ -905,7 +925,7 @@ function Probe.showCopy(text)
         f:SetScript("OnDragStart", f.StartMoving)
         f:SetScript("OnDragStop", f.StopMovingOrSizing)
         f:SetClampedToScreen(true)
-        if f.TitleText then f.TitleText:SetText("綠皮冒險工具箱｜探測結果") end
+        if f.TitleText then f.TitleText:SetText(ns.Themes.name() .. "｜探測結果") end
         local tip = f:CreateFontString(nil, "ARTWORK", ns.FIELD_FONT)
         tip:SetPoint("TOPLEFT", 20, -37)
         tip:SetJustifyH("LEFT")
@@ -2731,7 +2751,7 @@ end
 
 -- The whole copy text: what 總控 reads (the same values are in the saved file).
 function Live.text()
-    local out = { string.format("GFTK-PROBE2 schema %d｜工具箱 %s｜用戶端 %s", Live.SCHEMA, tostring(ns.VERSION), buildText()) }
+    local out = { string.format("GFTK-PROBE2 schema %d｜工具箱 %s｜用戶端 %s", Live.SCHEMA, tostring(ns.VERSION), buildText()), Probe.iconLine() }
     for _, sec in ipairs(Live.SECTIONS) do out[#out + 1] = Live.sectionText(sec, true) end
     return table.concat(out, "\n")
 end
@@ -2744,6 +2764,7 @@ local UI = {}
 Live.ui = UI
 UI.WINDOW_NAME = "GreenFangToolkit_ProbeLiveWindow"
 UI.WIDTH, UI.HEIGHT, UI.BODY_W, UI.GAP = 720, 700, 640, 16
+UI.SCROLL_TOP = 124 -- GF-026-A A2: under the note and the faction / picture line (was 84)
 UI.CLEAR_LABEL = "清除紀錄"
 UI.CLEAR_TIP = "清除探測紀錄：先停止所有探測、離開探測頻道，再刪掉這台電腦存的探測結果。按下去會先問一次。"
 UI.NOTE = "這頁只讀遊戲資訊、只存在這台電腦，不分享、不上傳。每段按「開始」，結果直接寫在下面，截圖即可。"
@@ -2824,6 +2845,7 @@ function UI.refresh()
         end
         return
     end
+    if window.note then window.note:SetText(UI.NOTE .. "\n" .. Probe.iconLine()) end -- GF-026-A A2
     for _, b in ipairs(blocks) do
         local fn = Live.LINES[b.key]
         local ok, big, lines = pcall(fn)
@@ -2849,15 +2871,15 @@ local function create()
     f:SetScript("OnDragStart", f.StartMoving)
     f:SetScript("OnDragStop", f.StopMovingOrSizing)
     f:SetClampedToScreen(true)
-    if f.TitleText then f.TitleText:SetText("綠皮冒險工具箱｜探測") end
+    if f.TitleText then f.TitleText:SetText(ns.Themes.name() .. "｜探測") end
     f.note = f:CreateFontString(nil, "ARTWORK", ns.LABEL_FONT)
     f.note:SetPoint("TOPLEFT", f, "TOPLEFT", 20, -38)
     f.note:SetWidth(UI.WIDTH - 40)
     f.note:SetJustifyH("LEFT")
     if f.note.SetWordWrap then f.note:SetWordWrap(true) end
-    f.note:SetText(UI.NOTE)
+    f.note:SetText(UI.NOTE .. "\n" .. Probe.iconLine())
     local scroll = ns.createFrame("ScrollFrame", nil, f, "UIPanelScrollFrameTemplate")
-    scroll:SetPoint("TOPLEFT", f, "TOPLEFT", 20, -84)
+    scroll:SetPoint("TOPLEFT", f, "TOPLEFT", 20, -UI.SCROLL_TOP)
     scroll:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -40, 60)
     local content = CreateFrame("Frame", nil, scroll)
     content:SetSize(UI.BODY_W + 10, 1)
