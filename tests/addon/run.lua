@@ -5248,6 +5248,10 @@ assert(loadfile(ROOT .. "/tests/addon/gf026a_tests.lua"))()({ test = test, eq = 
 -- GF-026-A A2: three themes, 爐邊的綠皮箱, the corner name, Alliance pictures (tests/addon/gf026a2_tests.lua).
 assert(loadfile(ROOT .. "/tests/addon/gf026a2_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
     ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
+-- GF-009-Q: more 自動集料 rules from quests, own needs per item, bound chapters
+-- (tests/addon/gf009q_tests.lua).
+assert(loadfile(ROOT .. "/tests/addon/gf009q_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
+    ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
 ---------------------------------------------------------------------------
 
 -- GF-026-A3: feature names per theme, no 綠皮 words in the others, website parts only for the sync list (tests/addon/gf026a3_tests.lua).
