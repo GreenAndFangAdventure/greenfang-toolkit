@@ -225,9 +225,9 @@ return function(T)
         local f = UI.openCard("auto")
         local seven = 0
         for _, row in ipairs(f.itemRows) do
-            if row:IsShown() and row.count:IsShown() and row.count._text == "×7" then seven = seven + 1 end
+            if row:IsShown() and row.count:IsShown() and row.count._text == "x7" then seven = seven + 1 end
         end
-        eq(seven, 4, "four crystals marked ×7")
+        eq(seven, 4, "four crystals marked x7")
         eq(Rules.byID("power_crystals").chapters[1].items[1].label, "紅色水晶", "short labels (the group says 能量水晶)")
         eq(UI.CARD_COLS, 4, "four across: a four-page chapter is one row")
         f:Hide()

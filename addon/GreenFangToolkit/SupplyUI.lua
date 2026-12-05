@@ -1772,7 +1772,7 @@ function UI.drawCard(key)
                     -- GF-UI-N (owner: 「荊棘谷…」 said nothing): the page itself is the name (the
                     -- group and chapter above say whose pages); the item stays in the tooltip.
                     -- GF-009-Q: an item the quest wants more than one of shows 「×7」.
-                    row.set(it.itemID, (it.need or 1) > 1 and ("×" .. it.need) or nil, { name = it.label })
+                    row.set(it.itemID, (it.need or 1) > 1 and ("x" .. it.need) or nil, { name = it.label })
                 end
                 y = y - UI.CARD_ROW_H - 4
             end
