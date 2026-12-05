@@ -1066,9 +1066,9 @@ function Supply.contactText(e)
         return "你好，我在臨時黑箱看到你保管的" .. what .. "，方便談談嗎？"
     end
     if e.direction == "offer" then
-        return "你好，我在綠皮調貨所看到你可能有多的" .. what .. "，請問方便談談交換方式嗎？"
+        return "你好，我在" .. ns.Themes.supplyName() .. "看到你可能有多的" .. what .. "，請問方便談談交換方式嗎？"
     end
-    return "你好，我在綠皮調貨所看到你在找" .. what .. "，我可能有，方便談談交換方式嗎？"
+    return "你好，我在" .. ns.Themes.supplyName() .. "看到你在找" .. what .. "，我可能有，方便談談交換方式嗎？"
 end
 
 -- Whisper target: the roster's full name (Name-Realm), never cut by hand.

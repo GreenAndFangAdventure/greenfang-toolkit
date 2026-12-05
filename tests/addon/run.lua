@@ -156,7 +156,7 @@ test("fresh install creates schema v2 defaults", function()
     local db = GreenFangToolkitDB
     eq(db.schema, "gf.toolkit", "schema")
     eq(db.schemaVersion, 2, "schemaVersion")
-    eq(db.addonVersion, "0.16.46", "addonVersion")
+    eq(db.addonVersion, "0.16.47", "addonVersion")
     eq(db.sync.enabled, true, "sync.enabled default")
     eq(db.sync.noticeShown, false, "noticeShown before login")
     eq(#db.sync.outbox, 0, "outbox empty")
@@ -180,9 +180,9 @@ test("TOC declares the agreed names and loads every file", function()
     local f = assert(io.open(ADDON_DIR .. "/GreenFangToolkit.toc", "rb"))
     local toc = f:read("*a"); f:close()
     ok(toc:find("## Interface: 16001", 1, true), "Interface")
-    ok(toc:find("## Title: 綠皮冒險工具箱", 1, true), "Title")
+    ok(toc:find("## Title: 爐邊的綠皮箱", 1, true), "Title") -- GF-026-A A2 (owner 2026-12-05)
     ok(toc:find("## Author: 綠皮與獠牙冒險事務所", 1, true), "Author")
-    ok(toc:find("## Version: 0.16.46", 1, true), "Version")
+    ok(toc:find("## Version: 0.16.47", 1, true), "Version")
     ok(toc:find("## SavedVariables: GreenFangToolkitDB\r?\n"), "SavedVariables")
     local listed = {}
     for line in toc:gmatch("[^\r\n]+") do
@@ -454,7 +454,7 @@ test("unknown fields in an existing v2 table are preserved", function()
         sync = { enabled = false, noticeShown = true, outbox = {} },
     } })
     eq(GreenFangToolkitDB.futureModule.keep, true, "unknown field kept")
-    eq(GreenFangToolkitDB.addonVersion, "0.16.46", "addonVersion updated")
+    eq(GreenFangToolkitDB.addonVersion, "0.16.47", "addonVersion updated")
     eq(GreenFangToolkitDB.sync.enabled, true, "old off ignored (D-015)")
 end)
 
@@ -504,7 +504,7 @@ test("TSV/JSON export keep the v0.3.1 format", function()
     local s = ns.Roster.current()
     local json = ns.Export.jsonParts(s)
     eq(#json, 1, "one part")
-    ok(json[1]:find('^{"schema":"gfguildroster.report","schemaVersion":1,"addonVersion":"0.16.46"'), "json header")
+    ok(json[1]:find('^{"schema":"gfguildroster.report","schemaVersion":1,"addonVersion":"0.16.47"'), "json header")
     ok(json[1]:find('"part":1,"partCount":1', 1, true), "parts")
     ok(json[1]:find('"onlineAtCapture":true', 1, true), "member online in manual export")
     ok(not json[1]:find('"guid":', 1, true), "no guid in v1 export")
@@ -2200,7 +2200,8 @@ test("D9 sync button removed: no button, dialog, /reload text or reload anywhere
     for _, t in ipairs(wow.allTexts()) do
         ok(not t:find("同步到網站", 1, true), "widget text mentions the button: " .. t)
         ok(not t:find("/reload", 1, true), "widget text mentions /reload: " .. t)
-        ok(not t:find("重新載入", 1, true), "widget text mentions reloading: " .. t)
+        -- GF-026-A A2: the one reload is 外觀's 重新載入介面 button (colours, plan §5.3).
+        if t ~= ns.Themes.RELOAD_LABEL then ok(not t:find("重新載入", 1, true), "widget text mentions reloading: " .. t) end
     end
     for _, line in ipairs(wow.printed()) do
         ok(not line:find("同步到網站", 1, true), "chat mentions the button: " .. line)
@@ -2615,7 +2616,8 @@ test("D10 slash: /gftk and /綠皮; /gf is not registered (GuildForge uses it)",
     wow.login(ADDON_DIR)
     eq(SLASH_GREENFANGTOOLKIT1, "/gftk", "/gftk")
     eq(SLASH_GREENFANGTOOLKIT2, "/綠皮", "/綠皮")
-    eq(SLASH_GREENFANGTOOLKIT3, nil, "no third alias")
+    eq(SLASH_GREENFANGTOOLKIT3, "/爐石", "GF-026-A A2: the 爐石 theme's alias")
+    eq(SLASH_GREENFANGTOOLKIT4, nil, "no fourth alias")
     for k, v in pairs(_G) do
         if type(k) == "string" and k:find("^SLASH_GREENFANG") then ok(v ~= "/gf", "no /gf: " .. k) end
     end
@@ -2800,7 +2802,7 @@ test("D10 diag window: sections, sharing stats, export moved here, /gftk sync st
     ok(has(all, "GF Sync 只是補充來源"), "site note")
     ok(has(all, "記錄 ") and has(all, "這次登入：送出"), "sharing statistics")
     ok(has(all, "掃描時間："), "roster scan")
-    ok(has(all, "工具箱 0.16.46"), "version")
+    ok(has(all, "工具箱 0.16.47"), "version")
     wow.click(ns.Diag.exportJSONButton)
     ok(_G.GreenFangToolkit_ExportWindow and _G.GreenFangToolkit_ExportWindow:IsShown(), "export from the window")
     GreenFangToolkitDB.settings.minimapAngle = 10
@@ -5236,6 +5238,9 @@ assert(loadfile(ROOT .. "/tests/addon/gf021b_tests.lua"))()({ test = test, eq = 
 assert(loadfile(ROOT .. "/tests/addon/gf026a_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
     ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
 
+-- GF-026-A A2: three themes, 爐邊的綠皮箱, the corner name, Alliance pictures (tests/addon/gf026a2_tests.lua).
+assert(loadfile(ROOT .. "/tests/addon/gf026a2_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
+    ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
 -- GF-009-Q: more 自動集料 rules from quests, own needs per item, bound chapters
 -- (tests/addon/gf009q_tests.lua).
 assert(loadfile(ROOT .. "/tests/addon/gf009q_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,

@@ -29,6 +29,12 @@ ns.Config = {
         { name = "綠皮與獠牙冒險事務所", realm = nil },
     },
     legacyGuild = "綠皮與獠牙冒險事務所",
+    -- GF-026-A A2: guilds that get a theme automatically (Themes.lua); every
+    -- other guild, and no guild, gets the neutral theme 爐邊的綠皮箱.
+    themeGuilds = {
+        greenfang = { "綠皮與獠牙冒險事務所" },
+        hearth = { "爐石休閒度假總部" },
+    },
     report = {
         url = "https://discord.com/channels/1291774352815030293/1577175905892180031",
         place = "綠皮工具箱維修所",

@@ -22,9 +22,11 @@ ns.SCHEMA_VERSION = 2
 ns.WORLD = "forever"
 ns.DEFAULT_INTERFACE = 16001
 ns.DEFAULT_MINIMAP_ANGLE = 215
-ns.PREFIX = "|cff54c89a[綠皮冒險工具箱]|r "
+-- GF-026-A A2: the prefix is the theme's (Themes.prefix); this one only
+-- before Themes.lua has loaded.
+ns.PREFIX = "|cffcfb77e[爐邊的綠皮箱]|r "
 
-function ns.say(s) print(ns.PREFIX .. s) end
+function ns.say(s) print((ns.Themes and ns.Themes.prefix() or ns.PREFIX) .. s) end
 
 -- Forever (16001) uses the Mainline API, where some values can be "secret"
 -- (issecretvalue). A secret cannot be compared or stored, so treat it as missing.

@@ -118,6 +118,21 @@ T.FONT = {
     closeHover = font("GreenFangToolkitCloseHover18", "GameFontNormal", 18, T.C.gold) or ns.TITLE_FONT,
     number = font("GreenFangToolkitNumber16", "NumberFontNormal", 16) or ns.LABEL_FONT,
 }
+-- GF-026-A A2: the T.C colour each of the toolkit's own fonts has; a theme
+-- (Themes.applyColors) colours them again. Never a game font (the fallbacks).
+T.FONT_COLOR = { button = "text", chosen = "title", header = "title", sub = "sub", close = "muted", closeHover = "gold" }
+function T.recolorFonts()
+    local n = 0
+    for key, ck in pairs(T.FONT_COLOR) do
+        local name, c = T.FONT[key], T.C[ck]
+        local fo = type(name) == "string" and name:find("^GreenFangToolkit") and _G[name]
+        if fo and fo.SetTextColor and c then pcall(fo.SetTextColor, fo, c[1], c[2], c[3]); n = n + 1 end
+    end
+    return n
+end
+-- GF-026-A A2: true once a themed window, panel or button exists (its colours
+-- are set then; a later theme needs a UI reload for them, Themes.refresh).
+T.built = false
 
 ---------------------------------------------------------------------------
 -- Lines and panels
@@ -162,6 +177,7 @@ end
 -- GF-UI-G: a form (冒險單, 職工單) or a drop-down list: the opaque form colour
 -- (#303329, alpha 1), so nothing behind it shows through its words and buttons.
 function T.formPanel(f)
+    T.built = true
     if not f then return f end
     T.panel(f)
     T.color(f.gfOpaque, T.C.form, 1)
@@ -175,6 +191,7 @@ end
 -- drop-down lists, the confirm box, pickers, cards), so it also takes the
 -- sub-window look (T.subWindow); only the main window passes main = true.
 function T.panel(f, inset, main)
+    T.built = true
     if not f or f.gfOpaque then return f end
     inset = inset or 0
     local bg = f:CreateTexture(nil, "BACKGROUND", nil, -8)
@@ -425,6 +442,7 @@ end
 -- lightens and the text turns white; chosen = a gold line, a faint gold fill and
 -- gold text. Text goes through the button's own SetText (as UIPanelButton did).
 function T.button(parent, text, w, h, name)
+    T.built = true
     local b = CreateFrame("Button", name, parent)
     b:SetSize(w or 80, h or ns.BUTTON_H)
     b.gfTheme = "button"
@@ -566,6 +584,7 @@ T.TITLE_H = 30
 -- GF-UI-V3: main = true only for the toolkit's main window; every other window
 -- (ns.popupWindow) takes the sub-window look with its title band.
 function T.window(name, parent, w, h, main)
+    T.built = true
     local f = CreateFrame("Frame", name, parent or UIParent)
     f:SetSize(w, h)
     f.gfTheme = "window"
