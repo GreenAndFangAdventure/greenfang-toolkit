@@ -5258,6 +5258,10 @@ assert(loadfile(ROOT .. "/tests/addon/gf009q_tests.lua"))()({ test = test, eq = 
 assert(loadfile(ROOT .. "/tests/addon/gf026a3_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
     ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
 
+-- GF-028-B: 團本探測 in the 探測 window (tests/addon/gf028b_tests.lua).
+assert(loadfile(ROOT .. "/tests/addon/gf028b_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
+    ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
+
 local passed = 0
 for _, t in ipairs(tests) do
     local okRun, err = pcall(t.fn)
