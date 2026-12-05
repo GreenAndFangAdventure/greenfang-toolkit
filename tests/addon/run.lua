@@ -665,21 +665,24 @@ test("sleepingbag: Horde route data is complete and marked unverified", function
     eq(route.steps[3].zone, "石爪山脈", "third stop is Stonetalon")
 end)
 
-test("sleepingbag: module visible for Horde, hidden for Alliance (冒險指南 keeps 野外營地)", function()
+test("sleepingbag: module visible for Horde and (GF-008-A) for Alliance (冒險指南 with 野外營地)", function()
     wow.reset()
     local ns = wow.login(ADDON_DIR)
     SlashCmdList.GREENFANGTOOLKIT("")
     eq(shownNav(ns), "profile,directory,crafting,logistics,adventure,handbook", "Horde sees the route")
+    local hordePages = {}
+    for _, d in ipairs(ns.Framework.pagesOf("handbook")) do hordePages[#hordePages + 1] = d.id end
     local alliance = wow.defaultPlayer()
     alliance.faction = "Alliance"
     wow.reset({ player = alliance })
     ns = wow.login(ADDON_DIR)
     SlashCmdList.GREENFANGTOOLKIT("")
-    -- GF-007-B: 野外營地 is for both factions, so 冒險指南 stays, without 睡袋指南.
-    eq(shownNav(ns), "profile,directory,crafting,logistics,adventure,handbook", "Alliance: 冒險指南 for 野外營地")
+    eq(shownNav(ns), "profile,directory,crafting,logistics,adventure,handbook", "Alliance: 冒險指南")
     local pages = {}
     for _, d in ipairs(ns.Framework.pagesOf("handbook")) do pages[#pages + 1] = d.id end
-    eq(table.concat(pages, ","), "camp", "Alliance has no route yet: only 野外營地")
+    -- GF-008-A: the Alliance has its own route now, so 睡袋指南 as for the Horde.
+    eq(table.concat(pages, ","), table.concat(hordePages, ","), "Alliance: 睡袋指南 and 野外營地, as the Horde")
+    ok(table.concat(pages, ","):find("sleepingbag"), "睡袋指南 is there")
 end)
 
 test("sleepingbag: RPG hides coordinates until revealed; normal shows all", function()
@@ -5097,6 +5100,10 @@ assert(loadfile(ROOT .. "/tests/addon/gfuiw_tests.lua"))()({ test = test, eq = e
 -- client's quest titles first, the route's table when it has none; the must-have
 -- warnings are in the data (tests/addon/gf008g_tests.lua).
 assert(loadfile(ROOT .. "/tests/addon/gf008g_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
+    ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
+-- GF-008-A: the Alliance route: an Alliance character gets it, its data and map
+-- points are complete, the quest log tells its step (tests/addon/gf008a_tests.lua).
+assert(loadfile(ROOT .. "/tests/addon/gf008a_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
     ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
 -- GF-001-D24: with the realm unknown (ns.realm() == ""), a guild member's
 -- messages are no longer dropped as not-in-roster (tests/addon/gf001d24_tests.lua).

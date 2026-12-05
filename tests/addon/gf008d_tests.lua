@@ -211,22 +211,27 @@ return function(T)
         eq(count.multi .. "/" .. count.single .. "/" .. count.approx, "6/2/1", "多來源一致 / 單一來源 / 大約 (GF-008-E)")
     end)
 
-    test("GF-008-D the route by its faction field; Alliance unchanged (no entry); a later Alliance route is data only", function()
+    test("GF-008-D the route by its faction field; GF-008-A: the Alliance has its own; a route is data only", function()
         local ns = login()
         local SB = ns.SleepingBag
         eq(SB.route("Horde"), ns.SleepingBagRoutes.Horde, "Horde")
-        eq(SB.route("Alliance"), nil, "no Alliance route yet")
+        eq(SB.route("Alliance"), ns.SleepingBagRoutes.Alliance, "GF-008-A: the Alliance route")
         local alliance = wow.defaultPlayer()
         alliance.faction = "Alliance"
         wow.reset({ player = alliance })
         ns = wow.login(ADDON_DIR)
-        eq(ns.SleepingBag.route(), nil, "Alliance: none")
-        ok(not ns.Framework.get("sleepingbag").available(), "the entry stays hidden")
-        -- Data only: a route table with faction = "Alliance" shows up.
+        eq(ns.SleepingBag.route(), ns.SleepingBagRoutes.Alliance, "Alliance: its own route")
+        ok(ns.Framework.get("sleepingbag").available(), "the entry is there")
+        -- Data only: without a route for the faction the entry is hidden; a table brings it back.
+        local keep = ns.SleepingBagRoutes.Alliance
+        ns.SleepingBagRoutes.Alliance = nil
+        eq(ns.SleepingBag.route(), nil, "no route for the faction")
+        ok(not ns.Framework.get("sleepingbag").available(), "the entry hides")
         ns.SleepingBagRoutes.Test = { faction = "Alliance", title = "t", reward = "r", note = "", minLevel = 14, source = "",
             steps = { { id = "a", zone = "西部荒野", landmark = "l", action = "a", travel = "t", verified = false } } }
         eq(ns.SleepingBag.route(), ns.SleepingBagRoutes.Test, "found by faction")
         ok(ns.Framework.get("sleepingbag").available(), "the entry appears")
         ns.SleepingBagRoutes.Test = nil
+        ns.SleepingBagRoutes.Alliance = keep
     end)
 end
