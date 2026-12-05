@@ -76,7 +76,8 @@ UI.SHARE_STATE = { on = "全部", off = "只算身上" }
 UI.SHARE_CELL_W = { on = 56, off = 84 }
 UI.SHARE_TIP = "分享給公會的「可能多幾個」要算哪裡：全部＝行囊、材料袋、銀行、信箱（未收）；只算身上＝行囊和材料袋。缺幾個一律四處都算。"
 UI.CARD_RULE_STATE = { experimental = "實驗，尚未實機確認", enabled = "已實機確認" }
-UI.CARD_COLS, UI.CARD_ROW_H = 3, 30
+-- GF-009-Q: four across (a four-page chapter is one row), so four collections still fit on screen.
+UI.CARD_COLS, UI.CARD_ROW_H = 4, 30
 -- GF-UI-K: an ended listing of mine sits after the live ones, faded.
 UI.ENDED_ALPHA = 0.55
 -- GF-UI-K: 交易條件 / 備註 lines of my listing: label 4..80, value from 84.
@@ -247,6 +248,10 @@ UI.KIND_TIP = "徵求＝有人在找；供應＝會友可能有多或刊登供�
 UI.SCOPE_ITEMS = { { value = "all", text = "全部" }, { value = "need", text = "我缺的" }, { value = "offer", text = "我可能有多的" },
     { value = "match", text = "和我有關的" } }
 UI.SCOPE_TIP = "我缺的／我可能有多的：自動集料算出的或我自己刊登的；和我有關的：我缺而有人供應或臨時黑箱有、我多而有人徵求"
+-- GF-026-A3: the theme's 黑箱 name in the page's fixed words.
+ns.Themes.register(UI.HEADINGS); ns.Themes.register(UI.HEADINGS_WIDE); ns.Themes.register(UI.EMPTY)
+ns.Themes.register(UI.KIND_ITEMS)
+ns.Themes.register(UI, { "STOCK_TEXT", "STOCK_NAME", "STOCK_OWN_NAME", "KIND_TIP", "SCOPE_TIP" })
 -- state.filter: the page's filters; search is lower case, trimmed.
 UI.FILTER_OFF = { search = "", kind = "all", scope = "all" }
 UI.filterStats = { built = 0, hits = 0, base = 0 }
@@ -570,7 +575,7 @@ function UI.boardSub(it)
     local n, o, k = UI.needCount(it), UI.offerCount(it), UI.stockQty(it)
     if n > 0 then parts[#parts + 1] = "徵求 " .. n .. " 位" end
     if o > 0 then parts[#parts + 1] = "供應 " .. o .. " 位" end
-    if k > 0 then parts[#parts + 1] = "臨時黑箱 " .. k .. " 個" end
+    if k > 0 then parts[#parts + 1] = ns.Themes.tr("臨時黑箱") .. " " .. k .. " 個" end
     if #it.others > 0 then parts[#parts + 1] = it.onlineCount > 0 and ("在線 " .. it.onlineCount .. " 位") or "都不在線" end
     return table.concat(parts, "｜")
 end
@@ -1313,6 +1318,7 @@ end
 -- GF-009-17: 申領 is on a line of the others' 臨時黑箱 (BankRequests loaded).
 UI.ASK_GAP = 4
 UI.ASK_DONE = "已送出，到「臨時黑箱」的「申領」看進度、可取消"
+ns.Themes.register(UI, { "ASK_DONE" }) -- GF-026-A3
 function UI.askShown(e)
     return e ~= nil and e.stock ~= nil and not e.own and ns.BankRequests ~= nil and ns.BankUI ~= nil
 end
@@ -1667,7 +1673,7 @@ end
 UI.switchRow = switchRow
 
 -- GF-FIX-F: what 自動集料 covers, straight from SupplyRules (never a copy):
--- { { rule, title, state, chapters = { { title, items = { { itemID, label } } } } } }.
+-- { { rule, title, state, chapters = { { title, items = { { itemID, label, need } } } } } }.
 function UI.collectionGroups()
     local out = {}
     for _, r in ipairs(ns.SupplyRules.list) do
@@ -1675,7 +1681,7 @@ function UI.collectionGroups()
             local g = { rule = r, title = r.title, state = r.state, chapters = {} }
             for _, ch in ipairs(r.chapters or {}) do
                 local c = { title = ch.title, items = {} }
-                for _, it in ipairs(ch.items or {}) do c.items[#c.items + 1] = { itemID = it.itemID, label = it.label } end
+                for _, it in ipairs(ch.items or {}) do c.items[#c.items + 1] = { itemID = it.itemID, label = it.label, need = it.need } end
                 g.chapters[#g.chapters + 1] = c
             end
             out[#out + 1] = g
@@ -1770,7 +1776,8 @@ function UI.drawCard(key)
                     row:SetPoint("TOPLEFT", f, "TOPLEFT", pad + col * colW, y)
                     -- GF-UI-N (owner: 「荊棘谷…」 said nothing): the page itself is the name (the
                     -- group and chapter above say whose pages); the item stays in the tooltip.
-                    row.set(it.itemID, nil, { name = it.label })
+                    -- GF-009-Q: an item the quest wants more than one of shows 「×7」.
+                    row.set(it.itemID, (it.need or 1) > 1 and ("x" .. it.need) or nil, { name = it.label })
                 end
                 y = y - UI.CARD_ROW_H - 4
             end
@@ -2959,7 +2966,7 @@ ns.Framework.register({
     id = UI.ID,
     noGuild = "supply", -- GF-026-A
     flow = "supply", -- GF-UI-AB: 流程 in the sub-tab row (FlowText.lua)
-    title = "綠皮調貨所",
+    title = "調貨所", -- GF-026-A3: the theme's name (Themes.lua) replaces it
     short = "調貨",
     group = "logistics", -- 物資調度 (GF-UI-E places it)
     order = 16,

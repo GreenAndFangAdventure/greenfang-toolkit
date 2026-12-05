@@ -654,7 +654,7 @@ end
 function Probe.iconLine()
     local f = ns.Icons.faction()
     local shown = ns.Framework.navShown or {}
-    local s = string.format("陣營：%s｜職工檔案圖：%s｜職工名冊圖：%s", f and (Probe.FACTION_WORD[f] .. "（" .. f .. "）") or "查不到",
+    local s = string.format(ns.Themes.tr("陣營：%s｜職工檔案圖：%s｜職工名冊圖：%s"), f and (Probe.FACTION_WORD[f] .. "（" .. f .. "）") or "查不到",
         shortIcon(shown.profile), shortIcon(shown.directory))
     if ns.Themes then s = s .. "｜" .. ns.Themes.diagText() end
     return s

@@ -379,9 +379,15 @@ end
 -- The layer, its frames and numbers (pooled per window)
 ---------------------------------------------------------------------------
 
+-- GF-026-A3: the words, in the theme's feature names (Themes.tr).
+function H.textOf(key)
+    local t = H.TEXT[key] or { key, "" }
+    return { ns.Themes.tr(t[1]), ns.Themes.tr(t[2]) }
+end
+
 local function boxEnter(self)
     if not GameTooltip then return end
-    local t = H.TEXT[self.gfKey] or { self.gfKey, "" }
+    local t = H.textOf(self.gfKey)
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
     local g = ns.Theme.C.gold
     GameTooltip:AddLine(tostring(self.gfNo) .. ". " .. str(t[1]), g[1], g[2], g[3])
@@ -499,7 +505,7 @@ end
 
 -- The line of number i: 「1 名稱：說明」, the number and name in gold.
 function H.legendLine(i, key)
-    local t = H.TEXT[key] or { key, "" }
+    local t = H.textOf(key)
     local line = "|cffcfb77e" .. tostring(i) .. "  " .. str(t[1]) .. "|r"
     if str(t[2]) ~= "" then line = line .. "：" .. t[2] end
     return line

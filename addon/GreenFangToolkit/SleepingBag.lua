@@ -49,7 +49,7 @@ local scroll, scrollChild, scrollBar, sizer, hintLine, jumpButton
 ---------------------------------------------------------------------------
 
 -- GF-008-D: the route whose `faction` field is the player's (Horde when the
--- faction is not known yet). An Alliance route is only data (SleepingBagData).
+-- faction is not known yet). GF-008-A: the Alliance route is only data (SleepingBagData).
 function SB.route(faction)
     faction = faction or ns.Data.player().faction
     if faction == nil or faction == "" then faction = "Horde" end
@@ -613,8 +613,8 @@ ns.Framework.register({
     id = SB.ID,
     title = "睡袋路線",
     order = 20,
-    -- Only the Horde route exists so far; Alliance players do not see the entry
-    -- (GF-008-D: SB.route() finds no route with faction = "Alliance").
+    -- GF-008-A: a Horde and an Alliance route; a faction without one (none
+    -- today) does not see the entry (SB.route() finds nothing).
     available = function() return SB.route() ~= nil end,
     create = build,
     show = SB.refresh,

@@ -70,12 +70,14 @@ N.MODULES = {
     -- GF-018-E: "bank_money" (once a month, before 公會銀行 detail goes) is not listed yet:
     -- unlisted modules notify (switch on); a switch needs the dev preview's words first.
 }
+ns.Themes.register(N.MODULES) -- GF-026-A3: the theme's 黑箱 name
 N.MODULE_TEXT = {}
 N.DEFAULT_OFF = {} -- GF-014-05: modules that start switched off (default = false)
 for _, m in ipairs(N.MODULES) do
     N.MODULE_TEXT[m.key] = m.text
     if m.default == false then N.DEFAULT_OFF[m.key] = true end
 end
+ns.Themes.register(N.MODULE_TEXT) -- GF-026-A3
 
 local stats = { pushed = 0, stored = 0, merged = 0, quiet = 0, queued = 0, off = 0, bad = 0, burst = 0,
     expired = 0, alerts = 0, opened = 0 }

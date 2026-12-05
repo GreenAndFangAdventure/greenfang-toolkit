@@ -227,7 +227,11 @@ end
 -- The ItemIDs the automatic collection looks for now (active rules only).
 function Supply.wanted()
     local wanted = {}
-    for _, rule in ipairs(Supply.activeRules()) do for id in pairs(rule.items) do wanted[id] = true end end
+    for _, rule in ipairs(Supply.activeRules()) do
+        for id in pairs(rule.items) do wanted[id] = true end
+        -- GF-009-Q: a chapter's done item is read (never shared).
+        for id in pairs(rule.watch or {}) do wanted[id] = true end
+    end
     return wanted
 end
 
@@ -414,12 +418,16 @@ end
 -- nothing (no guessed need, no guessed surplus).
 -- GF-009-15: bags = every source (what is missing); share = the
 -- Supply.shareSources() totals (what may be extra); without share, bags.
+-- GF-009-Q: a chapter whose doneItemID is held (any source in bags) is done,
+-- whatever its quest says; each item needs its own it.need.
 function Supply.compute(rule, questState, bags, share)
     share = share or bags
     local snap = { missing = {}, surplus = {}, unknown = {} }
     local parentDone = rule.parentQuestID and questState(rule.parentQuestID) == "done"
     for _, ch in ipairs(rule.chapters) do
         local st = parentDone and "done" or questState(ch.questID)
+        local held = ch.doneItemID and bags[ch.doneItemID]
+        if held and (held.count or 0) > 0 then st = "done" end
         for _, it in ipairs(ch.items) do
             local id = it.itemID
             if st == nil then
@@ -1055,7 +1063,7 @@ function Supply.contactText(e)
     local what = Supply.itemLink(e.itemID) or Supply.itemName(e.itemID) or "這個物品"
     -- GF-012-B: 臨時黑箱's 聯絡 (the same whisper box, the same rules).
     if e.direction == "stock" then
-        return "你好，我在臨時黑箱看到你保管的" .. what .. "，方便談談嗎？"
+        return ns.Themes.tr("你好，我在臨時黑箱看到你保管的") .. what .. "，方便談談嗎？"
     end
     if e.direction == "offer" then
         return "你好，我在" .. ns.Themes.supplyName() .. "看到你可能有多的" .. what .. "，請問方便談談交換方式嗎？"

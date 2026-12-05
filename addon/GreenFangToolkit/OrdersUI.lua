@@ -1087,6 +1087,16 @@ local function build(p)
     panel = p
 end
 
+-- GF-026-A3 (INVENTORY-2026-12b #9): web orders exist only for a guild on the
+-- sync list; any other guild has no 匯入碼 button (it would only be refused).
+function UI.placePaste()
+    local b = UI.pasteButton
+    if not b then return nil end
+    local on = ns.isSyncGuild(ns.currentGuildName(), ns.realm()) == true
+    if on then b:Show() else b:Hide() end
+    return on
+end
+
 ns.Framework.register({
     id = "orders",
     flow = "orders", -- GF-UI-AB: 流程 in the sub-tab row (FlowText.lua)
@@ -1095,7 +1105,7 @@ ns.Framework.register({
     available = function() return ns.guildState() ~= "loading" end, -- GF-026-A
     noGuild = "orders",
     create = build,
-    show = function() UI.focusId = nil; O().markSeen(); UI.refresh() end,
+    show = function() UI.focusId = nil; UI.placePaste(); O().markSeen(); UI.refresh() end,
     -- GF-014 / GF-016: 業務通知 opens this page, then focus(id) finds the row.
     focus = function(id) return UI.focus(id) end,
 })
