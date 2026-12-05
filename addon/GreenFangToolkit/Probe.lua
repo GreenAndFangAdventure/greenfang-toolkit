@@ -2404,6 +2404,530 @@ function Live.setFire(on)
 end
 
 ---------------------------------------------------------------------------
+-- 團本探測 (GF-028-B; GF-028-A §11.3 P1–P7). Button-triggered; reads and
+-- listens only, except 「邀請目標」 and 「轉團隊」 (P3, the second asks first).
+-- Names are never saved: only how a name is written (「名字 姓氏」…).
+---------------------------------------------------------------------------
+
+Live.MAX.raid, Live.MAX.party, Live.MAX.loot = 60, 40, 80
+Live.EVENTS.raid = { "ENCOUNTER_START", "ENCOUNTER_END", "BOSS_KILL", "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA" }
+Live.EVENTS.party = { "CHAT_MSG_SYSTEM", "GROUP_ROSTER_UPDATE" }
+Live.EVENTS.locks = { "UPDATE_INSTANCE_INFO" }
+Live.EVENTS.loot = { "CHAT_MSG_LOOT", "CHAT_MSG_SYSTEM", "PARTY_LOOT_METHOD_CHANGED" }
+for _, k in ipairs({ "raid", "party", "locks", "loot" }) do Live.SECTIONS[#Live.SECTIONS + 1] = k end
+-- The probes with 開始／停止 that carry on after a /reload (locks is a one-off read).
+Live.TOGGLES = { "adv", "layer", "fire", "raid", "party", "loot" }
+Live.LOCK_LATER = 3    -- P2: the chat lock read again this long after a pull / a kill
+Live.LOCK_SECONDS = 10 -- P4: how long 「讀取」 waits for UPDATE_INSTANCE_INFO
+Live.SYS_WINDOW = 15   -- P3: system lines this long after a button are kept (names masked)
+Live.RAW_MAX = 10      -- lines that matched no game text, kept per run
+
+Live.PARTY_FNS = { "C_PartyInfo.InviteUnit", "InviteUnit", "C_PartyInfo.ConvertToRaid", "ConvertToRaid",
+    "GetRaidRosterInfo", "SetRaidSubgroup", "SwapRaidSubgroup", "C_PartyInfo.UninviteUnit", "UninviteUnit",
+    "IsInRaid", "IsInGroup", "GetNumGroupMembers", "UnitIsGroupLeader", "C_PartyInfo.LeaveParty", "LeaveParty" }
+Live.PARTY_STRINGS = { "ERR_INVITE_PLAYER_S", "ERR_JOINED_GROUP_S", "ERR_DECLINE_GROUP_S", "ERR_ALREADY_IN_GROUP_S",
+    "ERR_LEFT_GROUP_S", "ERR_RAID_MEMBER_ADDED_S", "ERR_BAD_PLAYER_NAME_S", "ERR_RAID_YOU_JOINED",
+    "ERR_PARTY_CONVERTED_TO_RAID", "ERR_INVITE_RESTRICTED" }
+Live.LOCK_FNS = { "RequestRaidInfo", "GetNumSavedInstances", "GetSavedInstanceInfo", "GetSavedInstanceEncounterInfo",
+    "C_RaidLocks.IsEncounterComplete" }
+-- Order matters: the longer texts first (「…x2」 before the plain one).
+Live.LOOT_STRINGS = { "LOOT_ITEM_SELF_MULTIPLE", "LOOT_ITEM_SELF", "LOOT_ITEM_PUSHED_SELF_MULTIPLE",
+    "LOOT_ITEM_PUSHED_SELF", "LOOT_ITEM_MULTIPLE", "LOOT_ITEM", "LOOT_ROLL_YOU_WON", "LOOT_ROLL_WON",
+    "LOOT_ROLL_ALL_PASSED" }
+Live.ROLL_STRING = "RANDOM_ROLL_RESULT"
+Live.LOOT_FNS = { "C_PartyInfo.GetLootMethod", "GetLootMethod" }
+Live.QUALITY = { ff9d9d9d = "灰", ffffffff = "白", ff1eff00 = "綠", ff0070dd = "藍", ffa335ee = "紫", ffff8000 = "橘" }
+
+local function litPat(x) return (x:gsub("[%^%$%(%)%%%.%[%]%*%+%-%?]", "%%%0")) end
+
+-- A game format text ("%s 擲出 %d (%d-%d)") as a match pattern; nil when it
+-- is not a text. %1$s-style places are taken in order.
+function Live.formatPattern(fmt)
+    if type(fmt) ~= "string" or fmt == "" or isSecret(fmt) then return nil end
+    local out, i = { "^" }, 1
+    while true do
+        local a, b, kind = fmt:find("%%%d*%$?([sd])", i)
+        if not a then break end
+        out[#out + 1] = litPat(fmt:sub(i, a - 1))
+        out[#out + 1] = kind == "d" and "(%-?%d+)" or "(.-)"
+        i = b + 1
+    end
+    out[#out + 1] = litPat(fmt:sub(i)) .. "$"
+    return table.concat(out)
+end
+
+-- The game texts of a list, as { key = text } (missing ones as false).
+local function gameStrings(keys)
+    local out = {}
+    for _, k in ipairs(keys) do
+        local v = plain(rawget(_G, k))
+        out[k] = type(v) == "string" and v or false
+    end
+    return out
+end
+local function patterns(keys)
+    local out = {}
+    for _, k in ipairs(keys) do
+        local p = Live.formatPattern(rawget(_G, k))
+        if p then out[#out + 1] = { key = k, pat = p } end
+    end
+    return out
+end
+-- "名=function" for each path that has something, and the missing ones apart.
+local function fnTable(paths)
+    local have, none = {}, {}
+    for _, p in ipairs(paths) do
+        local v = Probe.resolve(p)
+        if v == nil then none[#none + 1] = p else have[#have + 1] = p .. "=" .. Probe.typeOf(v) end
+    end
+    return { have = have, none = none }
+end
+
+-- C_ChatInfo.InChatMessagingLockdown(): "true" / "false" (+ "/reason"), or "nil" / "err".
+local function chatLock()
+    local ok, a, b = call("C_ChatInfo.InChatMessagingLockdown")
+    if not ok then return a end
+    return tostring(plain(a)) .. (b ~= nil and ("/" .. tostring(plain(b))) or "")
+end
+Live.chatLock = chatLock
+
+local function instanceFull()
+    local ok, name, itype, diff, diffName, maxP, _, _, id = call("GetInstanceInfo")
+    if not ok then return nil end
+    return { zone = plain(name), type = plain(itype), diff = plain(diff), diffName = plain(diffName), max = plain(maxP),
+        map = plain(id) }
+end
+Live.instanceFull = instanceFull
+
+-- Every name the group units show (to mask them in saved raw lines).
+local function groupNames()
+    local out = {}
+    local function add(n)
+        n = ns.str(plain(n))
+        if n ~= "" then
+            out[#out + 1] = n
+            local bare = n:match("^([^-]+)") or n
+            out[#out + 1] = bare
+            out[#out + 1] = (bare:gsub(" ", "-"))
+            out[#out + 1] = bare:match("^([^ ]+)")
+        end
+    end
+    local units = { "player" }
+    for i = 1, 4 do units[#units + 1] = "party" .. i end
+    for i = 1, 40 do units[#units + 1] = "raid" .. i end
+    for _, u in ipairs(units) do
+        local okE, e = pcall(UnitExists, u)
+        if okE and e then
+            local okN, n = pcall(UnitName, u)
+            if okN then add(n) end
+            if type(GetUnitName) == "function" then local ok, v = pcall(GetUnitName, u, true); if ok then add(v) end end
+        end
+    end
+    return out
+end
+
+-- A chat line with item links and the given names taken out.
+function Live.mask(text, names)
+    local s = ns.str(text):gsub("|c%x+|H.-|h(.-)|h|r", "<物品>"):gsub("|H.-|h(.-)|h", "<物品>")
+    table.sort(names, function(a, b) return #a > #b end) -- 「名-姓」 before 「名」
+    for _, n in ipairs(names) do
+        if n ~= "" then s = s:gsub(litPat(n), "<名>") end
+    end
+    return s
+end
+
+local function keepRaw(t, text, extra)
+    if type(t) ~= "table" then return end
+    t.rawN = (t.rawN or 0) + 1
+    if t.rawN > Live.RAW_MAX then return end
+    local names = groupNames()
+    for _, n in ipairs(extra or {}) do if n then names[#names + 1] = n end end
+    return Live.mask(text, names)
+end
+
+-- 開始／停止 of one listening probe; init(t) fills the new record.
+local function setToggle(sec, on, init)
+    local s = Live.store(not on)
+    if not s then return nil end
+    if on then
+        if Probe.inCombat() then return nil, "combat" end
+        local t = { on = true, startedAt = ns.now(), build = buildText(), log = {}, counts = {} }
+        s[sec] = t
+        setActive(sec, true)
+        t.missing = missingOf(sec)
+        if init then init(t) end
+    else
+        if type(s[sec]) == "table" then s[sec].on = false; s[sec].stoppedAt = ns.now() end
+        setActive(sec, false)
+    end
+    changed()
+    return s[sec]
+end
+
+local function running(sec)
+    local t = (liveDB() or {})[sec]
+    return active[sec] and type(t) == "table" and t.on and t or nil
+end
+
+---------------------------------------------------------------------------
+-- P1、P2 團本首領：地圖與首領編號、事件、首領戰中的聊天鎖定
+---------------------------------------------------------------------------
+
+local function noteInstance(t)
+    if not inInstance() then return end
+    local i = instanceFull()
+    if not (i and i.map) then return end
+    t.maps = t.maps or {}
+    local key = tostring(i.map)
+    if t.maps[key] then return end
+    t.maps[key] = { zone = i.zone, type = i.type, diff = i.diff, diffName = i.diffName, max = i.max }
+    changed()
+end
+
+local function bossNote(t, id, name, map, result)
+    if id == nil then return end
+    t.bosses = t.bosses or {}
+    local key = tostring(id)
+    local b = t.bosses[key] or { name = name, map = map, kill = 0, wipe = 0, other = 0, bossKill = 0 }
+    t.bosses[key] = b
+    b.name, b.map = b.name or name, b.map or map
+    if result then b[result] = (b[result] or 0) + 1 end
+end
+
+local function later(entry)
+    if not entry then return end
+    ns.after(Live.LOCK_LATER, function()
+        entry.lockLater = chatLock()
+        entry.combatLater = Probe.inCombat()
+        changed()
+    end)
+end
+
+Live.handlers.raid = function(event, a1, a2, a3, a4, a5)
+    if expired("raid") then return Live.setRaid(false) end
+    local t = running("raid")
+    if not t then return end
+    tally("raid", event)
+    if event == "PLAYER_ENTERING_WORLD" or event == "ZONE_CHANGED_NEW_AREA" then
+        noteInstance(t)
+        return
+    end
+    local i = instanceFull() or {}
+    if event == "ENCOUNTER_START" then
+        noteInstance(t)
+        bossNote(t, plain(a1), plain(a2), i.map)
+        later(addLog("raid", { e = event, id = plain(a1), name = plain(a2), diff = plain(a3), size = plain(a4),
+            map = i.map, lock = chatLock(), combat = Probe.inCombat() }, true))
+    elseif event == "ENCOUNTER_END" then
+        local v = plain(a5)
+        bossNote(t, plain(a1), plain(a2), i.map, (v == 1 or v == true) and "kill" or (v == 0 or v == false) and "wipe" or "other")
+        later(addLog("raid", { e = event, id = plain(a1), name = plain(a2), diff = plain(a3), size = plain(a4),
+            success = v ~= nil and tostring(v) or nil, successType = type(v), map = i.map, lock = chatLock(),
+            combat = Probe.inCombat() }, true))
+    elseif event == "BOSS_KILL" then
+        bossNote(t, plain(a1), plain(a2), i.map, "bossKill")
+        addLog("raid", { e = event, id = plain(a1), name = plain(a2), map = i.map }, true)
+    end
+end
+
+function Live.setRaid(on)
+    return setToggle("raid", on, function(t)
+        t.maps, t.bosses = {}, {}
+        t.lockFn = Probe.typeOf(Probe.resolve("C_ChatInfo.InChatMessagingLockdown"))
+        t.lockNow = chatLock()
+        noteInstance(t)
+    end)
+end
+
+---------------------------------------------------------------------------
+-- P3 隊伍邀請：「名-姓」邀請、系統訊息、轉團隊、團隊名單的名字
+---------------------------------------------------------------------------
+
+local function groupState()
+    local _, n = call("GetNumGroupMembers")
+    local _, raid = call("IsInRaid")
+    local _, lead = call("UnitIsGroupLeader", "player")
+    return { n = type(plain(n)) == "number" and n or nil, raid = plain(raid) and true or false,
+        lead = plain(lead) and true or false }
+end
+Live.groupState = groupState
+
+local function sentKeys()
+    local m = mem.sent
+    if not m then return {} end
+    local out = {}
+    for _, f in pairs(m.forms) do out[ns.keyName(f)] = true end
+    return out
+end
+
+Live.handlers.party = function(event, text)
+    if expired("party") then return Live.setParty(false) end
+    local t = running("party")
+    if not t then return end
+    tally("party", event)
+    if event == "GROUP_ROSTER_UPDATE" then
+        ns.coalesce("gfprobe-group", 0.3, function()
+            local g = groupState()
+            local last = mem.lastGroup
+            if last and last.n == g.n and last.raid == g.raid and last.lead == g.lead then return end
+            mem.lastGroup = g
+            addLog("party", { e = "GROUP", g = g, since = mem.press and (ns.now() - mem.press) or nil }, true)
+        end)
+        return
+    end
+    if type(text) ~= "string" or isSecret(text) then return end
+    mem.partyPats = mem.partyPats or patterns(Live.PARTY_STRINGS) -- (also after a /reload)
+    for _, p in ipairs(mem.partyPats) do
+        local cap = text:match(p.pat)
+        if cap then
+            addLog("party", { e = "SYS", key = p.key, shape = cap ~= "" and Live.nameShape(cap) or nil,
+                same = mem.sent and sentKeys()[ns.keyName(cap)] or nil,
+                hyphen = cap:find("-", 1, true) and true or nil }, true)
+            return
+        end
+    end
+    if mem.press and ns.now() - mem.press <= Live.SYS_WINDOW then
+        local m = mem.sent and mem.sent.forms or {}
+        local raw = keepRaw(t, text, { m[1], m[2], m[3] })
+        if raw then addLog("party", { e = "RAW", text = raw }, true) end
+    end
+end
+
+function Live.setParty(on)
+    local r, why = setToggle("party", on, function(t)
+        t.fns = fnTable(Live.PARTY_FNS)
+        t.strings = gameStrings(Live.PARTY_STRINGS)
+        t.g = groupState()
+    end)
+    if on and r then
+        mem.partyPats = patterns(Live.PARTY_STRINGS)
+        mem.sent, mem.press, mem.lastGroup = nil, nil, nil
+    end
+    return r, why
+end
+
+local function firstFn(a, b) return Probe.resolve(a) and a or b end
+
+function Live.inviteTarget()
+    if not running("party") then return nil, "idle" end
+    if Probe.inCombat() then return nil, "combat" end
+    if not targetIsOtherPlayer() then return nil, "target" end
+    local list, realm = targetNames()
+    local forms = Live.whisperForms(list, realm)
+    local spaced = forms[2]
+    local name = spaced and (spaced:gsub(" ", "-")) or forms[1]
+    if not name then return nil, "target" end
+    local path = firstFn("C_PartyInfo.InviteUnit", "InviteUnit")
+    local ok, r = call(path, name)
+    mem.sent = { forms = { name, spaced, forms[1] }, at = ns.now() }
+    mem.press = ns.now()
+    return addLog("party", { e = "INVITE", fn = path, ok = ok, r = ok and Probe.typeOf(r) or r,
+        shape = spaced and "名-姓" or "只有名字（讀不到姓氏）", g = groupState() }, true)
+end
+
+function Live.doConvert()
+    local path = firstFn("C_PartyInfo.ConvertToRaid", "ConvertToRaid")
+    local before = groupState()
+    local ok, r = call(path)
+    mem.press = ns.now()
+    local entry = addLog("party", { e = "CONVERT", fn = path, ok = ok, r = ok and Probe.typeOf(r) or r, before = before }, true)
+    ns.after(1, function() if entry then entry.after = groupState(); changed() end end)
+    return entry
+end
+
+Live.CONVERT_ASK = "轉成團隊？遊戲不能從團隊轉回小隊；要回小隊只能解散後重新組隊。"
+function Live.convertToRaid()
+    if not running("party") then return nil, "idle" end
+    if Probe.inCombat() then return nil, "combat" end
+    local G = ns.GuildAdmin
+    local shown = G and G.confirm and G.confirm(Live.CONVERT_ASK, function()
+        if running("party") and not Probe.inCombat() then Live.doConvert() end
+        if Live.ui then Live.ui.refresh() end
+    end)
+    if shown then return true end
+    return Live.doConvert()
+end
+
+function Live.readRoster()
+    if not running("party") then return nil, "idle" end
+    local g = groupState()
+    local sent = sentKeys()
+    local members = {}
+    if g.raid then
+        for i = 1, math.min(40, g.n or 0) do
+            local ok, name, rank, sub, level, _, file, _, online = call("GetRaidRosterInfo", i)
+            if ok then
+                name = plain(name)
+                members[#members + 1] = { shape = Live.nameShape(name), rank = plain(rank), sub = plain(sub),
+                    level = plain(level), class = plain(file), online = plain(online) and true or false,
+                    invited = sent[ns.keyName(name)] or nil }
+            else
+                members[#members + 1] = { err = name }
+            end
+        end
+    else
+        for _, u in ipairs({ "player", "party1", "party2", "party3", "party4" }) do
+            local okE, e = pcall(UnitExists, u)
+            if okE and e then
+                local okN, n = pcall(UnitName, u)
+                n = okN and plain(n) or nil
+                local okF, full = false, nil
+                if type(GetUnitName) == "function" then okF, full = pcall(GetUnitName, u, true) end
+                full = okF and plain(full) or nil
+                members[#members + 1] = { unit = u, shape = Live.nameShape(n), full = full and Live.nameShape(full) or nil,
+                    invited = sent[ns.keyName(n)] or (full and sent[ns.keyName(full)]) or nil }
+            end
+        end
+    end
+    mem.press = ns.now()
+    return addLog("party", { e = "ROSTER", g = g, members = members, method = Live.lootMethod() }, true)
+end
+
+---------------------------------------------------------------------------
+-- P4 副本鎖定
+---------------------------------------------------------------------------
+
+local function readSaved()
+    local out = {}
+    local okN, n = call("GetNumSavedInstances")
+    out.n = okN and plain(n) or n
+    out.list = {}
+    if okN and type(out.n) == "number" then
+        for i = 1, math.min(20, out.n) do
+            local res = { call("GetSavedInstanceInfo", i) }
+            local vals = {}
+            if res[1] then
+                for k = 2, math.min(15, table.maxn(res)) do vals[#vals + 1] = tostring(plain(res[k])) end
+            else
+                vals[1] = tostring(res[2])
+            end
+            local enc = {}
+            local numEnc = res[1] and tonumber(plain(res[12])) or nil -- numEncounters
+            for j = 1, math.min(20, numEnc or 0) do
+                local okE, ename, _, killed = call("GetSavedInstanceEncounterInfo", i, j)
+                enc[#enc + 1] = okE and (tostring(plain(ename)) .. "=" .. tostring(plain(killed))) or tostring(ename)
+            end
+            out.list[#out.list + 1] = { vals = vals, enc = enc }
+        end
+    end
+    -- C_RaidLocks for the bosses 團本首領 saw (map and boss numbers from P1).
+    local raid = (liveDB() or {}).raid
+    out.raidLocks = {}
+    if type(raid) == "table" and type(raid.bosses) == "table" then
+        for id, b in sortedPairs(raid.bosses) do
+            if b.map then
+                local ok, v = call("C_RaidLocks.IsEncounterComplete", b.map, tonumber(id) or id)
+                out.raidLocks[#out.raidLocks + 1] = string.format("地圖 %s 首領 %s：%s", tostring(b.map), tostring(id),
+                    ok and tostring(plain(v)) or tostring(v))
+            end
+        end
+    end
+    return out
+end
+
+function Live.readLocks()
+    if Probe.inCombat() then return nil, "combat" end
+    local s = Live.store(false)
+    if not s then return nil, "nodb" end
+    local t = { at = ns.now(), build = buildText(), fns = fnTable(Live.LOCK_FNS) }
+    s.locks = t
+    t.requested = (call("RequestRaidInfo"))
+    t.now = readSaved()
+    setActive("locks", true)
+    t.missing = missingOf("locks")
+    local at = t.at
+    ns.after(Live.LOCK_SECONDS, function()
+        local cur = (liveDB() or {}).locks
+        if active.locks and type(cur) == "table" and cur.at == at then setActive("locks", false); changed() end
+    end)
+    changed()
+    return t
+end
+
+Live.handlers.locks = function()
+    local t = (liveDB() or {}).locks
+    setActive("locks", false)
+    if type(t) ~= "table" then return end
+    t.event = (t.event or 0) + 1
+    t.after = readSaved()
+    changed()
+end
+
+---------------------------------------------------------------------------
+-- P5、P6、P7 分裝訊息：拾取、擲骰、分裝方式
+---------------------------------------------------------------------------
+
+function Live.lootMethod()
+    local path = firstFn("C_PartyInfo.GetLootMethod", "GetLootMethod")
+    local ok, m, pm, rm = call(path)
+    if not ok then return m end
+    return string.format("%s/%s/%s", tostring(plain(m)), tostring(plain(pm)), tostring(plain(rm)))
+end
+
+-- One loot line -> a saved entry (no names, no link text).
+function Live.lootEntry(text, sender)
+    mem.lootPats = mem.lootPats or patterns(Live.LOOT_STRINGS) -- (also after a /reload)
+    for _, p in ipairs(mem.lootPats) do
+        local caps = { text:match(p.pat) }
+        if #caps > 0 then
+            local own = p.key:find("SELF", 1, true) or p.key:find("YOU", 1, true)
+            local who = not own and caps[1] or nil
+            local item = text:match("|Hitem:(%d+)")
+            local color = text:match("|c(%x%x%x%x%x%x%x%x)|Hitem")
+            return { e = "LOOT", key = p.key, item = tonumber(item), q = color and (Live.QUALITY[color:lower()] or color) or nil,
+                who = who and Live.nameShape(who) or nil, self = own and true or isSelf(who), n = #caps,
+                senderSame = (who and sender) and (ns.keyName(who) == ns.keyName(sender)) or nil, method = Live.lootMethod() }
+        end
+    end
+    return nil
+end
+
+Live.handlers.loot = function(event, text, sender)
+    if expired("loot") then return Live.setLoot(false) end
+    local t = running("loot")
+    if not t then return end
+    tally("loot", event)
+    if event == "PARTY_LOOT_METHOD_CHANGED" then
+        addLog("loot", { e = "METHOD", method = Live.lootMethod() }, true)
+        return
+    end
+    if type(text) ~= "string" or isSecret(text) then return end
+    sender = plain(sender)
+    if event == "CHAT_MSG_LOOT" then
+        local entry = Live.lootEntry(text, sender)
+        if entry then addLog("loot", entry, true); return end
+        local raw = keepRaw(t, text, { type(sender) == "string" and sender or nil })
+        if raw then addLog("loot", { e = "RAW", ev = "LOOT", text = raw }, true) end
+    elseif event == "CHAT_MSG_SYSTEM" then
+        mem.rollPat = mem.rollPat or Live.formatPattern(rawget(_G, Live.ROLL_STRING))
+        local pat = mem.rollPat
+        local name, roll, lo, hi
+        if pat then name, roll, lo, hi = text:match(pat) end
+        if name then
+            addLog("loot", { e = "ROLL", who = Live.nameShape(name), self = isSelf(name), roll = tonumber(roll),
+                lo = tonumber(lo), hi = tonumber(hi) }, true)
+        elseif text:find("%(%s*%d+%s*%-%s*%d+%s*%)") then -- looks like a roll the pattern missed
+            local raw = keepRaw(t, text)
+            if raw then addLog("loot", { e = "RAW", ev = "ROLL", text = raw }, true) end
+        end
+    end
+end
+
+function Live.setLoot(on)
+    local r, why = setToggle("loot", on, function(t)
+        t.fns = fnTable(Live.LOOT_FNS)
+        t.strings = gameStrings(Live.LOOT_STRINGS)
+        t.strings[Live.ROLL_STRING] = gameStrings({ Live.ROLL_STRING })[Live.ROLL_STRING]
+        t.method = Live.lootMethod()
+    end)
+    if on and r then
+        mem.lootPats = patterns(Live.LOOT_STRINGS)
+        mem.rollPat = Live.formatPattern(rawget(_G, Live.ROLL_STRING))
+    end
+    return r, why
+end
+
+---------------------------------------------------------------------------
 -- Stop everything; 清除探測紀錄; after a /reload
 ---------------------------------------------------------------------------
 
@@ -2411,12 +2935,13 @@ function Live.stopAll()
     if mem.comm then Live.finishComm(nil) end
     if mem.rx then Live.stopReceive(nil) end
     local s = liveDB()
-    for _, sec in ipairs({ "adv", "layer", "fire" }) do
+    for _, sec in ipairs(Live.TOGGLES) do
         if active[sec] then
             if s and type(s[sec]) == "table" then s[sec].on = false; s[sec].stoppedAt = ns.now() end
             active[sec] = nil
         end
     end
+    active.locks = nil
     Live.sync()
 end
 
@@ -2446,7 +2971,7 @@ function Live.onLogin()
         end
     end
     if type(s.rx) == "table" and not s.rx.endedAt then s.rx.endedAt = ns.now(); s.rx.cut = true end
-    for _, sec in ipairs({ "adv", "layer", "fire" }) do
+    for _, sec in ipairs(Live.TOGGLES) do
         local t = s[sec]
         if type(t) == "table" and t.on then
             if expired(sec) then t.on = false; t.stoppedAt = ns.now()
@@ -2740,7 +3265,198 @@ function Live.fireLines(all)
     return big, out
 end
 
-Live.LINES = { comm = Live.commLines, adv = Live.advLines, layer = Live.layerLines, fire = Live.fireLines }
+-- 團本探測 (GF-028-B) on screen.
+local function fnsText(f)
+    if type(f) ~= "table" then return "不明" end
+    local s = "有 " .. (#(f.have or {}) > 0 and table.concat(f.have, "、") or "（都沒有）")
+    if #(f.none or {}) > 0 then s = s .. "｜沒有 " .. table.concat(f.none, "、") end
+    return s
+end
+local function stringsText(keys, strings, out)
+    if type(strings) ~= "table" then return end
+    for _, k in ipairs(keys) do
+        local v = strings[k]
+        if v ~= nil then out[#out + 1] = k .. "＝" .. (v and ("「" .. v .. "」") or "（沒有）") end
+    end
+end
+local function groupText(g)
+    if type(g) ~= "table" then return "?" end
+    return string.format("%s 人、%s、我%s隊長", tostring(g.n or "?"), g.raid and "團隊" or "小隊", g.lead and "是" or "不是")
+end
+local function lockText(e)
+    local s = "聊天鎖定 " .. tostring(e.lock) .. "（戰鬥中 " .. yn(e.combat) .. "）"
+    if e.lockLater then s = s .. "，" .. Live.LOCK_LATER .. " 秒後 " .. tostring(e.lockLater) .. "（戰鬥中 " .. yn(e.combatLater) .. "）" end
+    return s
+end
+
+local function raidEntry(e)
+    local t, k = when(e.at), e.e
+    local s
+    if k == "ENCOUNTER_START" then
+        s = string.format("首領戰開始 #%s「%s」難度 %s 人數 %s｜地圖 #%s｜%s", tostring(e.id), tostring(e.name),
+            tostring(e.diff), tostring(e.size), tostring(e.map), lockText(e))
+    elseif k == "ENCOUNTER_END" then
+        local r = e.success == "1" and "擊殺" or e.success == "0" and "滅團" or "看不懂"
+        s = string.format("首領戰結束 #%s「%s」最後一個參數 %s（%s）＝%s｜地圖 #%s｜%s", tostring(e.id), tostring(e.name),
+            tostring(e.success), tostring(e.successType), r, tostring(e.map), lockText(e))
+    elseif k == "BOSS_KILL" then
+        s = string.format("BOSS_KILL #%s「%s」地圖 #%s", tostring(e.id), tostring(e.name), tostring(e.map))
+    else
+        s = tostring(k)
+    end
+    return t .. " " .. s
+end
+
+function Live.raidLines(all)
+    local t = (liveDB() or {}).raid
+    local big = stateText(t, "團本首領", active.raid)
+    local out = {}
+    if type(t) == "table" then
+        out[#out + 1] = "聊天鎖定功能：" .. tostring(t.lockFn) .. "｜開始時讀到 " .. tostring(t.lockNow)
+        local maps = {}
+        for id, m in sortedPairs(t.maps or {}) do
+            maps[#maps + 1] = string.format("「%s」地圖 #%s（%s，難度 %s %s，上限 %s 人）", tostring(m.zone), id,
+                tostring(m.type), tostring(m.diff), tostring(m.diffName or ""), tostring(m.max))
+        end
+        out[#out + 1] = "進過的副本：" .. (#maps > 0 and table.concat(maps, "、") or "還沒有")
+        local bosses = {}
+        for id, b in sortedPairs(t.bosses or {}) do
+            bosses[#bosses + 1] = string.format("#%s「%s」地圖 #%s：擊殺 %d、滅團 %d、看不懂 %d、BOSS_KILL %d", id,
+                tostring(b.name), tostring(b.map), b.kill or 0, b.wipe or 0, b.other or 0, b.bossKill or 0)
+        end
+        out[#out + 1] = "首領：" .. (#bosses > 0 and table.concat(bosses, "；") or "還沒有")
+    end
+    for _, line in ipairs(lastEntries(t, all and Live.MAX.raid or Live.SHOW, raidEntry)) do out[#out + 1] = line end
+    footer(t, out)
+    out[#out + 1] = "按「開始」後進團本（沒有團本就五人副本）打首領；能滅團一次更好。打完截圖或按「複製」。"
+    return big, out
+end
+
+local function memberText(m)
+    if m.err then return "讀不到（" .. tostring(m.err) .. "）" end
+    local s = m.unit and (m.unit .. " ") or ""
+    s = s .. tostring(m.shape)
+    if m.full then s = s .. "／完整 " .. m.full end
+    if m.sub then s = s .. string.format("（第 %s 組、階級 %s、%s、等級 %s、在線 %s）", tostring(m.sub), tostring(m.rank),
+        tostring(m.class), tostring(m.level), yn(m.online)) end
+    if m.invited then s = s .. "＝邀請的那位" end
+    return s
+end
+
+local function partyEntry(e)
+    local t, k = when(e.at), e.e
+    local s
+    if k == "INVITE" then
+        s = string.format("按「邀請目標」：用 %s 呼叫 %s，%s｜當時 %s", tostring(e.shape), tostring(e.fn),
+            e.ok and ("呼叫成功，回傳 " .. tostring(e.r)) or ("呼叫失敗（" .. tostring(e.r) .. "）"), groupText(e.g))
+    elseif k == "SYS" then
+        s = string.format("系統訊息 %s：名字寫法 %s%s%s", tostring(e.key), tostring(e.shape or "（沒有名字）"),
+            e.hyphen and "（有連字號）" or "", e.same == nil and "" or ("，跟邀請的名字" .. (e.same and "相同" or "不同")))
+    elseif k == "RAW" then
+        s = "沒對上的系統訊息：「" .. tostring(e.text) .. "」"
+    elseif k == "CONVERT" then
+        s = string.format("按「轉團隊」：呼叫 %s %s｜之前 %s｜1 秒後 %s", tostring(e.fn),
+            e.ok and "成功" or ("失敗（" .. tostring(e.r) .. "）"), groupText(e.before), e.after and groupText(e.after) or "（還沒讀）")
+    elseif k == "GROUP" then
+        s = "隊伍變動：" .. groupText(e.g) .. (e.since and string.format("（按鍵後 %d 秒）", e.since) or "")
+    elseif k == "ROSTER" then
+        local parts = {}
+        for _, m in ipairs(e.members or {}) do parts[#parts + 1] = memberText(m) end
+        s = string.format("讀名單（%s）：%s｜分裝方式 %s", groupText(e.g), table.concat(parts, "；"), tostring(e.method))
+    else
+        s = tostring(k)
+    end
+    return t .. " " .. s
+end
+
+function Live.partyLines(all)
+    local t = (liveDB() or {}).party
+    local big = stateText(t, "隊伍邀請", active.party)
+    local out = {}
+    if type(t) == "table" then
+        out[#out + 1] = "功能：" .. fnsText(t.fns)
+        out[#out + 1] = "開始時：" .. groupText(t.g)
+        if all then stringsText(Live.PARTY_STRINGS, t.strings, out)
+        elseif type(t.strings) == "table" then stringsText({ "ERR_INVITE_PLAYER_S" }, t.strings, out) end
+    end
+    for _, line in ipairs(lastEntries(t, all and Live.MAX.party or Live.SHOW, partyEntry)) do out[#out + 1] = line end
+    footer(t, out)
+    out[#out + 1] = "要兩個帳號：A 按「開始」，選取 B，按「邀請目標」，B 接受。A 再按「轉團隊」，然後按「讀名單」。"
+        .. "轉成團隊後回不到小隊，要回小隊只能解散重組；邀請送出後收不回，對方不理會會自己過期。"
+    return big, out
+end
+
+local function savedText(r, label, out)
+    if type(r) ~= "table" then return end
+    out[#out + 1] = string.format("%s：GetNumSavedInstances＝%s", label, tostring(r.n))
+    for i, it in ipairs(r.list or {}) do
+        out[#out + 1] = string.format("  %d. %s", i, table.concat(it.vals or {}, "｜"))
+        if #(it.enc or {}) > 0 then out[#out + 1] = "     首領：" .. table.concat(it.enc, "、") end
+    end
+    if #(r.raidLocks or {}) > 0 then
+        out[#out + 1] = "  C_RaidLocks.IsEncounterComplete：" .. table.concat(r.raidLocks, "；")
+    end
+end
+
+function Live.locksLines()
+    local t = (liveDB() or {}).locks
+    if type(t) ~= "table" then
+        return "副本鎖定：還沒讀", { "按「讀取」。有團本鎖定時（打完一隻團本首領後）再按一次更好；先開「團本首領」打過首領，這裡會多查 C_RaidLocks。" }
+    end
+    local big = string.format("副本鎖定：%s 讀取｜RequestRaidInfo %s｜UPDATE_INSTANCE_INFO %s", when(t.at),
+        t.requested and "有呼叫" or "沒有這個功能", (t.event or 0) > 0 and ("收到 " .. t.event .. " 次")
+        or (active.locks and "等待中" or "沒收到"))
+    local out = { "功能：" .. fnsText(t.fns) }
+    out[#out + 1] = "每筆欄位：名稱｜編號｜重置剩秒｜難度｜鎖定｜延長｜－｜團本｜人數｜難度名｜首領數｜已殺｜－｜地圖"
+    savedText(t.now, "按下時", out)
+    savedText(t.after, "收到事件後", out)
+    footer(t, out)
+    return big, out
+end
+
+local function lootEntryText(e)
+    local t, k = when(e.at), e.e
+    local s
+    if k == "LOOT" then
+        s = string.format("拾取 %s：物品 #%s（%s）｜%s%s｜分裝方式 %s", tostring(e.key), tostring(e.item), tostring(e.q or "?"),
+            e.self and "自己" or ("別人（" .. tostring(e.who) .. "）"),
+            e.senderSame == nil and "" or (e.senderSame and "，事件的名字相同" or "，事件的名字不同"), tostring(e.method))
+    elseif k == "ROLL" then
+        s = string.format("擲骰：%s（%s）擲出 %s（%s-%s）", e.self and "自己" or "別人", tostring(e.who), tostring(e.roll),
+            tostring(e.lo), tostring(e.hi))
+    elseif k == "METHOD" then
+        s = "分裝方式改了：" .. tostring(e.method)
+    elseif k == "RAW" then
+        s = (e.ev == "ROLL" and "像擲骰但沒對上" or "拾取訊息沒對上") .. "：「" .. tostring(e.text) .. "」"
+    else
+        s = tostring(k)
+    end
+    return t .. " " .. s
+end
+
+function Live.lootLines(all)
+    local t = (liveDB() or {}).loot
+    local big = stateText(t, "分裝訊息", active.loot)
+    local out = {}
+    if type(t) == "table" then
+        out[#out + 1] = "功能：" .. fnsText(t.fns) .. "｜開始時分裝方式 " .. tostring(t.method)
+        local keys = {}
+        for _, k in ipairs(Live.LOOT_STRINGS) do keys[#keys + 1] = k end
+        keys[#keys + 1] = Live.ROLL_STRING
+        if all then stringsText(keys, t.strings, out)
+        else stringsText({ "LOOT_ITEM", "LOOT_ITEM_SELF", Live.ROLL_STRING }, t.strings, out) end
+        local c = t.counts or {}
+        out[#out + 1] = string.format("收到：拾取訊息 %d、系統訊息 %d", c.CHAT_MSG_LOOT or 0, c.CHAT_MSG_SYSTEM or 0)
+    end
+    for _, line in ipairs(lastEntries(t, all and Live.MAX.loot or Live.SHOW, lootEntryText)) do out[#out + 1] = line end
+    footer(t, out)
+    out[#out + 1] = "按「開始」後在五人副本或團本實際分裝：需求／貪婪擲骰一次、隊長分配一次，再打 /roll 一次。"
+        .. "看隊友撿到的有沒有記到。名字只記寫法、不記名字。"
+    return big, out
+end
+
+Live.LINES = { comm = Live.commLines, adv = Live.advLines, layer = Live.layerLines, fire = Live.fireLines,
+    raid = Live.raidLines, party = Live.partyLines, locks = Live.locksLines, loot = Live.lootLines }
 
 function Live.sectionText(sec, all)
     local fn = Live.LINES[sec]
@@ -2770,7 +3486,7 @@ UI.CLEAR_TIP = "清除探測紀錄：先停止所有探測、離開探測頻道�
 UI.NOTE = "這頁只讀遊戲資訊、只存在這台電腦，不分享、不上傳。每段按「開始」，結果直接寫在下面，截圖即可。"
 UI.WHY = { combat = "戰鬥中不能開始，脫離戰鬥再按。", instance = "副本裡不測通訊，出副本再按。",
     running = "已經在測了。", nodb = "存檔還沒載入，等一下再按。", idle = "請先按「開始」。",
-    nochannel = "頻道還沒加好，過兩秒再按一次。" }
+    nochannel = "頻道還沒加好，過兩秒再按一次。", target = "請先選取另一位玩家。" }
 local window
 local blocks = {}
 UI.notes = {}
@@ -2805,6 +3521,19 @@ UI.SECTIONS = {
     { key = "adv", title = "冒險訊號（首領、任務）", toggle = Live.setAdv },
     { key = "layer", title = "位面（NPC 的區域代號）", toggle = Live.setLayer },
     { key = "fire", title = "營火法術（套件、法術編號）", toggle = Live.setFire },
+    -- GF-028-B: 團本探測 (GF-028-A §11.3 P1–P7)
+    { key = "raid", title = "團本首領（P1 地圖與首領編號、P2 首領戰中聊天鎖定）", toggle = Live.setRaid },
+    { key = "party", title = "隊伍邀請（P3，要兩個帳號）", buttons = {
+        { "開始", run("party", function() return Live.setParty(true) end) },
+        { "邀請目標", run("party", Live.inviteTarget) },
+        { "轉團隊", run("party", Live.convertToRaid) },
+        { "讀名單", run("party", Live.readRoster) },
+        { "停止", run("party", function() Live.setParty(false); return true end) },
+        { "複製", copy("party") } } },
+    { key = "locks", title = "副本鎖定（P4）", buttons = {
+        { "讀取", run("locks", Live.readLocks) },
+        { "複製", copy("locks") } } },
+    { key = "loot", title = "分裝訊息（P5 拾取、P6 擲骰、P7 分裝方式）", toggle = Live.setLoot },
 }
 
 local function button(parent, text, fn)
@@ -2955,10 +3684,11 @@ do
         local on = {}
         for _, sec in ipairs(Live.SECTIONS) do
             if (sec == "comm" and (mem.comm or mem.rx)) or (sec ~= "comm" and active[sec]) then
-                on[#on + 1] = ({ comm = "外包通訊", adv = "冒險訊號", layer = "位面", fire = "營火法術" })[sec]
+                on[#on + 1] = ({ comm = "外包通訊", adv = "冒險訊號", layer = "位面", fire = "營火法術", raid = "團本首領",
+                    party = "隊伍邀請", locks = "副本鎖定", loot = "分裝訊息" })[sec]
             end
         end
-        return s .. "\n按左下「探測」：外包通訊、冒險訊號、位面、營火法術（只存在這台電腦）"
+        return s .. "\n按左下「探測」：外包通訊、冒險訊號、位面、營火法術、團本（只存在這台電腦）"
             .. (#on > 0 and ("｜開著：" .. table.concat(on, "、")) or "｜都關著")
     end
 end
