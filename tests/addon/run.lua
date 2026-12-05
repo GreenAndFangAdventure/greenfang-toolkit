@@ -1847,7 +1847,7 @@ test("notice: D-015 wording, shown again once (version 4)", function()
     local ns = wow.login(ADDON_DIR, { GreenFangToolkitDB = {
         schema = "gf.toolkit", schemaVersion = 2, settings = {}, roster = { snapshots = {} },
         sync = { enabled = true, noticeShown = true, noticeVersion = 3, outbox = {} } } })
-    eq(ns.Sync.NOTICE, "綠皮冒險工具箱會分享你的等級、職業、專業、配方和所在地給公會內有裝工具箱的人，並可能由他們上傳到公會網站。", "notice text")
+    eq(ns.Sync.notice(), "綠皮冒險工具箱會分享你的等級、職業、專業、配方和所在地給公會內有裝工具箱的人，並可能由他們上傳到公會網站。", "notice text")
     ok(printedContains("會分享你的等級、職業、專業、配方和所在地"), "shown again")
     eq(GreenFangToolkitDB.sync.noticeVersion, 4, "version 4")
     ok(not ns.Sync.NOTICE:find("設定", 1, true), "no switch to point to")
@@ -5242,6 +5242,10 @@ assert(loadfile(ROOT .. "/tests/addon/gf026a_tests.lua"))()({ test = test, eq = 
 assert(loadfile(ROOT .. "/tests/addon/gf026a2_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
     ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
 ---------------------------------------------------------------------------
+
+-- GF-026-A3: feature names per theme, no 綠皮 words in the others, website parts only for the sync list (tests/addon/gf026a3_tests.lua).
+assert(loadfile(ROOT .. "/tests/addon/gf026a3_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
+    ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
 
 local passed = 0
 for _, t in ipairs(tests) do

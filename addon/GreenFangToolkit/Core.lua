@@ -674,6 +674,7 @@ ns.NO_GUILD_TEXT = {
     guildBank = "這個角色沒有加入公會，沒有公會銀行。",
 }
 -- The sentence for a page closed to this character, or nil (open).
+-- (GF-026-A3: Themes.lua puts the theme's feature names in; registered there.)
 function ns.noGuildClosed(page)
     if ns.guildState() ~= "none" then return nil end
     return ns.NO_GUILD_TEXT[page]

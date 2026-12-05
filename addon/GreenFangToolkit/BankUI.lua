@@ -1435,7 +1435,7 @@ local function buildForm()
     f:SetPoint("CENTER", 0, 60)
     f:EnableMouse(true)
     ns.exclusivePopup(f)
-    if f.TitleText then f.TitleText:SetText("申領臨時黑箱物品") end
+    if f.TitleText then f.TitleText:SetText(ns.Themes.tr("申領臨時黑箱物品")) end
     local names = { "物品", "保管人", "數量", "用途", "備註" }
     local X = O.controlX(names)
     local function y(i) return -50 - (i - 1) * 50 end

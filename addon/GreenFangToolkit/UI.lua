@@ -982,6 +982,7 @@ function UI.detailFor(m, own)
 end
 
 function UI.syncLine()
+    if not ns.Sync.siteGuild() then return ns.Sync.otherGuildNote() end -- GF-026-A3
     return "下線後由 GF Sync 上傳（名冊不含位置與在線狀態）"
 end
 local syncLine = UI.syncLine

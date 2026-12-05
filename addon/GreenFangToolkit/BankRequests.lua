@@ -955,6 +955,7 @@ end
 Req.NOTIFY = "bank_request"
 Req.NOTIFY_TEXT = { new = "有新的臨時黑箱申領等你核准：%s（%s）", give = "有臨時黑箱申領等你交付：%s 給 %s", mine = "你的臨時黑箱申領%s：%s",
     back = "%s 說沒收到臨時黑箱申領的 %s，請再交付或退回" }
+ns.Themes.register(Req.NOTIFY_TEXT) -- GF-026-A3: the theme's 黑箱 name
 Req.NOTIFY_SAID = { approved = "已核准", rejected = "被拒絕", short = "數量不足，請重新申領", delivered = "保管人已交付，收到後請按已收到",
     withdrawn = "被退回" }
 local notifyPending = false

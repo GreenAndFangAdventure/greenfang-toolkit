@@ -44,6 +44,11 @@ function Sync.outboxCap() return Sync.MAX_OUTBOX or (Sync.shareCap() + Sync.OTHE
 -- leave the player's computer. Everything between guild members (sharing,
 -- ledgers, orders) works in every guild; only the upload is limited.
 
+-- GF-026-A3: is the character's guild one whose data goes to a website?
+function Sync.siteGuild()
+    return ns.isSyncGuild(ns.currentGuildName(), ns.realm()) == true
+end
+
 function Sync.otherGuildNote()
     if not ns.currentGuildName() then return "這個角色沒有加入公會，不會上傳到網站" end
     return "這個公會沒有連網站，不會上傳；公會內的分享照常"
@@ -51,14 +56,15 @@ end
 -- Player-facing text never mentions slash commands (GF-000-B); the commands are
 -- only listed in /gftk help for advanced users.
 -- D-015: installing the toolkit means agreeing to share; this line informs.
-Sync.NOTICE = "綠皮冒險工具箱會分享你的等級、職業、專業、配方和所在地給公會內有裝工具箱的人，並可能由他們上傳到公會網站。"
+-- GF-026-A3: written with a neutral 「工具箱」; Sync.notice() puts the theme's name first.
+Sync.NOTICE = "工具箱會分享你的等級、職業、專業、配方和所在地給公會內有裝工具箱的人，並可能由他們上傳到公會網站。"
 -- Bumped when the notice gains something players must hear about (0.7.0:
 -- location, D-009); players who saw an older notice see the new one once.
 -- GF-026-A A2: the notice in the theme's name; a guild whose data never goes
 -- to a website (not on Config.syncGuilds) is not told it might.
 Sync.NOTICE_WEB = "，並可能由他們上傳到公會網站"
 function Sync.notice()
-    local text = Sync.NOTICE:gsub("^綠皮冒險工具箱", ns.Themes.name())
+    local text = Sync.NOTICE:gsub("^工具箱", ns.Themes.name())
     local gs = ns.guildState()
     if gs == "none" or (gs == "guild" and not ns.isSyncGuild(ns.currentGuildName(), ns.realm())) then
         text = text:gsub(Sync.NOTICE_WEB, "")
@@ -732,6 +738,7 @@ end
 -- One short line for the status indicator and the minimap tooltip.
 function Sync.shortStatus()
     if not state() then return "同步：尚未就緒" end
+    if not Sync.siteGuild() and ns.guildState() ~= "loading" then return Sync.otherGuildNote() end -- GF-026-A3
     return string.format("待上傳 %d 筆（下線後由 GF Sync 上傳）", Sync.pending())
 end
 
@@ -780,7 +787,9 @@ function Sync.locationCommand(rest)
     local arg = str(rest):lower():match("^%s*(%S*)")
     if arg == "on" or arg == "off" then Sync.setShareLocation(arg == "on") end
     if arg ~= "on" and arg ~= "off" and arg ~= "" then ns.say("/gftk location on｜off") end
-    ns.say(Sync.shareLocation() and "分享位置：開（公會內與網站看得到你的所在地）"
+    -- GF-026-A3: the website only for a guild on the sync list.
+    local who = ns.isSyncGuild(ns.currentGuildName(), ns.realm()) and "公會內與網站" or "公會內"
+    ns.say(Sync.shareLocation() and ("分享位置：開（" .. who .. "看得到你的所在地）")
         or "分享位置：關（已撤回，不再送出你的所在地）")
     if ns.Diag and ns.Diag.refresh then pcall(ns.Diag.refresh) end
     return true

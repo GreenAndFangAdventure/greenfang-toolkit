@@ -1055,7 +1055,7 @@ function Supply.contactText(e)
     local what = Supply.itemLink(e.itemID) or Supply.itemName(e.itemID) or "這個物品"
     -- GF-012-B: 臨時黑箱's 聯絡 (the same whisper box, the same rules).
     if e.direction == "stock" then
-        return "你好，我在臨時黑箱看到你保管的" .. what .. "，方便談談嗎？"
+        return ns.Themes.tr("你好，我在臨時黑箱看到你保管的") .. what .. "，方便談談嗎？"
     end
     if e.direction == "offer" then
         return "你好，我在" .. ns.Themes.supplyName() .. "看到你可能有多的" .. what .. "，請問方便談談交換方式嗎？"

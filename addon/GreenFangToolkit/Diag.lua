@@ -92,7 +92,7 @@ function Diag.bankText()
     local auth = Bk.authority()
     local g = K.guide()
     local stats = Share.stats
-    return string.format("黑箱：我是保管人：%s%s｜我勾了 %d 個範圍｜我同意分享：%s｜我分享 %d 樣（這次登入送出 %d 筆）｜收下別人的 %d 樣（%d 位保管人；這次登入收下 %d 筆）｜現在：%s",
+    return string.format(ns.Themes.tr("黑箱：我是保管人：%s%s｜我勾了 %d 個範圍｜我同意分享：%s｜我分享 %d 樣（這次登入送出 %d 筆）｜收下別人的 %d 樣（%d 位保管人；這次登入收下 %d 筆）｜現在：%s"),
         isCust and "是" or "否", auth == "leader" and "（我是會長）" or "", #sc.bags + #sc.bank,
         Diag.CONSENT_TEXT[st] or "?", mine, stats.outStock or 0, others, from, stats.inStock or 0, g.plain or "")
 end
@@ -282,13 +282,22 @@ end
 
 Diag.SITE_NOTE = "GF Sync 會在你下線後讀取存檔並上傳。公會網站的名冊主要由 Blizzard API 自動更新，GF Sync 只是補充來源：沒有安裝或關閉同步，網站照樣會更新。"
 
+-- GF-026-A3 (INVENTORY-2026-12b §4.1 缺 54): the website and GF Sync parts
+-- only for a guild on the sync list (Config.syncGuilds); every other guild
+-- sees one line that it does not upload, under a plain title.
+function Diag.siteShown()
+    return ns.isSyncGuild(ns.currentGuildName(), ns.realm()) == true
+end
+Diag.SITE_TITLE, Diag.NO_SITE_TITLE = "上傳到公會網站", "網站同步"
+
 local SECTIONS = {
-    { title = "上傳到公會網站", text = function() return ns.Sync.statusText() end },
-    { title = "關於網站", text = function() return Diag.SITE_NOTE end },
+    { title = function() return Diag.siteShown() and Diag.SITE_TITLE or Diag.NO_SITE_TITLE end,
+        text = function() return ns.Sync.statusText() end },
+    { title = "關於網站", site = true, text = function() return Diag.SITE_NOTE end },
     -- GF-001-D17: 黑箱 and 調貨看板 in one place, near the top (one screenshot).
     { title = "黑箱與調貨看板（分享狀況）", text = function() return Diag.bankText() .. "\n" .. Diag.boardText() end },
     -- GF-UI-L: what the AddOn can see of GF Sync (the same line as the main window's corner).
-    { title = "GF Sync 偵測", text = function() return ns.Framework.gfSyncDiagText() end },
+    { title = "GF Sync 偵測", site = true, text = function() return ns.Framework.gfSyncDiagText() end },
     { title = "遊戲內分享（公會成員之間自動轉傳）", text = Diag.shareText },
     { title = "製作委託", text = Diag.ordersText },
     { title = "價格（拍賣場、商人、公會分享）", text = Diag.pricesText },
@@ -337,22 +346,28 @@ Diag.WIDTH, Diag.HEIGHT, Diag.BODY_W, Diag.GAP = 640, 700, 570, 12
 local heads = {}
 
 -- Place the sections one under the other; returns the content height.
+function Diag.sections() return SECTIONS end
 function Diag.layout()
     if not window then return 0 end
     local y = 0
     for i = 1, #SECTIONS do
         local head, body = heads[i], lines[i]
-        head:ClearAllPoints()
-        head:SetPoint("TOPLEFT", window.content, "TOPLEFT", 0, -y)
-        y = y + 22
-        body:ClearAllPoints()
-        body:SetPoint("TOPLEFT", window.content, "TOPLEFT", 8, -y)
-        body.gfY = y
-        local h = ns.textHeight(body, Diag.BODY_W)
-        body.gfH = h
-        body:SetHeight(h)
-        y = y + h + Diag.GAP
-        head.gfY = body.gfY - 22
+        if SECTIONS[i].off then
+            head:Hide(); body:Hide()
+        else
+            head:Show(); body:Show()
+            head:ClearAllPoints()
+            head:SetPoint("TOPLEFT", window.content, "TOPLEFT", 0, -y)
+            y = y + 22
+            body:ClearAllPoints()
+            body:SetPoint("TOPLEFT", window.content, "TOPLEFT", 8, -y)
+            body.gfY = y
+            local h = ns.textHeight(body, Diag.BODY_W)
+            body.gfH = h
+            body:SetHeight(h)
+            y = y + h + Diag.GAP
+            head.gfY = body.gfY - 22
+        end
     end
     window.content:SetHeight(math.max(1, y))
     return y
@@ -360,9 +375,17 @@ end
 
 function Diag.refresh()
     if not window then return end
+    local site = Diag.siteShown()
     for i, sec in ipairs(SECTIONS) do
-        local ok, value = pcall(sec.text)
-        lines[i]:SetText(ok and str(value) or "讀取失敗")
+        sec.off = sec.site and not site or nil -- GF-026-A3
+        local title = type(sec.title) == "function" and sec.title() or sec.title
+        heads[i]:SetText(ns.Themes.tr(title)) -- GF-026-A3: the theme's feature names
+        if sec.off then
+            lines[i]:SetText("") -- hidden, and nothing left in it
+        else
+            local ok, value = pcall(sec.text)
+            lines[i]:SetText(ok and str(value) or "讀取失敗")
+        end
     end
     window.state:SetText(ns.Sync.shortStatus())
     if Diag.testCheck then Diag.testCheck.set(ns.Orders and ns.Orders.testOn() or false) end
@@ -588,7 +611,7 @@ local function create()
     for i, sec in ipairs(SECTIONS) do
         local head = content:CreateFontString(nil, "ARTWORK", ns.FIELD_FONT)
         head:SetJustifyH("LEFT")
-        head:SetText(sec.title)
+        head:SetText(type(sec.title) == "function" and sec.title() or sec.title)
         heads[i] = head
         local body = content:CreateFontString(nil, "ARTWORK", ns.LABEL_FONT)
         body:SetWidth(Diag.BODY_W)

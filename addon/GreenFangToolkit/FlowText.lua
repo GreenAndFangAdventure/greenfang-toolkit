@@ -18,6 +18,7 @@ ns.FlowText = T
 T.BUTTON_TEXT = "流程"
 T.BUTTON_TIP = "這一頁的步驟：每一步誰要按什麼、哪些是工具箱自動做的"
 T.TITLE = { orders = "委託訂單的流程", supply = "調貨看板的流程", bank = "臨時黑箱的流程" }
+ns.Themes.register(T.TITLE) -- GF-026-A3
 T.CARD_NAME = { orders = "GreenFangToolkit_FlowOrders", supply = "GreenFangToolkit_FlowSupply",
     bank = "GreenFangToolkit_FlowBank" }
 T.DAY = 86400
@@ -84,7 +85,7 @@ function T.lines(key)
         m("交易、郵寄和付錢都自己來，工具箱不會記錄成交。")
         m("談好之後記得按「結束」，看板上才不會一直掛著。")
         head("refresh", "自動出現在看板上的")
-        a("臨時黑箱的存貨自動出現在看板，標" .. q(U.STOCK_TEXT) .. "。")
+        a(ns.Themes.tr("臨時黑箱的存貨自動出現在看板，標") .. q(U.STOCK_TEXT) .. "。")
         a(q(U.AUTO_TEXT) .. "是實驗功能，預設 " .. U.SWITCH_STATE.off .. "；開了才會算。")
         a("開了以後，依任務和存貨算出缺的、多的，分享給公會。")
     elseif key == "bank" then
