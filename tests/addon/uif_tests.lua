@@ -59,6 +59,8 @@ return function(T)
         ns.Share.rand = function(a) return a end
         ns.Supply.rand = function(a) return a end
         ns.Supply.resetSession(); ns.SupplyListings.resetSession()
+        -- GF-009-R: 自動集料 is on by default now; auto = false is a player who turned it off.
+        if opts.auto == false and ns.Supply.db() then ns.Supply.db().auto = false end
         wow.fire("PLAYER_LOGIN")
         wow.fire("PLAYER_ENTERING_WORLD")
         wow.advance(30)

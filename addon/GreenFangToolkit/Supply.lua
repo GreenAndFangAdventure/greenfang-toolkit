@@ -85,8 +85,9 @@ function Supply.db()
     return s
 end
 
--- Automatic collection on? Default: only when a rule is checked in game; an
--- experimental rule needs the player's own 試用 (s.auto == true).
+-- Automatic collection on? Default: on when an enabled rule exists (GF-009-R,
+-- owner 2026-12-05: 「預設開，可隨時關」); a player who turned it off stays
+-- off. An experimental rule needs the player's own 試用 (s.auto == true).
 function Supply.autoOn()
     local s = Supply.db()
     if s and s.auto ~= nil then return s.auto == true end
@@ -1115,7 +1116,7 @@ function Supply.diagText()
             list[#list + 1] = r.title .. " v" .. r.rulesVersion
         end
     end
-    parts[#parts + 1] = string.format("規則庫 v%d｜已驗證：%s｜實驗：%s", Rules.LIBRARY_VERSION,
+    parts[#parts + 1] = string.format("規則庫 v%d｜正式：%s｜實驗：%s", Rules.LIBRARY_VERSION,
         #enabled > 0 and table.concat(enabled, "、") or "無", #exp > 0 and table.concat(exp, "、") or "無")
     parts[#parts + 1] = "自動集料：" .. (Supply.autoOn() and "開" or "關") .. "｜分享的餘料：" .. (Supply.shareAllOn() and "全部" or "只算身上")
         .. "｜手動刊登：" .. (Supply.manualOn() and "開" or "關")

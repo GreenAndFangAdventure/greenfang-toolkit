@@ -4,9 +4,12 @@
 -- and icons come from the client when the page draws.
 --
 -- state: "experimental" (candidate data, not checked in the Forever client:
--- only used after the player turns on 試用) / "enabled" (checked in game) /
--- "disabled". Only the owner's in-game check may turn the first rule into
--- "enabled" (附錄 A §12.1).
+-- only used after the player turns on 試用) / "enabled" (a working rule) /
+-- "disabled". A new rule starts experimental; only the owner's in-game check
+-- may turn it into "enabled" (附錄 A §12.1).
+-- GF-009-R: the owner decided on 2026-12-05 (「自動集料改成正式」) to enable
+-- the four rules below without that check. Classic data (Wowhead) shows their
+-- items are tradeable; they are not checked in the Forever client.
 --
 -- GF-009-Q: a chapter lists its items one of two ways:
 --   pages = { 1, 4, ... }  with rule.itemIDFor / rule.itemLabel (each needs
@@ -37,11 +40,11 @@ Rules.list = {
         collectionID = "green_hills_pages",
         num = 1,                -- the GFTKS group is "C" .. num
         rulesVersion = 1,
-        state = "experimental", -- classic data; Forever not checked (附錄 A §3)
+        state = "enabled", -- GF-009-R owner 2026-12-05; classic data, Forever not checked (附錄 A §3)
         title = "荊棘谷書頁",
         parentQuestID = 338,
         perItemRequired = 1,
-        -- Tradeable is the classic data; to be checked in the Forever client.
+        -- Tradeable is the classic data (Wowhead); not checked in the Forever client.
         candidateTradeable = true,
         -- How a chapter counts as done: the chapter quest is flagged completed
         -- (C_QuestLog.IsQuestFlaggedCompleted). In the log = collecting it.
@@ -63,7 +66,7 @@ Rules.list = {
         collectionID = "shredder_manual",
         num = 2,
         rulesVersion = 1,
-        state = "experimental",
+        state = "enabled", -- GF-009-R owner 2026-12-05; classic data, Forever not checked
         title = "伐木機操作手冊（部落）",
         perItemRequired = 1,
         candidateTradeable = true,
@@ -83,7 +86,7 @@ Rules.list = {
         collectionID = "power_crystals",
         num = 3,
         rulesVersion = 1,
-        state = "experimental",
+        state = "enabled", -- GF-009-R owner 2026-12-05; classic data, Forever not checked
         title = "能量水晶",
         candidateTradeable = true,
         chapters = {
@@ -102,7 +105,7 @@ Rules.list = {
         collectionID = "troll_necklaces",
         num = 4,
         rulesVersion = 1,
-        state = "experimental",
+        state = "enabled", -- GF-009-R owner 2026-12-05; classic data, Forever not checked
         title = "食人妖部族項鍊（聯盟）",
         candidateTradeable = true,
         chapters = {

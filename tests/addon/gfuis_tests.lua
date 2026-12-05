@@ -135,7 +135,7 @@ return function(T)
         local X = U.SWITCH_X
         eq(U.manualBox.line._w or U.manualBox.line._fixedWidth, U.SWITCH_RIGHT - X.line, "the line uses the freed room")
         local H = ns.Help
-        ok(has(H.TEXT.supply_auto[2], "預設關") and has(H.TEXT.supply_auto[2], "不公開背包"), "自動集料's main points")
+        ok(has(H.TEXT.supply_auto[2], "預設開") and has(H.TEXT.supply_auto[2], "不公開背包"), "自動集料's main points")
         ok(has(H.TEXT.supply_manual[2], "關掉後") and has(H.TEXT.supply_manual[2], "密語"), "手動刊登's main points")
         eq(H.TEXT.supply_auto_help[1], "集料項目", "the button's name")
         eq(H.TEXT.supply_manual_help, nil, "no entry for the removed button")

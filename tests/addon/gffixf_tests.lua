@@ -396,8 +396,10 @@ return function(T)
         ns.Framework.open("supply")
         local a, m = UI.autoBox, UI.manualBox
         eq(a.label._text, "自動集料", "name"); eq(m.label._text, "手動刊登", "name")
-        eq(S.autoOn(), false, "自動集料 off by default (experimental rule)")
-        eq(a.stateText._text, "OFF", "reads OFF"); eq(a.line._text, UI.SWITCH_LINE.auto.off, "off line")
+        eq(S.autoOn(), true, "自動集料 on by default (GF-009-R: enabled rules)")
+        eq(a.stateText._text, "ON", "reads ON"); eq(a.line._text, UI.SWITCH_LINE.auto.on, "on line")
+        a.cells.off._scripts.OnClick(a.cells.off)
+        eq(S.autoOn(), false, "off"); eq(a.stateText._text, "OFF", "now OFF"); eq(a.line._text, UI.SWITCH_LINE.auto.off, "off line")
         eq(m.stateText._text, "ON", "reads ON"); eq(m.line._text, UI.SWITCH_LINE.manual.on, "on line")
         -- GF-009-15: 「開｜關」 cells; a click on a cell sets that state.
         a.cells.on._scripts.OnClick(a.cells.on)
@@ -438,7 +440,7 @@ return function(T)
         eq(f.title._text, "集料項目", "title")
         eq(#f.lines, 0, "no sentences on the card")
         local all = ns.Help.TEXT.supply_auto[2]
-        for _, word in ipairs({ "任務進度", "不公開背包", "交易", "實驗功能", "預設關" }) do
+        for _, word in ipairs({ "任務進度", "不公開背包", "交易", "預設開", "可隨時關" }) do
             ok(all:find(word, 1, true), "說明 mode says: " .. word)
         end
         -- Every item of every usable rule, in the rule's order, nothing else.
