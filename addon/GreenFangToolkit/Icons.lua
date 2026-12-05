@@ -134,6 +134,35 @@ Icons.PORTRAIT_MALE = { "raceicon128-orc-male", "raceicon-orc-male", "raceicon12
 Icons.PORTRAIT_FEMALE_RACES = { 96, 95 }
 Icons.SEX_MALE, Icons.SEX_FEMALE = 2, 3 -- UnitSex
 
+-- GF-026-A A2 (owner 2026-12-05, LOG #711): an Alliance character gets the
+-- Alliance pictures, whatever the theme: the human head for a man, the
+-- Alliance 天裔精靈 for a woman (then the human woman). 96 塑風者 is the Horde
+-- one (the 綠皮 guild, Horde, has only 塑風者 in its roster data); 95 高天盟
+-- the Alliance one. The client's own C_CreatureInfo.GetFactionInfo(raceID)
+-- wins over this guess when it answers. The Horde keeps the pictures above.
+Icons.ALLIANCE = "Alliance"
+Icons.RACE_FACTION = { [96] = "Horde", [95] = "Alliance" }
+Icons.PORTRAIT_MALE_ALLIANCE = { "raceicon128-human-male", "raceicon-human-male" }
+Icons.PORTRAIT_FEMALE_ALLIANCE_FALLBACK = { "raceicon128-human-female", "raceicon-human-female" }
+
+-- "Alliance", "Horde" or nil (UnitFactionGroup("player")).
+function Icons.faction()
+    local f = ns.call(rawget(_G, "UnitFactionGroup"), "player")
+    return (f == "Alliance" or f == "Horde") and f or nil
+end
+function Icons.isAlliance() return Icons.faction() == Icons.ALLIANCE end
+
+-- The faction of a raceID: the client's answer, else RACE_FACTION.
+function Icons.raceFaction(raceID)
+    local ci = rawget(_G, "C_CreatureInfo")
+    if type(ci) == "table" and type(ci.GetFactionInfo) == "function" then
+        local ok, info = pcall(ci.GetFactionInfo, raceID)
+        local tag = ok and type(info) == "table" and info.groupTag or nil
+        if tag == "Alliance" or tag == "Horde" then return tag end
+    end
+    return Icons.RACE_FACTION[raceID]
+end
+
 function Icons.atlasExists(name)
     local ct = rawget(_G, "C_Texture")
     if type(name) ~= "string" or type(ct) ~= "table" or type(ct.GetAtlasInfo) ~= "function" then return false end
@@ -151,16 +180,22 @@ function Icons.raceFile(raceID)
 end
 
 -- The atlas names to try for a sex (UnitSex: 2 male, 3 female), in order.
-function Icons.portraitAtlases(sex)
-    if sex == Icons.SEX_MALE then return Icons.PORTRAIT_MALE end
+-- GF-026-A A2: faction (default: the player's) picks the Alliance pictures.
+function Icons.portraitAtlases(sex, faction)
+    if faction == nil then faction = Icons.faction() end
+    local alliance = faction == Icons.ALLIANCE
+    if sex == Icons.SEX_MALE then return alliance and Icons.PORTRAIT_MALE_ALLIANCE or Icons.PORTRAIT_MALE end
     local out = {}
     if sex == Icons.SEX_FEMALE then
         for _, id in ipairs(Icons.PORTRAIT_FEMALE_RACES) do
             local file = Icons.raceFile(id)
-            if file then
+            if file and (not alliance or Icons.raceFaction(id) == Icons.ALLIANCE) then
                 out[#out + 1] = "raceicon128-" .. file .. "-female"
                 out[#out + 1] = "raceicon-" .. file .. "-female"
             end
+        end
+        if alliance then
+            for _, name in ipairs(Icons.PORTRAIT_FEMALE_ALLIANCE_FALLBACK) do out[#out + 1] = name end
         end
     end
     return out

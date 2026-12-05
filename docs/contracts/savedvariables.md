@@ -14,7 +14,7 @@
 
 | 項目 | 值 | 狀態 |
 | --- | --- | --- |
-| 遊戲內顯示名稱 | TOC `## Title: 綠皮冒險工具箱`（其他語系也顯示同一個名稱） | 已採納（D-005） |
+| 遊戲內顯示名稱 | TOC `## Title: 爐邊的綠皮箱`（其他語系也顯示同一個名稱；GF-026-A2 起，原為「綠皮冒險工具箱」） | 已採納（D-005；D-026 改名） |
 | 作者／公會 | TOC `## Author: 綠皮與獠牙冒險事務所` | 已採納（D-005） |
 | AddOn 資料夾（技術名稱，玩家看不到） | `GreenFangToolkit`（只用英數字，避免中文路徑在 CurseForge、解壓縮、Windows 編碼上出問題） | 已採納（D-005） |
 | 帳號層級 SavedVariables | `GreenFangToolkitDB` → 檔案 `WTF/Account/<帳號>/SavedVariables/GreenFangToolkit.lua` | 已採納（D-005） |
@@ -394,3 +394,8 @@ adventure = {
 
 - 公會鎖拿掉（D-026）：工具箱在任何公會都運作；**只有 `ns.Config.syncGuilds` 名單上的公會**（這一版只有「綠皮與獠牙冒險事務所」）會寫 `sync.outbox`。outbox 的格式、欄位、`uploader.guild` 都沒有變。
 - `GreenFangToolkitDB.orders.byGuild[<realm>|<公會>]` = `{ seen, unsure, pay }`、`GreenFangToolkitDB.adventure.byGuild[<realm>|<公會>]` = `{ seen, reopen, deleted }`：綠皮以外的公會各自的本機紀錄。綠皮（`ns.Config.legacyGuild`）照舊放在 `orders`／`adventure` 最上層。GF Sync 不讀 `orders`、`adventure` 的這些表。
+
+## 附註：GF Sync 不讀的本機資料（GF-026-A2）
+
+- `GreenFangToolkitDB.settings.modules.theme.characters[<GUID>]` = `{ choice, lastGuild }`：`choice` 是「外觀」手動選的主題（`"greenfang"`、`"hearth"`、`"neutral"`；沒有＝自動依公會），`lastGuild` 是這個角色上次看到的公會名（登入時公會資料還沒到就先用它選主題）。只在本機，GF Sync 不讀；舊版不認得就放著。
+- toc `## Title` 改為「爐邊的綠皮箱」；資料夾名 `GreenFangToolkit`、存檔名 `GreenFangToolkitDB`、`## Author` 都沒變。

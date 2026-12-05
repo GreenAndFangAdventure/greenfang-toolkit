@@ -50,7 +50,7 @@
 |---|---|---|
 | `schema` | 整數 | 這份合約的版本，目前是 `1`。讀取者看到不認得的**更大**版本：網站照樣顯示 `version` 和 `url`；GF Sync 不自動更新，只提醒「有新版」 |
 | `addon` | 字串 | 固定 `GreenFangToolkit`，也是 zip 裡唯一的資料夾名稱 |
-| `displayName` | 字串 | 玩家看到的名稱，取自 TOC 的 `Title` |
+| `displayName` | 字串 | 玩家看到的名稱，取自 TOC 的 `Title`（GF-026-A2 起是「爐邊的綠皮箱」） |
 | `version` | 字串 | `x.y.z`，和 TOC 的 `## Version:` 相同。比大小時三段都當整數比 |
 | `tag` | 字串 | git tag，例如 `v0.10.0`、`v0.10.0-beta1` |
 | `channel` | 字串 | `release`、`beta` 或 `alpha`（從 tag 判斷）。GF Sync 只自動安裝 `release` |

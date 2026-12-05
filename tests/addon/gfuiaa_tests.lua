@@ -171,9 +171,9 @@ return function(T)
             for _, t in ipairs(wow.allTexts()) do ok(not t:find("問題回報", 1, true), "no 問題回報 anywhere") end
             eq(ns.Diag.openReport(), nil, "nothing opens")
             eq(ns.Diag.reportWindow(), nil, "no window made")
-            -- The text area reaches down to the bottom row as before (60).
+            -- GF-026-A A2: the 外觀 row is on that row, so the text area ends above it.
             local p = w.scroll._points[2]
-            eq(p[5], 60, "the scroll area as before")
+            eq(p[5], ns.Diag.REPORT_ROW_Y + 38, "the scroll area ends above the 外觀 row")
             local K = GFTESTL_KIT
             checks(K, w, "同步與診斷 without the link")
             -- 說明: the entry has nothing to frame and is left out.

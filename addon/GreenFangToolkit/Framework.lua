@@ -120,6 +120,20 @@ F.ENTRY_ICON = {
     settings = { "Interface\\Icons\\INV_Misc_Gear_01", "Interface\\Icons\\Trade_Engineering" },
     page = { "Interface\\Icons\\INV_Misc_Note_01" }, -- an entry of its own (no entry given)
 }
+-- GF-026-A A2 (owner 2026-12-05, LOG #711): an Alliance character (by its
+-- faction, not the theme): the human head and the Alliance battle standard.
+F.ENTRY_ICON_ALLIANCE = {
+    profile = { "Interface\\Icons\\INV_Misc_Head_Human_01", "Interface\\Icons\\INV_Misc_Note_01" },
+    directory = { "Interface\\Icons\\INV_BannerPVP_02", "Interface\\Icons\\INV_Misc_GroupLooking", "Interface\\Icons\\INV_Shirt_GuildTabard_01",
+        "Interface\\Icons\\INV_Misc_Note_02" },
+}
+-- The icon list of an entry for this character.
+function F.entryIcons(key)
+    if ns.Icons.isAlliance() and F.ENTRY_ICON_ALLIANCE[key] then return F.ENTRY_ICON_ALLIANCE[key] end
+    return F.ENTRY_ICON[key] or F.ENTRY_ICON.page
+end
+-- What each entry button shows (the probe page lists it): key -> atlas or path.
+F.navShown = {}
 F.NAV_ICON = 22 -- GF-UI-G: 22 px in the module list (22-24)
 
 ---------------------------------------------------------------------------
@@ -264,6 +278,8 @@ end
 
 local function createWindow()
     if window then return window end
+    -- GF-026-A A2: the theme's colours go in before anything is built.
+    if ns.Themes then pcall(ns.Themes.refresh) end
     -- GF-UI-D: the theme's window (dark panel, 1 px line, gold title, the X).
     local f = ns.Theme.window(F.WINDOW_NAME, UIParent, F.NAV_WIDTH + F.PANEL_WIDTH + 10, F.PANEL_HEIGHT + F.SUBTAB_H, true) -- GF-UI-V3: main, no sub-window look
     if ns.Theme.C.main then ns.Theme.color(f.gfOpaque, ns.Theme.C.main) end -- GF-UI-G: the main window, more opaque
@@ -315,15 +331,16 @@ function F.shortTitle(def)
 end
 -- GF-UI-K (spec v2.0 §3): 「綠皮冒險工具箱｜<主入口名>」 on every page (the
 -- sub-tab names the page); what a module adds (def.windowTitle(), the roster's
--- guild name) follows after one more ｜.
+-- guild name) follows after one more ｜. GF-026-A A2: the theme's name.
+function F.toolkitName() return ns.Themes and ns.Themes.name() or "爐邊的綠皮箱" end
 function F.windowTitle(def)
-    if not def then return "綠皮冒險工具箱" end
+    if not def then return F.toolkitName() end
     local text = F.entryName(F.entryOf(def))
     if type(def.windowTitle) == "function" then
         local ok, t = pcall(def.windowTitle)
         if ok and type(t) == "string" and t ~= "" then text = text .. "｜" .. t end
     end
-    return "綠皮冒險工具箱｜" .. text
+    return F.toolkitName() .. "｜" .. text
 end
 local function setTitle(def)
     if window and window.TitleText then window.TitleText:SetText(F.windowTitle(def)) end
@@ -376,11 +393,12 @@ local function setNavIcon(b, key)
             b.icon:SetTexCoord(0, 1, 0, 1)
             b.icon:Show()
             b.iconPath, b.iconAtlas = atlas, atlas
+            F.navShown[key] = atlas
             return
         end
     end
     b.iconAtlas = nil
-    local list = F.ENTRY_ICON[key] or F.ENTRY_ICON.page
+    local list = F.entryIcons(key)
     local shown = nil
     for _, path in ipairs(list) do
         if ns.Icons.set(b.icon, path) then shown = path; break end
@@ -392,6 +410,7 @@ local function setNavIcon(b, key)
         b.icon:Hide()
     end
     b.iconPath = shown
+    F.navShown[key] = shown
 end
 
 local function navButton(parent)
@@ -537,10 +556,13 @@ local function placeInfo()
     if sync and not b.sig then return nil end
     local room = F.PANEL_WIDTH - F.INFO_RIGHT - (window.subTabsRight or 0) - F.INFO_GAP
     -- GF-UI-AB: with 流程 in the row, the text keeps to the room right of it.
-    if window.flow and window.flow:IsShown() then room = math.min(room, F.FLOW_INFO_W) end
+    if window.flow and window.flow:IsShown() then room = math.min(room, F.flowInfoW()) end
     local v = F.versionText()
     local text = ""
-    local tries = { v }
+    -- GF-026-A A2 (owner 2026-12-05): the 綠皮 / 爐石 themes put the family
+    -- name 爐邊的綠皮箱 before the version; the version alone when it does not fit.
+    local cv = ns.Themes and ns.Themes.cornerText(v) or v
+    local tries = cv ~= v and { cv, v } or { v }
     if sync then tries = { v .. "｜" .. F.gfSyncText(b.sig), v .. "｜" .. F.gfSyncText(b.sig, true), v } end
     for _, t in ipairs(tries) do
         if ns.labelWidth(t) <= room then text = t; break end
@@ -559,7 +581,7 @@ F.placeInfo = placeInfo
 local function showInfoTip(self)
     F.refreshInfo()
     GameTooltip:SetOwner(self, "ANCHOR_BOTTOMLEFT")
-    GameTooltip:AddLine("綠皮冒險工具箱 " .. F.versionText())
+    GameTooltip:AddLine(F.toolkitName() .. " " .. F.versionText())
     if F.SHOW_SYNC_STATUS then
         GameTooltip:AddLine(F.gfSyncText(self.sig))
         local c = ns.Theme.C.sub
@@ -617,6 +639,11 @@ function F.infoButton() return window and window.info or nil end
 
 F.FLOW_ICON = "quest"
 F.FLOW_INFO_W = 96 -- the version's room, right of 流程
+-- GF-026-A A2: wider when the theme puts 爐邊的綠皮箱 before the version.
+function F.flowInfoW()
+    local cv = ns.Themes and ns.Themes.cornerText(F.versionText()) or ""
+    return math.max(F.FLOW_INFO_W, math.ceil(ns.labelWidth(cv)) + 4)
+end
 F.FLOW_GAP = 12
 
 local function flowButton()
@@ -624,7 +651,6 @@ local function flowButton()
     local FT = ns.FlowText
     local b = ns.OrdersUI.textButton(window.subBar, ns.GameIcons.markup(F.FLOW_ICON, 20) .. " " .. FT.BUTTON_TEXT,
         function(self) if self.flowKey then ns.FlowText.toggle(self.flowKey, self) end end)
-    b:SetPoint("TOPRIGHT", window.subBar, "TOPRIGHT", -(F.INFO_RIGHT + F.FLOW_INFO_W + F.FLOW_GAP), 0)
     b.tip = FT.BUTTON_TIP
     b:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_BOTTOMLEFT")
@@ -650,6 +676,8 @@ local function placeFlow()
         return nil
     end
     local b = flowButton()
+    b:ClearAllPoints()
+    b:SetPoint("TOPRIGHT", window.subBar, "TOPRIGHT", -(F.INFO_RIGHT + F.flowInfoW() + F.FLOW_GAP), 0)
     b.flowKey = key
     b:Show()
     FT.closeAll(key)
@@ -729,6 +757,7 @@ end
 -- Show module id (or the remembered/first available one) inside the window.
 function F.select(id)
     createWindow()
+    if ns.Themes then pcall(ns.Themes.refresh) end -- GF-026-A A2: the guild may have arrived since
     local def = id and byId[id]
     if not (def and isAvailable(def)) then
         local remembered = byId[str(ns.settings().lastModule)]
@@ -912,7 +941,7 @@ function F.createMinimapButton()
         GameTooltip:SetOwner(self, "ANCHOR_LEFT")
         -- GF-001-D19: the name only; how to move or reset it is common
         -- minimap-button behaviour, and sync status is in 「同步與診斷」.
-        GameTooltip:AddLine("綠皮冒險工具箱")
+        GameTooltip:AddLine(F.toolkitName())
         -- GF-002-B (R-8.2): adventure and order numbers on two lines.
         for _, fn in ipairs(F.tooltipLines or {}) do pcall(fn, GameTooltip) end
         GameTooltip:Show()

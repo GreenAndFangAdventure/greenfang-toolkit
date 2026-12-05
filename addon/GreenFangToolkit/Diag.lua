@@ -305,6 +305,8 @@ local SECTIONS = {
     { title = "推薦（GF-006-K）", text = function() return ns.Recommend and ns.Recommend.diagText() or "" end },
     { title = "名冊天賦（GF-011）", text = function() return ns.Talents and ns.Talents.diagText() or "" end },
     { title = "版本", text = Diag.versionText },
+    -- GF-026-A A2: the theme, how it was chosen, a reload when the colours wait for one.
+    { title = "外觀", text = function() return ns.Themes.diagText() end },
     { title = "功能探測（GF-PROBE）", text = function() return ns.Probe and ns.Probe.diagText() or "" end },
     -- GF-007-A: what the game gives about a camp, read when this window opens
     -- or 更新 is pressed (never in combat, no timer; Probe.campDiagText).
@@ -365,7 +367,95 @@ function Diag.refresh()
     window.state:SetText(ns.Sync.shortStatus())
     if Diag.testCheck then Diag.testCheck.set(ns.Orders and ns.Orders.testOn() or false) end
     if Diag.locationCheck then Diag.locationCheck.set(ns.Sync.shareLocation()) end -- GF-FIX-A (D-019)
+    Diag.placeReport(window)
+    Diag.paintThemeRow()
     Diag.layout()
+end
+
+function Diag.placeReport(f)
+    if not f then return nil end
+    if Diag.reportURL() == "" then
+        if Diag.reportButton then Diag.reportButton:Hide() end
+        return nil
+    end
+    if not Diag.reportButton then
+        Diag.reportButton = ns.OrdersUI.textButton(f, Diag.REPORT_LABEL, function() Diag.openReport() end)
+        Diag.reportButton:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -20, Diag.REPORT_ROW_Y)
+        Diag.reportButton:SetScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_TOP")
+            GameTooltip:AddLine(Diag.REPORT_TIP, 1, 1, 1, true)
+            GameTooltip:Show()
+        end)
+        Diag.reportButton:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    end
+    Diag.reportButton:Show()
+    return Diag.reportButton
+end
+
+---------------------------------------------------------------------------
+-- GF-026-A A2 (plan §5.2, §5.3): 外觀 [自動][綠皮][爐石][中性] for this
+-- character only; the chosen one is gold. Text changes at once; colours
+-- changed after a window was built say so and give 重新載入介面 (no command).
+---------------------------------------------------------------------------
+Diag.THEME_LABEL = "外觀"
+Diag.THEME_X = 100 -- right of 探測
+-- The tooltip, from the theme table (Themes.lua names the guilds).
+function Diag.themeTip()
+    local Th, parts = ns.Themes, {}
+    for _, id in ipairs(Th.ORDER) do
+        local t = Th.list[id]
+        if t.guilds and #t.guilds > 0 then parts[#parts + 1] = table.concat(t.guilds, "、") .. "用" .. t.label end
+    end
+    return "工具箱的名稱和配色。「" .. Th.AUTO_LABEL .. "」依這個角色的公會：" .. table.concat(parts, "、")
+        .. "，其他公會和沒有公會用" .. Th.list.neutral.label .. "。只記在這個角色。"
+end
+Diag.themeButtons = {}
+
+function Diag.themeRow(f)
+    local Th = ns.Themes
+    local label = ns.freeText(f:CreateFontString(nil, "ARTWORK", ns.FIELD_FONT))
+    label:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", Diag.THEME_X, Diag.REPORT_ROW_Y + 7)
+    label:SetText(Diag.THEME_LABEL)
+    Diag.themeLabel = label
+    local x = Diag.THEME_X + ns.labelWidth(Diag.THEME_LABEL) + 8
+    for _, c in ipairs(Th.choices()) do
+        local b = ns.OrdersUI.textButton(f, c.label, function()
+            Th.choose(c.id)
+            Diag.refresh()
+        end)
+        b:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", x, Diag.REPORT_ROW_Y)
+        b.themeId = c.id
+        b:SetScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_TOP")
+            GameTooltip:AddLine(Diag.themeTip(), 1, 1, 1, true)
+            GameTooltip:Show()
+        end)
+        b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        Diag.themeButtons[#Diag.themeButtons + 1] = b
+        x = x + (b.gfWidth or b:GetWidth()) + 4
+    end
+    local r = ns.OrdersUI.textButton(f, Th.RELOAD_LABEL, function()
+        local reload = rawget(_G, "ReloadUI") or (rawget(_G, "C_UI") and C_UI.Reload)
+        if type(reload) == "function" then reload() end
+    end)
+    r:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", x + 8, Diag.REPORT_ROW_Y)
+    r:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:AddLine(Th.RELOAD_NOTE, 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    r:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    r:Hide()
+    Diag.reloadButton = r
+    Diag.paintThemeRow()
+end
+
+function Diag.paintThemeRow()
+    local choice = ns.Themes.choice()
+    for _, b in ipairs(Diag.themeButtons) do ns.Theme.setSelected(b, b.themeId == choice) end
+    if Diag.reloadButton then
+        if ns.Themes.reloadNeeded then Diag.reloadButton:Show() else Diag.reloadButton:Hide() end
+    end
 end
 
 -- GF-UI-B: 30 px text buttons, 2-4 character names (GF-UI-A §2.11 item 3).
@@ -387,12 +477,14 @@ Diag.REPORT_W, Diag.REPORT_H, Diag.REPORT_ROW_Y = 720, 262, 54
 Diag.REPORT_TIP = "回報工具箱的問題：拿到回報處的連結"
 local report
 
+-- GF-026-A A2: the current theme's report place (Themes.lua; the 綠皮 one is
+-- ns.Config.report); the 爐石 and neutral themes have none yet.
 function Diag.reportURL()
-    local r = ns.Config and ns.Config.report
+    local r = ns.Themes.report()
     return str(type(r) == "table" and r.url or ""):match("^%s*(.-)%s*$")
 end
 function Diag.reportPlace()
-    local r = ns.Config and ns.Config.report
+    local r = ns.Themes.report()
     local p = str(type(r) == "table" and r.place or "")
     return p ~= "" and p or "回報處"
 end
@@ -425,7 +517,7 @@ local function createReport()
     f:SetScript("OnDragStart", f.StartMoving)
     f:SetScript("OnDragStop", f.StopMovingOrSizing)
     f:SetClampedToScreen(true)
-    if f.TitleText then f.TitleText:SetText("綠皮冒險工具箱｜問題回報") end
+    if f.TitleText then f.TitleText:SetText(ns.Themes.name() .. "｜問題回報") end
     local inner = Diag.REPORT_W - 40
     f.how = f:CreateFontString(nil, "ARTWORK", ns.LABEL_FONT)
     f.how:SetPoint("TOPLEFT", f, "TOPLEFT", 20, -42)
@@ -482,13 +574,13 @@ local function create()
     f:SetScript("OnDragStart", f.StartMoving)
     f:SetScript("OnDragStop", f.StopMovingOrSizing)
     f:SetClampedToScreen(true)
-    if f.TitleText then f.TitleText:SetText("綠皮冒險工具箱｜同步與診斷") end
+    if f.TitleText then f.TitleText:SetText(ns.Themes.name() .. "｜同步與診斷") end
     f.state = f:CreateFontString(nil, "ARTWORK", ns.TITLE_FONT)
     f.state:SetPoint("TOPLEFT", f, "TOPLEFT", 20, -36)
     local scroll = ns.createFrame("ScrollFrame", nil, f, "UIPanelScrollFrameTemplate")
     scroll:SetPoint("TOPLEFT", f, "TOPLEFT", 20, -66)
     -- GF-UI-AA: 問題回報 takes a row of its own above the bottom row (full).
-    scroll:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -40, Diag.reportURL() ~= "" and Diag.REPORT_ROW_Y + 38 or 60)
+    scroll:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -40, Diag.REPORT_ROW_Y + 38) -- GF-026-A A2: the 外觀 row is always there
     local content = CreateFrame("Frame", nil, scroll)
     content:SetSize(Diag.BODY_W + 10, 1)
     scroll:SetScrollChild(content)
@@ -542,17 +634,11 @@ local function create()
         if ns.Recipes and ns.Framework.isModuleShown("recipes") then ns.Recipes.refresh() end
     end)
     -- GF-UI-AA: 問題回報, right, on its own row above the bottom row; no
-    -- button when ns.Config.report.url is "".
-    if Diag.reportURL() ~= "" then
-        Diag.reportButton = ns.OrdersUI.textButton(f, Diag.REPORT_LABEL, function() Diag.openReport() end)
-        Diag.reportButton:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -20, Diag.REPORT_ROW_Y)
-        Diag.reportButton:SetScript("OnEnter", function(self)
-            GameTooltip:SetOwner(self, "ANCHOR_TOP")
-            GameTooltip:AddLine(Diag.REPORT_TIP, 1, 1, 1, true)
-            GameTooltip:Show()
-        end)
-        Diag.reportButton:SetScript("OnLeave", function() GameTooltip:Hide() end)
-    end
+    -- button when the theme has no report link (GF-026-A A2: made or hidden
+    -- again whenever the window refreshes, Diag.placeReport).
+    Diag.placeReport(f)
+    -- GF-026-A A2: 外觀 on the same row, between 探測 and 問題回報.
+    Diag.themeRow(f)
     -- GF-FIX-A (D-019): share my location, on unless the player turns it off.
     -- Off withdraws the shared one (Sync.setShareLocation). Top right, on the
     -- status line (the bottom row is full).

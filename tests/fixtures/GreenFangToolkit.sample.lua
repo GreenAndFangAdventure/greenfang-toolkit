@@ -172,6 +172,18 @@ GreenFangToolkitDB = {
 		},
 		["minimapAngle"] = 123,
 		["minimapLayoutVersion"] = 2,
+		["modules"] = {
+			["theme"] = {
+				["characters"] = {
+					["Player-0000-0000000A"] = {
+						["lastGuild"] = "綠皮與獠牙冒險事務所",
+					},
+					["Player-0000-0000000F"] = {
+						["lastGuild"] = "綠皮與獠牙冒險事務所",
+					},
+				},
+			},
+		},
 		["realms"] = {
 			["Player-0000-0000000A"] = "測試伺服器",
 			["Player-0000-0000000F"] = "測試伺服器",
