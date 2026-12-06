@@ -510,6 +510,10 @@ UI.LIST_Y = -124  -- the list starts under it
 UI.SEARCH_W, UI.KIND_W, UI.ZONE_W = 180, 120, 120
 UI.FILTER_X = { searchLabel = 24, search = 68, kindLabel = 268, kind = 312, zone = 452, room = 592 }
 UI.KIND_ITEMS = { { value = "all", text = "全部" }, { value = "dungeon", text = "地城" }, { value = "quest", text = "任務" } }
+-- GF-028-B (GF-028-A §8.3.2, §11.1 #1): 團本 (團本冒險業務) once AdventureData has a raid line; 地城 then leaves raids out.
+if ns.AdventureData.has("raid") then
+    UI.KIND_ITEMS[#UI.KIND_ITEMS + 1] = { value = "raid", text = ns.AdventureData.CATEGORY_NAME.raid }
+end
 UI.ROOM_LABEL = "只看有空位的"
 UI.EMPTY_FILTERED = "沒有符合的項目，換個篩選試試"
 UI.filter = { search = "", kind = "all", room = false }
@@ -545,23 +549,27 @@ local function searchPass(h)
     local q = UI.filter.search
     return q == "" or h:find(q, 1, true) ~= nil
 end
-local function kindPass(isDungeon, isQuest)
+local function kindPass(isDungeon, isQuest, isRaid)
     local k = UI.filter.kind
-    return k == "all" or (k == "dungeon" and isDungeon) or (k == "quest" and isQuest) or false
+    return k == "all" or (k == "dungeon" and isDungeon and not isRaid) or (k == "quest" and isQuest)
+        or (k == "raid" and isRaid) or false
 end
+local function raidId(id) return id ~= nil and ns.AdventureData.category(id) == "raid" end
 function UI.ticketPass(v)
-    if not kindPass(v.dungeon ~= nil, v.dungeon == nil or #(v.quests or {}) > 0) then return false end
+    if not kindPass(v.dungeon ~= nil, v.dungeon == nil or #(v.quests or {}) > 0, raidId(v.dungeon)) then return false end
     if UI.filter.room and UI.tab ~= "ended" and (v.closed or v.full or not (v.state == "open" or v.state == "final")) then
         return false
     end
     return searchPass(UI.ticketHay(v))
 end
 function UI.workerPass(w, author)
-    if not kindPass(#UI.dungeonIds(w) > 0, #UI.questIds(w) > 0) then return false end
+    local ids, raid, other = UI.dungeonIds(w), false, false
+    for _, id in ipairs(ids) do if raidId(id) then raid = true else other = true end end
+    if not kindPass(other, #UI.questIds(w) > 0, raid) then return false end
     return searchPass(UI.workerHay(w, author))
 end
 function UI.lfgPass(r)
-    if not kindPass(true, false) then return false end
+    if not kindPass(not raidId(r.dungeon), false, raidId(r.dungeon)) then return false end
     return searchPass(hay(r, function()
         return UI.destText({ dungeon = r.dungeon, quests = {} }) .. " " .. tostring(r.leader or "") .. " " .. tostring(r.name or "")
     end))
@@ -586,7 +594,7 @@ function UI.setSearch(text)
     return true
 end
 function UI.setKind(kind)
-    if kind ~= "dungeon" and kind ~= "quest" then kind = "all" end
+    if kind ~= "dungeon" and kind ~= "quest" and not (kind == "raid" and ns.AdventureData.has("raid")) then kind = "all" end
     if kind == UI.filter.kind then return false end
     UI.filter.kind = kind
     if UI.kindDrop then UI.kindDrop.setValue(kind) end
@@ -2756,6 +2764,9 @@ function UI.setDraftDungeon(d, id)
     local before = d.dungeon and ns.AdventureData.size(d.dungeon) or 5
     d.dungeon = id
     if id and ns.AdventureData.size(id) ~= before then d.roles = ns.AdventureData.defaultRoles(id) end
+    -- GF-028-B (P1-2): a raid's slots start 3 hours long (the leader can change it).
+    local h = id and ns.AdventureData.hours(id)
+    if h then for _, sl in ipairs(d.slots or {}) do if not sl.dur then sl.dur = h end end end
 end
 
 -- opts: a view to edit (my own open ticket), or nil for a new one.

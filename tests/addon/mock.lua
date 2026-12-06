@@ -31,6 +31,8 @@ TOC_FILES[#TOC_FILES + 1] = "CampMap.lua"
 TOC_FILES[#TOC_FILES + 1] = "CampUI.lua"
 TOC_FILES[#TOC_FILES + 1] = "Alts.lua" -- GF-010-D (appended, like the TOC)
 TOC_FILES[#TOC_FILES + 1] = "Recommend.lua" -- GF-006-K (appended, like the TOC)
+TOC_FILES[#TOC_FILES + 1] = "Raid.lua" -- GF-028-B (appended, like the TOC)
+TOC_FILES[#TOC_FILES + 1] = "RaidUI.lua"
 wow.TOC_FILES = TOC_FILES
 
 ---------------------------------------------------------------------------

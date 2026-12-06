@@ -42,8 +42,8 @@ return function(T)
     test("GF-002-K 1 the nine Forever dungeons are in the list: official names and levels, 5 players, unique ASCII ids", function()
         local ns = login()
         local Data = ns.AdventureData
-        eq(#Data.DUNGEONS, 34, "25 classic + 9 new")
-        eq(#Data.list("dungeon"), 34, "all on the 地城 tab"); ok(not Data.has("raid"), "no raid line (out of scope)")
+        eq(#Data.list("dungeon"), 34, "25 classic + 9 new, all on the 地城 tab")
+        eq(#Data.list("raid"), 3, "GF-028-B: the three raids on the 團本 tab")
         local seen = {}
         for _, d in ipairs(Data.DUNGEONS) do
             ok(d.id:match("^[0-9a-z]+$") ~= nil, "ASCII id: " .. d.id)
@@ -63,7 +63,7 @@ return function(T)
             eq(Data.name(n[1]), n[2], "Data.name"); eq(Data.short(n[1]), d.short, "Data.short")
         end
         local classic = 0
-        for _, d in ipairs(Data.DUNGEONS) do if not d.forever then classic = classic + 1 end end
+        for _, d in ipairs(Data.list("dungeon")) do if not d.forever then classic = classic + 1 end end
         eq(classic, 25, "the classic 25 unchanged")
     end)
 
@@ -77,7 +77,8 @@ return function(T)
             end
         end
         eq(L[2].id .. "," .. L[3].id, "thanes,lordr", "13-18 and 15-20 right after 怒焰")
-        eq(L[#L].id, "shaper", "塑造者殿堂 last")
+        local five = ns.AdventureData.list("dungeon")
+        eq(five[#five].id, "shaper", "塑造者殿堂 last of the dungeons (GF-028-B: the raids after it)")
     end)
 
     test("GF-002-K 3 fits / forLevel / sorted with the new lines", function()
@@ -159,7 +160,7 @@ return function(T)
         local ns = login()
         local Adv, Data, U = ns.Adventure, ns.AdventureData, ns.AdventureUI
         for _, n in ipairs(NEW) do Data.remove(n[1]) end
-        eq(#Data.DUNGEONS, 25, "as before GF-002-K")
+        eq(#Data.list("dungeon"), 25, "as before GF-002-K")
         local t = ns.Share.serverNow()
         peer(ns, B, "T", { ticket("t1", "thanes", t - 60) })
         local v = Adv.get("t1")

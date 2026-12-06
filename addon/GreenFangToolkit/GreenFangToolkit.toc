@@ -74,3 +74,5 @@ CampMap.lua
 CampUI.lua
 Alts.lua
 Recommend.lua
+Raid.lua
+RaidUI.lua

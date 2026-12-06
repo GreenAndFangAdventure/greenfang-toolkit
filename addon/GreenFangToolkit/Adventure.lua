@@ -670,7 +670,8 @@ function Adv.view(t, leader, actions, opts)
     end
     for a, st in pairs(status) do
         local row = { a = a, role = st.role, at = st.at, refilled = st.refilled, late = st.late,
-            online = opts.online and opts.online(a), slots = idList(chosen[a]) }
+            online = opts.online and opts.online(a), slots = idList(chosen[a]),
+            main = roles[a] and roles[a].main or nil } -- GF-028-B: the role they asked for (the raid roster's bench)
         if st.s == "member" then v.members[#v.members + 1] = row
         elseif st.s == "wait" then v.waitlist[#v.waitlist + 1] = row
         else v.pending[#v.pending + 1] = row end
@@ -2629,7 +2630,10 @@ function Adv.checkAuto(questId, t)
     for _, v in pairs(Adv.all()) do
         local inIt = v.leader == my
         for _, m in ipairs(v.members) do if m.a == my then inIt = true end end
-        if inIt and not v.closed and v.final and v.slot then
+        -- GF-028-B (GF-028-A §6.1 P1-2): a raid ticket is never formed or finished by
+        -- itself (60% in my party, inside the raid): the leader presses.
+        local raid = v.dungeon ~= nil and ns.AdventureData.category(v.dungeon) == "raid"
+        if inIt and not raid and not v.closed and v.final and v.slot then
             local ready = Adv.inWindow(v, t) == true and Adv.partyReady(v, party)
             local done = false
             if ready then
