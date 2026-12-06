@@ -379,6 +379,49 @@ return function(T)
         eq(#P.decode(P.ledger:get(A, "P").v), 0, "deleted: withdrawn")
     end)
 
+    test("GF-028-C 8 GFTKR: a client without it (older version) takes nothing and nothing breaks; GFTKA digests untouched", function()
+        local ns = login()
+        local P, Adv = ns.RaidPlan, ns.Adventure
+        local id = raidTicket(ns)
+        local function digests(l)
+            local out = {}
+            for _, a in ipairs(l:authors()) do out[#out + 1] = a .. "=" .. l:digest(a) end
+            table.sort(out)
+            return table.concat(out, ",")
+        end
+        local before = digests(Adv.ledger)
+        ok(wow.state.prefixes.GFTKR, "this version registers GFTKR")
+        -- Publishing writes GFTKR only.
+        local plan = P.new({ size = 10, ticket = id, dest = "barrow" })
+        plan.seats[1] = { a = B, name = "阿綠 牙山", role = "t", class = "WARRIOR" }
+        P.publish(plan)
+        eq(digests(Adv.ledger), before, "GFTKA digests unchanged by publishing")
+        ok(P.ledger:get(A, "P"), "GFTKR record")
+        -- B's published plan as it comes over the wire.
+        local t = ns.Share.serverNow()
+        local other = { id = "p1", name = "週四團", size = 20, seats = { [8] = { a = A, name = "測試甲", role = "h" } }, bench = {} }
+        local v = P.encodePlan(other, t)
+        local msg = "L1~V~" .. B .. "~P~" .. ns.Share.b36(t) .. "~" .. ns.Share.hash(v) .. "~" .. v
+        ok(#msg <= 250, "one message")
+        wow.fire("CHAT_MSG_ADDON", "GFTKR", msg, "GUILD", "阿綠 牙山-測試伺服器")
+        ok(P.ledger:get(B, "P"), "this version takes it")
+        eq(#P.forMe(), 1, "and shows my line")
+        -- An older client: no GFTKR ledger (it never registered the prefix).
+        ns = login()
+        Adv = ns.Adventure
+        raidTicket(ns)
+        for i = #ns.Ledger.list, 1, -1 do
+            if ns.Ledger.list[i].cfg.prefix == "GFTKR" then table.remove(ns.Ledger.list, i) end
+        end
+        local adv0, count0 = digests(Adv.ledger), Adv.ledger:count()
+        local good = pcall(wow.fire, "CHAT_MSG_ADDON", "GFTKR", msg, "GUILD", "阿綠 牙山-測試伺服器")
+        ok(good, "no error")
+        eq((ns.Ledger.dispatch("GFTKR", msg, "GUILD", "阿綠 牙山-測試伺服器")), false, "no ledger takes it")
+        eq(digests(Adv.ledger), adv0, "GFTKA digests untouched"); eq(Adv.ledger:count(), count0, "no GFTKA record")
+        wow.advance(5)
+        for _, m in ipairs(wow.state.sent) do ok(m.prefix ~= "GFTKR", "the older client sends nothing on GFTKR") end
+    end)
+
     test("GF-028-C 7 探測 P8: 移動目標 moves with SetRaidSubgroup and reads the group after; 移回", function()
         local ns = login()
         local L = ns.Probe.Live
