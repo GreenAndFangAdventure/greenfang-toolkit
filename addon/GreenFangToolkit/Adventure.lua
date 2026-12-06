@@ -491,6 +491,19 @@ function Adv.capacity(t)
     return { any = math.max(1, (t.sz or 5) - 1) }
 end
 
+-- GF-FIX-ADV (owner 0.16.48: 「成團後定位與人數顯示也不對」): the seat the leader
+-- takes, which Adv.capacity leaves out (it counts the seats still to fill). The
+-- row and the checklist show it taken: a 5-person ticket shows 5 seats, as the
+-- 隊伍 check counts the leader too. "any" on a quest ticket; nil when the leader
+-- has no role on a dungeon ticket (no seat was set aside).
+function Adv.leaderSeat(v)
+    if not (v and v.capacity) then return nil end
+    if v.capacity.any then return "any" end
+    local r = v.leaderRole
+    if r and v.roles and (tonumber(v.roles[r]) or 0) > 0 then return r end
+    return nil
+end
+
 -- t: the leader's ticket entry; leader: author; actions: { [worker] = { entries for this ticket } };
 -- roleOf(worker) -> main, alt (from their worker ticket, else the action).
 -- opts: { now, offline = seconds the leader has been offline or nil }.
@@ -670,7 +683,8 @@ function Adv.view(t, leader, actions, opts)
     end
     for a, st in pairs(status) do
         local row = { a = a, role = st.role, at = st.at, refilled = st.refilled, late = st.late,
-            online = opts.online and opts.online(a), slots = idList(chosen[a]) }
+            online = opts.online and opts.online(a), slots = idList(chosen[a]),
+            main = roles[a] and roles[a].main or nil } -- GF-028-B: the role they asked for (the raid roster's bench)
         if st.s == "member" then v.members[#v.members + 1] = row
         elseif st.s == "wait" then v.waitlist[#v.waitlist + 1] = row
         else v.pending[#v.pending + 1] = row end
@@ -2629,7 +2643,10 @@ function Adv.checkAuto(questId, t)
     for _, v in pairs(Adv.all()) do
         local inIt = v.leader == my
         for _, m in ipairs(v.members) do if m.a == my then inIt = true end end
-        if inIt and not v.closed and v.final and v.slot then
+        -- GF-028-B (GF-028-A §6.1 P1-2): a raid ticket is never formed or finished by
+        -- itself (60% in my party, inside the raid): the leader presses.
+        local raid = v.dungeon ~= nil and ns.AdventureData.category(v.dungeon) == "raid"
+        if inIt and not raid and not v.closed and v.final and v.slot then
             local ready = Adv.inWindow(v, t) == true and Adv.partyReady(v, party)
             local done = false
             if ready then
@@ -2721,6 +2738,7 @@ function Adv.whyState(v, opts)
     end
     local cap, filled = 0, 0
     for k, n in pairs(v.capacity) do cap = cap + n; filled = filled + n - (v.seats[k] or 0) end
+    if Adv.leaderSeat(v) then cap, filled = cap + 1, filled + 1 end -- GF-FIX-ADV: the leader's seat too
     local seats = filled .. "/" .. cap
     local function partyItem()
         if not involved then return item(nil, "隊伍", "-/" .. Adv.autoNeeded(v)) end

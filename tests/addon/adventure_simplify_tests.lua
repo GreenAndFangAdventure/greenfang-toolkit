@@ -135,7 +135,7 @@ return function(T)
         local _, why2 = case("one slot, a member", id2, "final")
         local texts = {}
         for _, it in ipairs(why2.groups[2].items) do texts[#texts + 1] = it.text .. (it.value and (" " .. it.value) or "") end
-        eq(table.concat(texts, ","), "滿員 1/4,或,隊伍 1/3,時段內", "the next state's checklist")
+        eq(table.concat(texts, ","), "滿員 2/5,或,隊伍 1/3,時段內", "the next state's checklist (GF-FIX-ADV: 滿員 counts the leader)")
         eq(why2.action, "form", "→ 組隊 (invites)")
         -- 成團 by full.
         local id3 = Adv.open({ dungeon = "rfk", roles = { t = 1, h = 0, d = 1 }, leaderRole = "d" })
@@ -517,6 +517,8 @@ return function(T)
     test("GF-002-I R-17.14/R-17.16 one data line adds a raid: art with a fallback, 團本 tab, 40-person roles, instance check", function()
         local ns = login()
         local Data, U, Adv = ns.AdventureData, ns.AdventureUI, ns.Adventure
+        -- GF-028-B: the three real raid lines leave for this test (the made-up one shows the mechanism).
+        for _, id in ipairs({ "barrow", "hyjal", "onyxia" }) do Data.remove(id) end
         for _, d in ipairs(Data.DUNGEONS) do
             -- GF-002-K: the WoW Forever lines have no icon (the key is drawn).
             ok(d.category == "dungeon" and d.size == 5 and (d.icon or d.forever) and d.min and d.max, "every line: " .. d.id)
@@ -575,10 +577,11 @@ return function(T)
         local ns = login()
         local U, Data = ns.AdventureUI, ns.AdventureData
         local list = U.gridList("dungeon", "fit", 32)
-        ok(#list > 0 and #list < #Data.DUNGEONS, "適合我: fewer")
+        local dungeons = #Data.list("dungeon") -- GF-028-B: raids sit on the 團本 tab
+        ok(#list > 0 and #list < dungeons, "適合我: fewer")
         for _, d in ipairs(list) do ok(Data.fits(d.id, 32), "fits: " .. d.id) end
         local all = U.gridList("dungeon", "all", 32)
-        eq(#all, #Data.DUNGEONS, "全部")
+        eq(#all, dungeons, "全部")
         local function dist(d) return 32 < d.min and d.min - 32 or 32 > d.max and 32 - d.max or 0 end
         for i = 2, #all do ok(dist(all[i - 1]) <= dist(all[i]), "nearest range first: " .. all[i].id) end
         eq(U.gridList("dungeon", "all", nil)[1].id, Data.DUNGEONS[1].id, "no level: the list order")
@@ -596,7 +599,7 @@ return function(T)
                 cells[#cells + 1] = { l = p[4], t = -p[5], r = p[4] + U.GRID_CELL_W - 8, b = -p[5] + U.GRID_CELL_H - 8, id = b.dungeon }
             end
         end
-        eq(#cells, #Data.DUNGEONS, "all of them")
+        eq(#cells, dungeons, "all of them")
         for i = 1, #cells do
             for j = i + 1, #cells do
                 local a, b = cells[i], cells[j]

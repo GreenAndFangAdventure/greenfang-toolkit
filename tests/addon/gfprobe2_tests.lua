@@ -96,7 +96,7 @@ return function(T)
         ok(L.ui.isShown(), "the probe window opens")
         local keys = {}
         for _, blk in ipairs(L.ui.blocks()) do keys[#keys + 1] = blk.key end
-        eq(table.concat(keys, ","), "comm,adv,layer,fire", "four sections")
+        eq(table.concat(keys, ","), "comm,adv,layer,fire,raid,party,locks,loot", "four sections and the four raid ones (GF-028-B)")
         eq(GreenFangToolkitDB.probe and GreenFangToolkitDB.probe.live, nil, "opening saves nothing")
         eq(#L.registeredEvents(), 0, "still no listener")
         ok(body(ns, "comm").body:GetText():find("請另一位也打開這頁、按「接收」", 1, true), "two-player how-to on screen")

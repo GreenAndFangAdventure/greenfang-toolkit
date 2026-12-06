@@ -88,6 +88,19 @@ Data.DUNGEONS = {
     { id = "scholo", short = "通靈", name = "通靈學院", min = 58, max = 60, instance = 289, icon = "Scholomance" },
     { id = "shaper", short = "塑造者", name = "塑造者殿堂", min = 58, max = 60, instance = 3001, forever = true,
         art = 7963783, artPath = LS .. "Expansion0\\Main\\loadscreen_theshapersterrace_7963783" },
+    -- GF-028-B (GF-028-A §1, §6.1 P1-1, §11.1 #1): the three raids of 12/9 (團本冒險業務).
+    -- Names are the research's working names until the zh-TW client (D-027 第 8 題);
+    -- sizes and levels as announced. instance = nil: the map numbers are NOT
+    -- verified (the probe 探測 → 團本首領 reads them, §11.3 P1); 奧妮克希亞 keeps
+    -- the classic 249, also unverified. No art yet: GameIcons' fallback (the key).
+    -- hours = the default slot length of a new ticket (P1-2). key = what it takes
+    -- to enter (a hint, never checked). The ids go on the wire: never change them.
+    { id = "barrow", short = "地深", name = "地深獸穴", min = 60, max = 60, category = "raid", size = 10, forever = true,
+        hours = 3, unverified = true },
+    { id = "hyjal", short = "海加爾", name = "海加爾山之巔", min = 60, max = 60, category = "raid", size = 20, forever = true,
+        hours = 3, unverified = true },
+    { id = "onyxia", short = "奧妮", name = "奧妮克希亞的巢穴", min = 60, max = 60, category = "raid", size = 40,
+        forever = true, instance = 249, hours = 3, unverified = true, key = "drakefire" },
 }
 
 -- Fill the defaults and the index. Call again after adding lines (Data.add).
@@ -172,6 +185,8 @@ function Data.defaultRoles(id)
     return { t = r.t, h = r.h, d = r.d }
 end
 function Data.size(id) local d = Data.byId[id]; return d and d.size or 5 end
+-- GF-028-B (P1-2): the slot length (hours) a new ticket for this destination starts with, or nil.
+function Data.hours(id) local d = Data.byId[id]; return d and d.hours or nil end
 function Data.category(id) local d = Data.byId[id]; return d and d.category or "dungeon" end
 
 function Data.name(id) local d = Data.byId[id]; return d and d.name or tostring(id) end

@@ -70,6 +70,8 @@ return function(T)
         ns.Share.rand = function(a) return a end
         ns.Supply.rand = function(a) return a end
         ns.Supply.resetSession(); ns.SupplyListings.resetSession()
+        -- GF-009-R: 自動集料 is on by default now; auto = false is a player who turned it off.
+        if opts.auto == false and ns.Supply.db() then ns.Supply.db().auto = false end
         wow.fire("PLAYER_LOGIN")
         wow.fire("PLAYER_ENTERING_WORLD")
         wow.advance(30)
@@ -104,17 +106,17 @@ return function(T)
     -- Rules (GF-009-02)
     ---------------------------------------------------------------------------
 
-    test("GF-009-02 rules: 15 pages from data, ItemID 2724 + page, experimental, chapters defined", done(function()
+    test("GF-009-02 rules: 15 pages from data, ItemID 2724 + page, enabled, chapters defined", done(function()
         local ns = login({ auto = false })
         local r = rule(ns)
-        eq(r.state, "experimental", "not checked in game yet")
+        eq(r.state, "enabled", "enabled by the owner's decision (GF-009-R, 2026-12-05)")
         eq(#r.order, 15, "15 pages")
         local want = { 1, 4, 6, 8, 10, 11, 14, 16, 18, 20, 21, 24, 25, 26, 27 }
         for i, p in ipairs(want) do eq(r.order[i], 2724 + p, "page " .. p) end
         eq(#r.chapters, 4, "four chapters"); eq(r.chapters[1].questID, 339, "chapter I quest"); eq(r.parentQuestID, 338, "parent")
         ok(r.usable, "usable")
-        eq(ns.Supply.autoOn(), false, "experimental only after the player's 試用")
-        eq(#ns.Supply.activeRules(), 0, "nothing active by default")
+        eq(ns.Supply.autoOn(), false, "a player who turned it off stays off")
+        eq(#ns.Supply.activeRules(), 0, "nothing active when off")
     end))
 
     test("GF-009-02 two rules with the same ItemID: the second one is turned off, diagnostics say so", done(function()
@@ -714,7 +716,7 @@ return function(T)
         ok(not ns.SupplyUI.pending, "refreshed after combat")
         local d = ns.Supply.diagText()
         ok(not d:find("Player-", 1, true) and not d:find(A_SELF, 1, true), "no GUID in diagnostics: " .. d)
-        ok(d:find("規則庫", 1, true) and d:find("實驗", 1, true), "rules library and experimental rule listed")
+        ok(d:find("規則庫", 1, true) and d:find("正式：荊棘谷書頁", 1, true), "rules library and the enabled rule listed")
         ns.Diag.open()
         local found = false
         for _, txt in ipairs(texts()) do if txt:find("物資供需", 1, true) then found = true end end

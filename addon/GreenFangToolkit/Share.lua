@@ -1020,6 +1020,9 @@ end
 local function canSend()
     if not (C_ChatInfo and type(C_ChatInfo.SendAddonMessage) == "function") then return false end
     if ns.inCombat() then return false end
+    -- GF-028-B (GF-028-A §6.1 P1-7, §11.3 P2): a boss fight or the client's chat
+    -- lockdown in an instance: wait (the queues keep the messages).
+    if ns.Raid and ns.Raid.chatLocked and ns.Raid.chatLocked() then return false end
     -- GuildForge (Forever): AreOutgoingAddonChatMessagesRestricted() is true
     -- nearly all the time while messages still go out; only trust it in
     -- instances (combat is already handled above).

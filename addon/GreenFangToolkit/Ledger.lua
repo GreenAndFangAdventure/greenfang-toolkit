@@ -327,16 +327,24 @@ end
 function L:msg(...) return Ledger.VERSION .. "~" .. table.concat({ ... }, "~") end
 
 -- to = sender name for WHISPER; nil for GUILD. own = an own change or a
--- request (never dropped by the session cap).
-function L:enqueue(m, to, own)
+-- request (never dropped by the session cap). key = the record ("a|g"): a newer
+-- copy of the same record to the same place replaces the one still waiting
+-- (GF-028-B, GF-028-A §6.1 P1-7: held during a boss fight, only the latest goes).
+function L:enqueue(m, to, own, key, first)
     if #m > Ledger.MAX_BYTES then return false end
+    if key and first then
+        for i = #self.queue, 1, -1 do
+            local it = self.queue[i]
+            if it.key == key and it.to == to then table.remove(self.queue, i); self.stats.replaced = (self.stats.replaced or 0) + 1 end
+        end
+    end
     local cfg = self.cfg
     if not own and cfg.maxPerSession and self.sentThisSession + #self.queue >= cfg.maxPerSession then
         self.stats.capped = self.stats.capped + 1
         return false
     end
     if #self.queue >= (cfg.maxQueue or 400) then self.stats.dropped = self.stats.dropped + 1; return false end
-    self.queue[#self.queue + 1] = { msg = m, to = to, at = ns.now() }
+    self.queue[#self.queue + 1] = { msg = m, to = to, at = ns.now(), key = key }
     if #self.queue > self.stats.queuedMax then self.stats.queuedMax = #self.queue end
     self:schedule(0)
     return true
@@ -356,6 +364,15 @@ function L:drain()
     self.lastTick = now
     -- GF-001-D28 (review): time held back only by the whisper pace does not count.
     local Sh = S()
+    -- GF-028-B: time held by a boss fight / the chat lockdown does not make a message stale.
+    local Raid = ns.Raid
+    if Raid and Raid.chatLocked and Raid.chatLocked() then
+        local dt = now - (self.heldSince or now)
+        if dt > 0 then for _, it in ipairs(self.queue) do it.at = it.at + dt end end
+        self.heldSince = now
+    else
+        self.heldSince = nil
+    end
     local closed = Sh.whisperReady and not Sh.whisperReady(now)
     for i = #self.queue, 1, -1 do
         local item = self.queue[i]
@@ -455,13 +472,14 @@ end
 function L:sendRecord(a, g, to, own)
     local rec = self:get(a, g)
     if not rec then return false end
+    local key = a .. "|" .. g
     local single = self:msg("V", a, g, b36(rec.t), rec.h, rec.v)
-    if #single <= Ledger.MAX_BYTES then return self:enqueue(single, to, own) end
+    if #single <= Ledger.MAX_BYTES then return self:enqueue(single, to, own, key, true) end
     local head = self:msg("D", a, g, b36(rec.t), "zz", "")
     local parts = splitBytes(rec.v, Ledger.MAX_BYTES - #head)
     if #parts > 64 then return false end
-    self:enqueue(self:msg("B", a, g, b36(rec.t), rec.h, b36(#parts)), to, own)
-    for i, p in ipairs(parts) do self:enqueue(self:msg("D", a, g, b36(rec.t), b36(i), p), to, own) end
+    self:enqueue(self:msg("B", a, g, b36(rec.t), rec.h, b36(#parts)), to, own, key, true)
+    for i, p in ipairs(parts) do self:enqueue(self:msg("D", a, g, b36(rec.t), b36(i), p), to, own, key) end
     return true
 end
 

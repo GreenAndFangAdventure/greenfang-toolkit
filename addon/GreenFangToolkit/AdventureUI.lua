@@ -268,20 +268,23 @@ end
 -- GF-FIX-D (review 高-5, a second guard after the decode's limits): the seats are
 -- counted first; more than MAX_SLOTS (the row shows numbers then) builds no list.
 -- Returns the list (empty when over) and the number of seats.
+-- GF-FIX-ADV (owner 0.16.48): the leader's own seat is in the list, taken (first of
+-- its role): a 5-person ticket shows 5 seats, the leader's role among them.
+-- Returns the seats { cap, filled } of one role ("any" on a quest ticket).
+local function roleSeats(v, r)
+    local cap = ns.num(v.capacity[r]) or 0
+    local filled = cap - (ns.num(v.seats and v.seats[r]) or 0)
+    if A().leaderSeat(v) == r then cap, filled = cap + 1, filled + 1 end
+    return cap, filled
+end
 function UI.slotList(v)
     local out = {}
     local total = 0
-    if v.capacity.any then total = ns.num(v.capacity.any) or 0
-    else for _, r in ipairs(A().ROLES) do total = total + (ns.num(v.capacity[r]) or 0) end end
+    local roles = v.capacity.any and { "any" } or A().ROLES
+    for _, r in ipairs(roles) do total = total + (roleSeats(v, r)) end
     if total > UI.MAX_SLOTS then return out, total end
-    if v.capacity.any then
-        local filled = v.capacity.any - (v.seats.any or 0)
-        for i = 1, v.capacity.any do out[#out + 1] = { role = "any", filled = i <= filled } end
-        return out, total
-    end
-    for _, r in ipairs(A().ROLES) do
-        local cap = v.capacity[r] or 0
-        local filled = cap - (v.seats[r] or 0)
+    for _, r in ipairs(roles) do
+        local cap, filled = roleSeats(v, r)
         for i = 1, cap do out[#out + 1] = { role = r, filled = i <= filled } end
     end
     return out, total
@@ -290,16 +293,40 @@ end
 -- Role gaps as icons: a filled seat bright, an empty one grey (R-8.3).
 function UI.roleText(v)
     local parts = {}
-    if v.capacity.any then
-        local filled = v.capacity.any - (v.seats.any or 0)
-        parts[#parts + 1] = tex("any") .. filled .. "/" .. v.capacity.any
-    else
-        for _, r in ipairs(A().ROLES) do
-            local cap = v.capacity[r] or 0
-            if cap > 0 then parts[#parts + 1] = tex(r) .. (cap - (v.seats[r] or 0)) .. "/" .. cap end
-        end
+    for _, r in ipairs(v.capacity.any and { "any" } or A().ROLES) do
+        local cap, filled = roleSeats(v, r)
+        if cap > 0 or r == "any" then parts[#parts + 1] = tex(r) .. filled .. "/" .. cap end
     end
     return table.concat(parts, " ")
+end
+
+-- GF-FIX-ADV (owner 0.16.48: 「看不到邀請與報名的人」): who is on a ticket, for the
+-- row's tooltip, in every state (成團 too, when 邀請 is gone from the row): the
+-- leader and the accepted ones with their role this time, then 候補, 待同意 and
+-- 邀請中 (invited, not answered). Names only (no times), R-11.1.
+local function personName(a)
+    local m = a and A().member(a)
+    return m and ns.shortName(m.name) or "?"
+end
+function UI.peopleLines(v)
+    local lines = {}
+    if not v then return lines end
+    local seat = A().leaderSeat(v)
+    local team = { (seat and (tex(seat, 16) .. " ") or "") .. personName(v.leader) .. "（團長）" }
+    for _, m in ipairs(v.members or {}) do
+        team[#team + 1] = (m.role and (tex(m.role, 16) .. " ") or "") .. personName(m.a)
+    end
+    lines[#lines + 1] = table.concat(team, "  ")
+    local function names(list, label)
+        if not list or #list == 0 then return end
+        local out = {}
+        for _, x in ipairs(list) do out[#out + 1] = personName(x.a) end
+        lines[#lines + 1] = label .. "：" .. table.concat(out, "、")
+    end
+    names(v.waitlist, "候補")
+    names(v.pending, "待同意")
+    names(v.invited, "邀請中")
+    return lines
 end
 
 -- GF-002-I (R-17.1): the names come from Adventure.STATE_NAME (one place).
@@ -510,6 +537,10 @@ UI.LIST_Y = -124  -- the list starts under it
 UI.SEARCH_W, UI.KIND_W, UI.ZONE_W = 180, 120, 120
 UI.FILTER_X = { searchLabel = 24, search = 68, kindLabel = 268, kind = 312, zone = 452, room = 592 }
 UI.KIND_ITEMS = { { value = "all", text = "全部" }, { value = "dungeon", text = "地城" }, { value = "quest", text = "任務" } }
+-- GF-028-B (GF-028-A §8.3.2, §11.1 #1): 團本 (團本冒險業務) once AdventureData has a raid line; 地城 then leaves raids out.
+if ns.AdventureData.has("raid") then
+    UI.KIND_ITEMS[#UI.KIND_ITEMS + 1] = { value = "raid", text = ns.AdventureData.CATEGORY_NAME.raid }
+end
 UI.ROOM_LABEL = "只看有空位的"
 UI.EMPTY_FILTERED = "沒有符合的項目，換個篩選試試"
 UI.filter = { search = "", kind = "all", room = false }
@@ -545,23 +576,27 @@ local function searchPass(h)
     local q = UI.filter.search
     return q == "" or h:find(q, 1, true) ~= nil
 end
-local function kindPass(isDungeon, isQuest)
+local function kindPass(isDungeon, isQuest, isRaid)
     local k = UI.filter.kind
-    return k == "all" or (k == "dungeon" and isDungeon) or (k == "quest" and isQuest) or false
+    return k == "all" or (k == "dungeon" and isDungeon and not isRaid) or (k == "quest" and isQuest)
+        or (k == "raid" and isRaid) or false
 end
+local function raidId(id) return id ~= nil and ns.AdventureData.category(id) == "raid" end
 function UI.ticketPass(v)
-    if not kindPass(v.dungeon ~= nil, v.dungeon == nil or #(v.quests or {}) > 0) then return false end
+    if not kindPass(v.dungeon ~= nil, v.dungeon == nil or #(v.quests or {}) > 0, raidId(v.dungeon)) then return false end
     if UI.filter.room and UI.tab ~= "ended" and (v.closed or v.full or not (v.state == "open" or v.state == "final")) then
         return false
     end
     return searchPass(UI.ticketHay(v))
 end
 function UI.workerPass(w, author)
-    if not kindPass(#UI.dungeonIds(w) > 0, #UI.questIds(w) > 0) then return false end
+    local ids, raid, other = UI.dungeonIds(w), false, false
+    for _, id in ipairs(ids) do if raidId(id) then raid = true else other = true end end
+    if not kindPass(other, #UI.questIds(w) > 0, raid) then return false end
     return searchPass(UI.workerHay(w, author))
 end
 function UI.lfgPass(r)
-    if not kindPass(true, false) then return false end
+    if not kindPass(not raidId(r.dungeon), false, raidId(r.dungeon)) then return false end
     return searchPass(hay(r, function()
         return UI.destText({ dungeon = r.dungeon, quests = {} }) .. " " .. tostring(r.leader or "") .. " " .. tostring(r.name or "")
     end))
@@ -586,7 +621,7 @@ function UI.setSearch(text)
     return true
 end
 function UI.setKind(kind)
-    if kind ~= "dungeon" and kind ~= "quest" then kind = "all" end
+    if kind ~= "dungeon" and kind ~= "quest" and not (kind == "raid" and ns.AdventureData.has("raid")) then kind = "all" end
     if kind == UI.filter.kind then return false end
     UI.filter.kind = kind
     if UI.kindDrop then UI.kindDrop.setValue(kind) end
@@ -1027,6 +1062,7 @@ local function newRow(i)
         local v = self.view
         if not v then return end
         local lines = UI.ticketTooltip(v)
+        for _, l in ipairs(UI.peopleLines(v)) do lines[#lines + 1] = l end -- GF-FIX-ADV
         if #lines == 0 then return end
         ns.Widgets.rowTip(self) -- GF-UI-P: next to the mouse, beside the row
         for _, l in ipairs(lines) do GameTooltip:AddLine(l, 1, 1, 1, true) end
@@ -2756,6 +2792,9 @@ function UI.setDraftDungeon(d, id)
     local before = d.dungeon and ns.AdventureData.size(d.dungeon) or 5
     d.dungeon = id
     if id and ns.AdventureData.size(id) ~= before then d.roles = ns.AdventureData.defaultRoles(id) end
+    -- GF-028-B (P1-2): a raid's slots start 3 hours long (the leader can change it).
+    local h = id and ns.AdventureData.hours(id)
+    if h then for _, sl in ipairs(d.slots or {}) do if not sl.dur then sl.dur = h end end end
 end
 
 -- opts: a view to edit (my own open ticket), or nil for a new one.
