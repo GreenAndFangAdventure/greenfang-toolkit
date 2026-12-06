@@ -135,7 +135,7 @@ return function(T)
         local _, why2 = case("one slot, a member", id2, "final")
         local texts = {}
         for _, it in ipairs(why2.groups[2].items) do texts[#texts + 1] = it.text .. (it.value and (" " .. it.value) or "") end
-        eq(table.concat(texts, ","), "滿員 1/4,或,隊伍 1/3,時段內", "the next state's checklist")
+        eq(table.concat(texts, ","), "滿員 2/5,或,隊伍 1/3,時段內", "the next state's checklist (GF-FIX-ADV: 滿員 counts the leader)")
         eq(why2.action, "form", "→ 組隊 (invites)")
         -- 成團 by full.
         local id3 = Adv.open({ dungeon = "rfk", roles = { t = 1, h = 0, d = 1 }, leaderRole = "d" })

@@ -491,6 +491,19 @@ function Adv.capacity(t)
     return { any = math.max(1, (t.sz or 5) - 1) }
 end
 
+-- GF-FIX-ADV (owner 0.16.48: 「成團後定位與人數顯示也不對」): the seat the leader
+-- takes, which Adv.capacity leaves out (it counts the seats still to fill). The
+-- row and the checklist show it taken: a 5-person ticket shows 5 seats, as the
+-- 隊伍 check counts the leader too. "any" on a quest ticket; nil when the leader
+-- has no role on a dungeon ticket (no seat was set aside).
+function Adv.leaderSeat(v)
+    if not (v and v.capacity) then return nil end
+    if v.capacity.any then return "any" end
+    local r = v.leaderRole
+    if r and v.roles and (tonumber(v.roles[r]) or 0) > 0 then return r end
+    return nil
+end
+
 -- t: the leader's ticket entry; leader: author; actions: { [worker] = { entries for this ticket } };
 -- roleOf(worker) -> main, alt (from their worker ticket, else the action).
 -- opts: { now, offline = seconds the leader has been offline or nil }.
@@ -2721,6 +2734,7 @@ function Adv.whyState(v, opts)
     end
     local cap, filled = 0, 0
     for k, n in pairs(v.capacity) do cap = cap + n; filled = filled + n - (v.seats[k] or 0) end
+    if Adv.leaderSeat(v) then cap, filled = cap + 1, filled + 1 end -- GF-FIX-ADV: the leader's seat too
     local seats = filled .. "/" .. cap
     local function partyItem()
         if not involved then return item(nil, "隊伍", "-/" .. Adv.autoNeeded(v)) end

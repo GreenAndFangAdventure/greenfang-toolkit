@@ -268,20 +268,23 @@ end
 -- GF-FIX-D (review 高-5, a second guard after the decode's limits): the seats are
 -- counted first; more than MAX_SLOTS (the row shows numbers then) builds no list.
 -- Returns the list (empty when over) and the number of seats.
+-- GF-FIX-ADV (owner 0.16.48): the leader's own seat is in the list, taken (first of
+-- its role): a 5-person ticket shows 5 seats, the leader's role among them.
+-- Returns the seats { cap, filled } of one role ("any" on a quest ticket).
+local function roleSeats(v, r)
+    local cap = ns.num(v.capacity[r]) or 0
+    local filled = cap - (ns.num(v.seats and v.seats[r]) or 0)
+    if A().leaderSeat(v) == r then cap, filled = cap + 1, filled + 1 end
+    return cap, filled
+end
 function UI.slotList(v)
     local out = {}
     local total = 0
-    if v.capacity.any then total = ns.num(v.capacity.any) or 0
-    else for _, r in ipairs(A().ROLES) do total = total + (ns.num(v.capacity[r]) or 0) end end
+    local roles = v.capacity.any and { "any" } or A().ROLES
+    for _, r in ipairs(roles) do total = total + (roleSeats(v, r)) end
     if total > UI.MAX_SLOTS then return out, total end
-    if v.capacity.any then
-        local filled = v.capacity.any - (v.seats.any or 0)
-        for i = 1, v.capacity.any do out[#out + 1] = { role = "any", filled = i <= filled } end
-        return out, total
-    end
-    for _, r in ipairs(A().ROLES) do
-        local cap = v.capacity[r] or 0
-        local filled = cap - (v.seats[r] or 0)
+    for _, r in ipairs(roles) do
+        local cap, filled = roleSeats(v, r)
         for i = 1, cap do out[#out + 1] = { role = r, filled = i <= filled } end
     end
     return out, total
@@ -290,16 +293,40 @@ end
 -- Role gaps as icons: a filled seat bright, an empty one grey (R-8.3).
 function UI.roleText(v)
     local parts = {}
-    if v.capacity.any then
-        local filled = v.capacity.any - (v.seats.any or 0)
-        parts[#parts + 1] = tex("any") .. filled .. "/" .. v.capacity.any
-    else
-        for _, r in ipairs(A().ROLES) do
-            local cap = v.capacity[r] or 0
-            if cap > 0 then parts[#parts + 1] = tex(r) .. (cap - (v.seats[r] or 0)) .. "/" .. cap end
-        end
+    for _, r in ipairs(v.capacity.any and { "any" } or A().ROLES) do
+        local cap, filled = roleSeats(v, r)
+        if cap > 0 or r == "any" then parts[#parts + 1] = tex(r) .. filled .. "/" .. cap end
     end
     return table.concat(parts, " ")
+end
+
+-- GF-FIX-ADV (owner 0.16.48: 「看不到邀請與報名的人」): who is on a ticket, for the
+-- row's tooltip, in every state (成團 too, when 邀請 is gone from the row): the
+-- leader and the accepted ones with their role this time, then 候補, 待同意 and
+-- 邀請中 (invited, not answered). Names only (no times), R-11.1.
+local function personName(a)
+    local m = a and A().member(a)
+    return m and ns.shortName(m.name) or "?"
+end
+function UI.peopleLines(v)
+    local lines = {}
+    if not v then return lines end
+    local seat = A().leaderSeat(v)
+    local team = { (seat and (tex(seat, 16) .. " ") or "") .. personName(v.leader) .. "（團長）" }
+    for _, m in ipairs(v.members or {}) do
+        team[#team + 1] = (m.role and (tex(m.role, 16) .. " ") or "") .. personName(m.a)
+    end
+    lines[#lines + 1] = table.concat(team, "  ")
+    local function names(list, label)
+        if not list or #list == 0 then return end
+        local out = {}
+        for _, x in ipairs(list) do out[#out + 1] = personName(x.a) end
+        lines[#lines + 1] = label .. "：" .. table.concat(out, "、")
+    end
+    names(v.waitlist, "候補")
+    names(v.pending, "待同意")
+    names(v.invited, "邀請中")
+    return lines
 end
 
 -- GF-002-I (R-17.1): the names come from Adventure.STATE_NAME (one place).
@@ -1027,6 +1054,7 @@ local function newRow(i)
         local v = self.view
         if not v then return end
         local lines = UI.ticketTooltip(v)
+        for _, l in ipairs(UI.peopleLines(v)) do lines[#lines + 1] = l end -- GF-FIX-ADV
         if #lines == 0 then return end
         ns.Widgets.rowTip(self) -- GF-UI-P: next to the mouse, beside the row
         for _, l in ipairs(lines) do GameTooltip:AddLine(l, 1, 1, 1, true) end
