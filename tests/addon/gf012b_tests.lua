@@ -131,6 +131,9 @@ return function(T)
         ns.Share.rand = function(a) return a end
         ns.Supply.rand = function(a) return a end
         ns.Supply.resetSession()
+        -- GF-009-R: 自動集料 (on by default) reads the bank for its own counts; these
+        -- tests count only the 公會黑庫 reads, so it is turned off here.
+        if ns.Supply.db() then ns.Supply.db().auto = false end
         wow.fire("PLAYER_LOGIN")
         wow.fire("PLAYER_ENTERING_WORLD")
         wow.advance(30)
