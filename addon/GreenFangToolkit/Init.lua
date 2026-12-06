@@ -42,6 +42,10 @@ local function afterRoster()
         ns.adventureStarted = ns.Adventure.ledger:announce()
         if ns.adventureStarted then pcall(ns.Adventure.onLogin) end
     end
+    -- GF-028-C: published raid plans, with the adventure tickets.
+    if ns.adventureStarted and not ns.raidPlanStarted and ns.RaidPlan then
+        ns.raidPlanStarted = ns.RaidPlan.ledger:announce()
+    end
     if not ns.pricesStarted and ns.now() - loginAt >= PRICES_DELAY then
         ns.pricesStarted = Prices.login()
     end
@@ -102,6 +106,7 @@ local function help()
     for _, def in ipairs(ns.Framework.availableModules()) do ids[#ids + 1] = def.id end
     ns.say("/gftk <" .. table.concat(ids, "｜") .. ">：直接開啟該頁")
     ns.say("/gftk sync：查看同步狀態（開啟「同步與診斷」視窗）")
+    ns.say("/gftk raid：團隊組成規劃（不用先開團本單）")
 end
 
 -- Test builds ("dev" or a version with a suffix such as 0.11.0-beta1) only.
@@ -130,6 +135,7 @@ local function handleSlash(msg)
         ns.Diag.open()
     elseif cmd == "probe" and rest:lower():match("^share") then Comm.probeShare() -- GF-001-D15
     elseif cmd == "probe" and ns.Probe then ns.Probe.command(rest) -- GF-PROBE
+    elseif (cmd == "raid" or cmd == "團隊") and ns.RaidPlanUI then ns.RaidPlanUI.open() -- GF-028-C
     elseif ns.Framework.get(cmd) then
         ns.Framework.open(cmd)
     else
@@ -176,6 +182,8 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
         Orders.ledger:register()
         ns.Adventure.ledger:register()
         Prices.ledger:register()
+        -- GF-028-C: published raid plans (GFTKR); older clients never register it.
+        if ns.RaidPlan then ns.RaidPlan.ledger:register() end
         Delivery.install()
         UI.loadSettings()
         return
