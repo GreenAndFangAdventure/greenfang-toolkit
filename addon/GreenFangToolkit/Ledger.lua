@@ -14,6 +14,8 @@
 --   Q~qid~count~total~b<buckets>    GUILD   what do you hold? (after login)
 --   K~to~qid                        GUILD   "I answer <to>'s Q" (one replier)
 --   C~qid~part~parts~a.d~...        WHISPER catalog: digest per author (differing buckets)
+--     GF-030-A: part 1 may start with k<mask> (the buckets it covers, as
+--     Share's C); older clients skip it (it is not a.d)
 --   A~a~a~...                       WHISPER please send these authors' indexes
 --   I~a~g.t.h~...                   WHISPER index of one author
 --   G~a.g.t~...                     WHISPER please send these records
@@ -46,6 +48,16 @@ Ledger.PART_TIMEOUT = 60
 Ledger.TARGET_FRESH = 120 -- only whisper someone heard from this recently (as Share)
 Ledger.WHISPER_WAIT = 40  -- GF-001-D16: a claimed Q with no whisper after this: ask again on GUILD
 Ledger.BUCKETS = 64
+-- GF-030-A (GF-REVIEW-13 R13-5): after a whole catalog answering our Q, the
+-- authors we hold that the answerer did not list (in the buckets it covered)
+-- go to it as indexes: our own author always, at most PUSH_MAX others a round.
+Ledger.PUSH_MAX = 8
+-- R13-5: an answerer holding nothing in the differing buckets still answers
+-- (an empty catalog with the mask), later than one with authors in it.
+Ledger.EMPTY_MIN, Ledger.EMPTY_MAX = 8, 12
+-- GF-030-A (R13-9): my own record re-sent this long after someone else sent a
+-- newer, different one under my author while I am logged in (as Share).
+Ledger.HEAL_DELAY = 2
 Ledger.list = {}
 
 local function S() return ns.Share end
@@ -99,6 +111,7 @@ function Ledger.new(cfg)
         -- GF-001-D16 (同步與診斷): records I put (own changes), whispers that reached
         -- me, requests answered, catch-ups asked on GUILD.
         put = 0, whisperIn = 0, answered = 0, guildAsk = 0, heard = 0,
+        healed = 0, pushed = 0, -- GF-030-A: forgeries refused (R13-9), authors pushed (R13-5)
         lastSentAt = 0 } -- GF-001-D25: when a message last went (ns.now; 0 = not yet)
     l:resetSession()
     Ledger.list[#Ledger.list + 1] = l
@@ -112,7 +125,24 @@ function L:resetSession()
     self.sentThisSession, self.qid, self.version, self.totalsCache = 0, nil, 0, nil
     self.coalesced = {}
     self.guildMode, self.claimed, self.waitPending = false, false, false -- GF-001-D16
+    self.cat, self.healFloor, self.healPending = nil, {}, false -- GF-030-A
+    -- GF-030-A (R13-9): while I am logged in nobody else can write my records,
+    -- so a newer one from after this time is not from another computer of mine.
+    local okNow, now = pcall(function() return S().serverNow() end)
+    self.sessionStart = okNow and type(now) == "number" and now >= Ledger.EPOCH and now or nil
     for k in pairs(self.stats or {}) do self.stats[k] = 0 end
+end
+
+-- GF-030-A (GF-REVIEW-13 R13-25): the guild changed in this session. What
+-- waits to go belongs to the old guild (enqueue stamps it; drain drops it
+-- anyway); the catch-up state is for the old guild's members.
+function L:resetGuild()
+    local n = #self.queue
+    self.queue, self.partials, self.digests, self.totalsCache = {}, {}, {}, nil
+    for k in pairs(self.pending) do self.pending[k] = "cancel" end
+    self.lastHeard, self.cat, self.qid, self.claimed = {}, nil, nil, false
+    self.healFloor = {}
+    self.stats.dropped = self.stats.dropped + n
 end
 
 ---------------------------------------------------------------------------
@@ -344,7 +374,8 @@ function L:enqueue(m, to, own, key, first)
         return false
     end
     if #self.queue >= (cfg.maxQueue or 400) then self.stats.dropped = self.stats.dropped + 1; return false end
-    self.queue[#self.queue + 1] = { msg = m, to = to, at = ns.now(), key = key }
+    -- GF-030-A (R13-25): the guild it was queued in; sent only in that guild.
+    self.queue[#self.queue + 1] = { msg = m, to = to, at = ns.now(), key = key, gk = guildKey() }
     if #self.queue > self.stats.queuedMax then self.stats.queuedMax = #self.queue end
     self:schedule(0)
     return true
@@ -365,8 +396,9 @@ function L:drain()
     -- GF-001-D28 (review): time held back only by the whisper pace does not count.
     local Sh = S()
     -- GF-028-B: time held by a boss fight / the chat lockdown does not make a message stale.
+    -- GF-030-A (GF-REVIEW-13 R13-6): nor time held by combat.
     local Raid = ns.Raid
-    if Raid and Raid.chatLocked and Raid.chatLocked() then
+    if ns.inCombat() or (Raid and Raid.chatLocked and Raid.chatLocked()) then
         local dt = now - (self.heldSince or now)
         if dt > 0 then for _, it in ipairs(self.queue) do it.at = it.at + dt end end
         self.heldSince = now
@@ -374,11 +406,14 @@ function L:drain()
         self.heldSince = nil
     end
     local closed = Sh.whisperReady and not Sh.whisperReady(now)
+    local gk = guildKey()
     for i = #self.queue, 1, -1 do
         local item = self.queue[i]
         local held = item.to and Sh.holdTick and Sh.holdTick(item, now, closed) or 0
         -- Review 1-3: whisper only someone heard from just now (as Share does).
         local unwanted = item.to and now - held - (self.lastHeard[ns.keyName(item.to)] or 0) > Ledger.TARGET_FRESH
+        -- GF-030-A (R13-25): queued in another guild (no guild now: kept until there is one).
+        if gk and item.gk and item.gk ~= gk then unwanted = true end
         if now - held - item.at > (cfg.stale or 600) or unwanted then
             table.remove(self.queue, i); self.stats.dropped = self.stats.dropped + 1
         end
@@ -510,6 +545,11 @@ end
 
 function L:announce()
     if ns.guildState() ~= "guild" or not ns.Roster.current() then return false end
+    if not self.sessionStart then -- GF-030-A: the server time was not known at load
+        local now = S().serverNow()
+        if type(now) == "number" and now >= Ledger.EPOCH then self.sessionStart = now end
+    end
+    self.cat = nil -- GF-030-A: a new round
     local t = self:totals()
     self.qid = b36(math.floor(S().rand(0, 1679615)))
     -- GF-001-D16: Share already found that whispers do not reach us.
@@ -540,14 +580,24 @@ L.login = L.announce
 -- Receiving
 ---------------------------------------------------------------------------
 
-function L:sendCatalog(q, to, buckets)
+function L:catalogItems(buckets)
     local items = {}
     for _, a in ipairs(self:authors()) do
         if not buckets or buckets[self:bucketOf(a)] then items[#items + 1] = a .. "." .. self:digest(a) end
     end
-    if #items == 0 then return end
+    return items
+end
+
+function L:sendCatalog(q, to, buckets)
+    local items = self:catalogItems(buckets)
+    -- GF-030-A (R13-5): the buckets this answer covers go in part 1 as
+    -- "k<mask>" (Share.maskOf), so the asker can push what we lack there.
+    -- Older askers skip it: it is not "author.digest". With nothing of ours
+    -- in those buckets the answer is the mask alone.
+    local mask = buckets and next(buckets) ~= nil and ("k" .. S().maskOf(buckets)) or nil
+    if #items == 0 and not mask then return end
     local groups, chunk = {}, {}
-    local size = 0
+    local size = mask and #mask + 1 or 0
     for _, it in ipairs(items) do
         if size + #it + 1 > Ledger.MAX_BYTES - (to.guild and 50 or 30) and #chunk > 0 then
             groups[#groups + 1] = chunk; chunk = {}; size = 0
@@ -555,7 +605,8 @@ function L:sendCatalog(q, to, buckets)
         chunk[#chunk + 1] = it
         size = size + #it + 1
     end
-    if #chunk > 0 then groups[#groups + 1] = chunk end
+    if #chunk > 0 or #groups == 0 then groups[#groups + 1] = chunk end
+    if mask then table.insert(groups[1], 1, mask) end
     self:enqueue(self:msg("K", to.a, q), nil, true)
     for i, list in ipairs(groups) do
         if to.guild then -- GF-001-D16
@@ -573,11 +624,96 @@ function L:indexItems(a)
     return items
 end
 
-local function onValue(self, a, g, t, h, v, channel, senderName)
+-- GF-030-A (GF-REVIEW-13 R13-9, as Share.guardOwn): a record under my author
+-- from someone else, newer than mine and different, written after I logged
+-- in, cannot be mine (one character is online once): it is not stored, and
+-- my own goes out again with a later t, so whoever took it moves back to
+-- mine. One from before this login may be from my other computer: taken as
+-- before (older copies of mine are merged by cfg.mergeSelf, review 3-3).
+local function guardOwn(self, senderA, a, g, t, h)
+    local me = self.cfg.selfAuthor and self.cfg.selfAuthor()
+    if not me or a ~= me or senderA == a then return false end
+    if not self.sessionStart or t < self.sessionStart then return false end
+    local rec = self:get(a, g)
+    if rec and (h == rec.h or t <= rec.t) then return false end
+    self.stats.healed = self.stats.healed + 1
+    if rec then self:heal(g, t) end
+    return true
+end
+
+function L:heal(g, floor)
+    if floor > (self.healFloor[g] or 0) then self.healFloor[g] = floor end
+    if self.healPending then return end
+    self.healPending = true
+    ns.after(Ledger.HEAL_DELAY, function()
+        self.healPending = false
+        local a = self.cfg.selfAuthor and self.cfg.selfAuthor()
+        for hg, fl in pairs(self.healFloor) do
+            self.healFloor[hg] = nil
+            local rec = a and self:get(a, hg)
+            if rec then
+                -- Same value, later t: the "confirm" path of offer.
+                if rec.t <= fl then self:offer(a, hg, math.max(fl + 1, math.floor(S().serverNow())), rec.h, rec.v) end
+                self:sendRecord(a, hg, nil, true)
+            end
+        end
+    end)
+end
+
+local function onValue(self, a, g, t, h, v, channel, senderName, senderA)
+    if guardOwn(self, senderA, a, g, t, h) then return "healed" end
     local r = self:offer(a, g, t, h, v)
     if r == "new" or r == "confirm" then self.stats.received = self.stats.received + 1 end
     if r == "older" and senderName then self:sendRecord(a, g, senderName) end
     return r
+end
+
+-- GF-030-A (GF-REVIEW-13 R13-5): one part of a catalog answering OUR current
+-- Q (fields: qid, part, parts, [k<mask>], a.d ...). Returns the round's state
+-- or nil (another Q, malformed).
+function L:catalogPart(senderA, fields)
+    local q, part, n = fields[1], unb36(fields[2]), unb36(fields[3])
+    if not q or q ~= self.qid or not part or not n or n < 1 or n > 64 or part < 1 or part > n then return nil end
+    local cat = self.cat
+    if not cat or cat.q ~= q or cat.from ~= senderA then
+        cat = { q = q, from = senderA, n = n, parts = {}, seen = {} }
+        self.cat = cat
+    end
+    cat.parts[part] = true
+    local mask = fields[4] and fields[4]:match("^k([0-9a-z]*)$")
+    if mask and #mask % 2 == 0 then cat.mask = mask end
+    return cat
+end
+
+-- The whole catalog is in: authors we hold that it did not list go to the
+-- answerer as indexes (it asks with G for what it lacks). With a mask: the
+-- authors in the buckets it covered. Without (an answerer before GF-030-A,
+-- which lists only differing buckets and says not which): our own author.
+-- Ours always goes (own = never capped); at most Ledger.PUSH_MAX others.
+function L:pushUnlisted(cat, head, rt)
+    local cfg = self.cfg
+    local me = cfg.selfAuthor and cfg.selfAuthor()
+    local Sh = S()
+    local list = {}
+    if me and not cat.seen[me] and (not cat.mask or Sh.inMask(cat.mask, self:bucketOf(me))) then list[1] = me end
+    if cat.mask then
+        local others = 0
+        for _, a in ipairs(self:authors()) do
+            if others >= Ledger.PUSH_MAX then break end
+            if a ~= me and not cat.seen[a] and Sh.inMask(cat.mask, self:bucketOf(a))
+                and (not cfg.validAuthor or cfg.validAuthor(a)) then
+                list[#list + 1] = a
+                others = others + 1
+            end
+        end
+    end
+    for _, a in ipairs(list) do
+        local items = self:indexItems(a)
+        if #items > 0 then
+            self:packed(head("I", a), items, rt, a == me)
+            self.stats.pushed = self.stats.pushed + 1
+        end
+    end
 end
 
 -- Returns a result string (tests and diagnostics).
@@ -627,9 +763,14 @@ function L:onMessage(prefix, text, channel, sender)
         local theirs = fields[4] and fields[4]:match("^b([0-9a-z]+)$")
         local buckets = theirs and self:differingBuckets(theirs) or nil
         to.guild = fields[5] == "g" -- GF-001-D16: whispers do not reach them
+        -- GF-030-A (R13-5): nothing of ours in the differing buckets: answer
+        -- later, so a member holding something there claims it first.
+        local empty = buckets ~= nil and #self:catalogItems(buckets) == 0
+        if empty and next(buckets) == nil then return "same" end
         self.stats.answered = self.stats.answered + 1
-        later(self, "catalog|" .. senderA .. "|" .. q, 2, 8, function() self:sendCatalog(q, to, buckets) end)
-        -- They may hold what we lack: ask back with our own Q later.
+        later(self, "catalog|" .. senderA .. "|" .. q, empty and Ledger.EMPTY_MIN or 2, empty and Ledger.EMPTY_MAX or 8,
+            function() self:sendCatalog(q, to, buckets) end)
+        -- What they lack goes to them when our own Q is answered (R13-5, below).
         return "ok"
     elseif kind == "K" then
         local toA, q = fields[1], fields[2]
@@ -646,14 +787,21 @@ function L:onMessage(prefix, text, channel, sender)
         if channel ~= via then return "channel" end
         if at and fields[1] ~= self.qid then return "old" end
         local want = {}
+        local cat = self:catalogPart(senderA, fields)
         for i = 4, #fields do
             local a, d = fields[i]:match("^([^%.]+)%.([0-9a-z]+)$")
+            if a and cat then cat.seen[a] = true end
             if a and (not cfg.validAuthor or cfg.validAuthor(a)) and self:digest(a) ~= d then want[#want + 1] = a end
         end
         for i = 1, #want, 12 do
             local chunk = {}
             for j = i, math.min(#want, i + 11) do chunk[#chunk + 1] = want[j] end
             self:enqueue(head("A", unpack(chunk)), rt, true)
+        end
+        if cat and not cat.done then
+            local all = true
+            for i = 1, cat.n do if not cat.parts[i] then all = false; break end end
+            if all then cat.done = true; self:pushUnlisted(cat, head, rt) end
         end
         return "ok"
     elseif kind == "A" then
@@ -701,7 +849,7 @@ function L:onMessage(prefix, text, channel, sender)
     elseif kind == "V" then
         local a, g, t, h = fields[1], fields[2], unb36(fields[3]), fields[4]
         if not (a and g and t and h) then return "malformed" end
-        return onValue(self, a, g, t, h, table.concat(fields, "~", 5), channel, channel == "WHISPER" and sender or nil)
+        return onValue(self, a, g, t, h, table.concat(fields, "~", 5), channel, channel == "WHISPER" and sender or nil, senderA)
     elseif kind == "B" then
         local a, g, t, h, n = fields[1], fields[2], unb36(fields[3]), fields[4], unb36(fields[5])
         if not (a and g and t and h and n) or n < 1 or n > 64 then return "malformed" end
@@ -719,7 +867,7 @@ function L:onMessage(prefix, text, channel, sender)
         for i = 1, p.n do if not p.parts[i] then return "partial" end end
         self.partials[key] = nil
         return onValue(self, a, g, unb36(tRaw), p.h, table.concat(p.parts), p.channel,
-            p.channel == "WHISPER" and sender or nil)
+            p.channel == "WHISPER" and sender or nil, senderA)
     elseif cfg.onCustom then
         return cfg.onCustom(kind, fields, senderM, channel, sender) or "custom"
     end
