@@ -39,8 +39,15 @@ local esc = function(v) return ns.Ledger.esc(v) end
 local unesc = function(v) return ns.Ledger.unesc(v) end
 -- spec §12 item 5: a test build moves the order clock forward with
 -- /gftk orders shift <days> (local only; records keep the real time).
+-- GF-030-B (R13-27): only a test build shifts. A release build ignores a
+-- shift left in the save by an earlier test build and clears it, so it never
+-- reaches the times on the wire (cr, sa, ac, dt ...).
 local function now()
-    local shift = ns.db and type(ns.db.orders) == "table" and ns.num(ns.db.orders.debugShift) or 0
+    local o = ns.db and type(ns.db.orders) == "table" and ns.db.orders or nil
+    local shift = o and ns.num(o.debugShift) or 0
+    if shift ~= 0 and not (ns.isTestBuild and ns.isTestBuild()) then
+        o.debugShift, shift = nil, 0
+    end
     return S().serverNow() + shift
 end
 Orders.now = now
@@ -63,7 +70,8 @@ Orders.now = now
 -- nothing new and write it back unchanged. No pp (every older order) = not public.
 local NUM = { ver = true, cr = true, rc = true, it = true, q = true, fe = true, fq = true, qt = true,
     pr = true, fm = true, xp = true, xt = true, xa = true, xd = true, xs = true,
-    sk = true, sa = true, gt = true, gv = true, ac = true, dt = true, lt = true, rt = true }
+    sk = true, sa = true, gt = true, gv = true, ac = true, dt = true, lt = true, rt = true,
+    gs = true } -- GF-030-B (R13-18): gs on J = since when gv counts (the crafter's count after a 退回)
 
 function Orders.encodeEntry(e)
     local keys = {}
@@ -423,6 +431,11 @@ function Orders.view(w, jobs, cust, web)
         local dropped = lockedJob and lockedJob.st == "b" and (lockedJob.sa or 0) >= (w.lt or 0)
         if w.lk and lockedJob and not dropped then
             crafter, job = w.lk, lockedJob
+        elseif w.lk and not lockedJob and (w.st == "d" or w.st == "x") then
+            -- GF-030-B (R13-13): closed by the customer while locked; the locked
+            -- crafter's J is gone since (his 7 days): still his order, never
+            -- another crafter's old accept.
+            crafter = w.lk
         else
             local after = dropped and (lockedJob.sa or 0) or nil
             local best
@@ -440,7 +453,15 @@ function Orders.view(w, jobs, cust, web)
         if j.st == "n" or j.st == "b" then v.declined[a] = true end
         if j.st == "b" and (j.sa or 0) > (v.droppedAt or 0) then v.droppedAt = j.sa end
     end
-    if job then v.gave = job.gv or 0 end
+    -- returnedAt (rt); 0.11.0 wrote only st = "r" with its time in sa.
+    local returnedAt = w.rt or (w.st == "r" and w.sa) or 0
+    v.returnedAt = returnedAt > 0 and returnedAt or nil
+    if job then
+        v.gave = job.gv or 0
+        -- GF-030-B (R13-18): after a 退回 the hand-over counts again from 0,
+        -- until the crafter's count restarts (gs) or he handed it over again.
+        if returnedAt > 0 and (job.gs or 0) < returnedAt and not (job.dt and job.dt > returnedAt) then v.gave = 0 end
+    end
     -- GF-006-F: the crafter's proposal (提出修改) and the customer's answer.
     if job and job.xt then
         local p = { price = job.xp, mats = Orders.decodeMats(job.xm), reason = job.xr, at = job.xt, by = crafter }
@@ -459,8 +480,6 @@ function Orders.view(w, jobs, cust, web)
     v.hasJob = job ~= nil
     v.deliveredAt = job and job.dt or nil
 
-    -- returnedAt (rt); 0.11.0 wrote only st = "r" with its time in sa.
-    local returnedAt = w.rt or (w.st == "r" and w.sa) or 0
     -- Closes: the earliest one wins (R-6.6).
     local closes = {}
     if w.st == "x" then closes[#closes + 1] = { close = "cancel", by = "customer", how = "manual", at = w.sa or 0 } end
@@ -704,7 +723,7 @@ function Orders.customer(id, action, arg)
     local t = now()
     if action == "cancel" then e.st, e.sa = "x", t
     elseif action == "deal" then e.st, e.sa, e.ch = "d", t, arg or "manual"
-    elseif action == "return" then e.st, e.sa, e.rt = "r", t, t
+    elseif action == "return" then e.st, e.sa, e.rt = "r", t, t; e.gt = nil -- GF-030-B (R13-18): counted again
     elseif action == "unsure" then e.st, e.sa = "p", t
     elseif action == "got" then e.gt = (e.gt or 0) + (arg or 0)
     elseif action == "paid" then e.pd = "1"
@@ -807,7 +826,11 @@ function Orders.crafter(v, action, arg)
     elseif action == "release" then e.st, e.sa = "b", t
     elseif action == "delivered" then e.st, e.sa, e.dt, e.ch = "d", t, t, arg or "manual"
     elseif action == "mailed" then e.st, e.sa, e.dt, e.ch = "m", t, t, "mail"
-    elseif action == "gave" then e.gv = math.max(0, (e.gv or 0) + (arg or 0)); if e.st == nil then e.st, e.ac, e.sa = "a", t, t end
+    elseif action == "gave" then
+        -- GF-030-B (R13-18): the first hand-over after a 退回 starts the count again.
+        local ra = current and current.returnedAt
+        if ra and (arg or 0) > 0 and (e.gs or 0) < ra and not (e.dt and e.dt > ra) then e.gv, e.gs = 0, t end
+        e.gv = math.max(0, (e.gv or 0) + (arg or 0)); if e.st == nil then e.st, e.ac, e.sa = "a", t, t end
     elseif action == "undeliver" then e.st, e.sa = "a", t; e.dt = nil
     elseif action == "close" then
         if not (e.dt and t - e.dt >= Orders.CRAFTER_CLOSE) then return false, "too-early" end
@@ -890,6 +913,36 @@ end
 -- Guild orders: lock the winner (R-5.3), prune closed rows (R-6.10)
 ---------------------------------------------------------------------------
 
+-- GF-030-B (R13-1, owner D-029 (a)): a paid 成交 whose payment only my J
+-- says (pd on my J, not the customer's W) is not dropped after the 7 days
+-- while the customer's W still has the order: the customer may have been away
+-- and would see it 待付款 for ever. It is cut to a short stub (what the
+-- order's view needs: who, state, times, pd) and kept until the customer
+-- moved it to history (the order is gone: dropped at once) or STUB_KEEP
+-- after the close. ~70 bytes each; a full J drops the oldest closed first.
+Orders.STUB_KEEP = 90 * 86400
+local STUB_KEYS = { id = true, cu = true, st = true, sa = true, ac = true, dt = true, pd = true }
+function Orders.stubOf(j)
+    local s = {}
+    for k in pairs(STUB_KEYS) do s[k] = j[k] end
+    return s
+end
+local function isStub(j)
+    for k in pairs(j) do if not STUB_KEYS[k] then return false end end
+    return true
+end
+local function keepStub(v, j, t)
+    return v.state == "deal" and j.pd == "1" and v.paidBy == "crafter"
+        and t - (v.closedAt or 0) < Orders.STUB_KEEP
+end
+
+-- GF-030-B (R13-19): a guild order is locked only after the login catch-up
+-- began (ns.ordersStarted) and the same crafter was seen on two maintenance
+-- passes in a row (about a minute apart), so a J that was late does not lose
+-- the order to a later accept. Session only.
+local lockSeen = {}
+function Orders.resetLockSeen() lockSeen = {} end
+
 function Orders.maintain()
     local me = S().selfAuthor()
     if not me then return end
@@ -904,11 +957,17 @@ function Orders.maintain()
     local list = myList("W")
     local dirty = false
     local keep = {}
+    local seenNow = {}
     for _, e in ipairs(list) do
         local v = views[e.id]
-        if v and v.guild and v.crafter and e.lk ~= v.crafter and v.state ~= "waiting" then
-            e.lk, e.lt = v.crafter, t
-            dirty = true
+        -- GF-030-B (R13-13): never on a closed order; (R13-19) seen twice.
+        if v and v.guild and v.crafter and e.lk ~= v.crafter and v.state ~= "waiting"
+            and v.state ~= "deal" and v.state ~= "cancel" and ns.ordersStarted then
+            seenNow[e.id] = v.crafter
+            if lockSeen[e.id] == v.crafter then
+                e.lk, e.lt = v.crafter, t
+                dirty = true
+            end
         end
         if v and (v.state == "deal" or v.state == "cancel") and Orders.keepUntil(v) <= t then
             Orders.toHistory(v)
@@ -917,6 +976,7 @@ function Orders.maintain()
             keep[#keep + 1] = e
         end
     end
+    lockSeen = seenNow
     if dirty then saveList("W", keep) end
     -- Crafter: drop jobs of closed orders after 7 days, and of orders gone for 30 days.
     local jobs = myList("J")
@@ -925,9 +985,15 @@ function Orders.maintain()
         local v = views[j.id]
         local old = v and (v.state == "deal" or v.state == "cancel") and Orders.keepUntil(v) <= t
         local gone = not v and t - (j.sa or t) >= 30 * Orders.DAY
+        -- GF-030-B (R13-1): a stub has nothing else to wait for; the order gone = drop it now.
+        -- (A stub was cut at least KEEP_CLOSED after its state time.)
+        if not v and isStub(j) and j.pd == "1" and t - (j.sa or t) >= Orders.KEEP_CLOSED then gone = true end
         -- Review 7-6: a guild order someone else got is not my history.
         if old and v.crafter == me then Orders.toHistory(v) end
-        if old or gone then changedJ = true else kept[#kept + 1] = j end
+        if old and v.crafter == me and keepStub(v, j, t) then
+            if not isStub(j) then kept[#kept + 1] = Orders.stubOf(j); changedJ = true
+            else kept[#kept + 1] = j end
+        elseif old or gone then changedJ = true else kept[#kept + 1] = j end
     end
     if changedJ then saveList("J", kept) end
     -- Review 1-7: forget reminders of orders that are gone; unsure marks after 10 minutes.
@@ -1002,7 +1068,13 @@ local noGuildPart
 function Orders.part()
     local o = Orders.local_()
     local guild = ns.currentGuildName()
-    if guild and guild == ns.Config.legacyGuild then return o end
+    if guild and guild == ns.Config.legacyGuild then
+        -- GF-030-B (R13-28): the legacy guild of one realm (the first one this
+        -- save saw it on); the same name on another realm gets its own part.
+        local realm = ns.realm()
+        if type(o.legacyRealm) ~= "string" or o.legacyRealm == "" then o.legacyRealm = realm end
+        if realm == nil or realm == "" or o.legacyRealm == realm then return o end
+    end
     local key = guild and ns.Sync.guildKey()
     if not key then
         noGuildPart = noGuildPart or { seen = {}, unsure = {}, pay = {} }
@@ -1100,7 +1172,7 @@ function Orders.trackPay(v, t)
         elseif (p.paidAt or p.seen) and v.hasJob then
             -- GF-019-B: it was paid here and is not any more: the crafter's
             -- 改回未付款 (backAt: the customer's notice, once).
-            pay[v.id] = { wait = true, backAt = t or now() }
+            pay[v.id] = { wait = true, backAt = t or now(), cod = p.cod } -- GF-030-B: my COD mark stays
         end
     elseif type(p) ~= "table" then
         pay[v.id] = { seen = true } -- GF-019-B: paid when first seen (no 「確認收到」 notice, as before)
@@ -1769,6 +1841,7 @@ end
 
 function Orders.resetSession()
     asked, answering, cache, svCache, activeCache = {}, {}, { version = -1 }, {}, { version = -1 }
+    Orders.resetLockSeen() -- GF-030-B (R13-19)
     led:resetSession()
 end
 
@@ -1810,6 +1883,7 @@ Orders.NOTIFY_TEXT = {
     paid = "%s 確認收到委託 %s 的款項",
     ["unpaid-back"] = "%s 把委託 %s 改回未付款", -- GF-019-B
     ["mail-pay"] = "%s 寄來的金幣對不上哪一張單（例如 %s）：請到委託清單按「已收款」",
+    ["trade-pay"] = "%s 交易給的金幣對不上哪一張單（例如 %s）：請到委託清單按「已收款」", -- GF-030-B (R13-15)
 }
 -- GF-014-05: texts without a person (item name, days).
 Orders.NOTIFY_NO_NAME = { ["stale-waiting"] = true, ["stale-making"] = true, close = true }

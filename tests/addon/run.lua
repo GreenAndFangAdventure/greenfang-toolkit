@@ -5270,6 +5270,10 @@ assert(loadfile(ROOT .. "/tests/addon/gf028b2_tests.lua"))()({ test = test, eq =
 assert(loadfile(ROOT .. "/tests/addon/gf028c_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
     ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
 
+-- GF-030-B: GF-REVIEW-13 batch 2, 委託付款與交貨 (tests/addon/gf030b_tests.lua).
+assert(loadfile(ROOT .. "/tests/addon/gf030b_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
+    ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
+
 local passed = 0
 for _, t in ipairs(tests) do
     local okRun, err = pcall(t.fn)
