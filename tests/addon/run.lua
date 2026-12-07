@@ -5270,6 +5270,10 @@ assert(loadfile(ROOT .. "/tests/addon/gf028b2_tests.lua"))()({ test = test, eq =
 assert(loadfile(ROOT .. "/tests/addon/gf028c_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
     ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
 
+-- GF-030-C: 臨時黑箱 申領 fixes from GF-REVIEW-13 第 3 批 (tests/addon/gf030c_tests.lua).
+assert(loadfile(ROOT .. "/tests/addon/gf030c_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
+    ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
+
 local passed = 0
 for _, t in ipairs(tests) do
     local okRun, err = pcall(t.fn)

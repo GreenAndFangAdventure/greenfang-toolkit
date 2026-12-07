@@ -58,7 +58,7 @@ Bank.APPOINT_NAME = { ok = "成功", same = "沒有變更", full = "已達上限
 Bank.ROLE_NAME = { leader = "會長", custodian = "保管人", member = "職工", unknown = "權限未知",
     officer = "審核幹部" } -- GF-012-D
 
-local stats = { published = 0, refused = 0, healed = 0, rejectedOld = 0, rejectedForged = 0 }
+local stats = { published = 0, refused = 0, healed = 0, rejectedOld = 0, rejectedForged = 0, adopted = 0, publishFailed = 0 }
 Bank.stats = stats
 
 local function S() return ns.Share end
@@ -77,12 +77,19 @@ local function root()
     return b
 end
 
-local function guildData()
-    local b = root()
-    if not b or ns.guildState() ~= "guild" then return nil end
+-- GF-030-C (R13-30): the key of the guild I am in now, or nil.
+function Bank.guildKey()
+    if ns.guildState() ~= "guild" then return nil end
     local guild = str((ns.call(GetGuildInfo, "player")))
     if guild == "" then return nil end
-    local key = ns.guildKey(ns.realm(), guild)
+    return ns.guildKey(ns.realm(), guild)
+end
+
+local function guildData()
+    local b = root()
+    if not b then return nil end
+    local key = Bank.guildKey()
+    if not key then return nil end
     local g = b.guilds[key]
     if type(g) ~= "table" then g = {}; b.guilds[key] = g end
     if type(g.seen) ~= "table" then g.seen = {} end
@@ -315,6 +322,30 @@ local function nextEpoch(own, floor)
     return e
 end
 
+---------------------------------------------------------------------------
+-- GF-030-C (GF-REVIEW-13 R13-3): my own records at login. The copy saved on
+-- this computer may be older than one already in the guild (I played on
+-- another computer, or the game stopped before it saved). For a while after
+-- the share login (Bank.ADOPT_WINDOW) my own values are not stamped again
+-- (the codecs' own() says nil), so a newer copy of my own record can still
+-- come in; when it does, and it was written before this session began, it is
+-- taken as mine (Bank.heal, Req.heal) instead of being sent over with my
+-- older one. Anything else under my id (stamped during this session, or after
+-- the window) is healed as before. No wire change.
+---------------------------------------------------------------------------
+
+Bank.ADOPT_WINDOW = 180
+Bank.loginAt = nil -- ns.now() of the share login (Supply "start"), or nil before it
+-- The server time this session began (this file loaded): a copy of my own
+-- record written on another computer is older than it (a character is online
+-- on one computer at a time); anything under my id stamped later is not mine.
+Bank.sessionT = math.floor(ns.Share.serverNow())
+function Bank.adopting()
+    return Bank.loginAt == nil or ns.now() - Bank.loginAt < Bank.ADOPT_WINDOW
+end
+-- May a record of mine with time t (newer than mine here) be taken as mine?
+function Bank.mayAdopt(t) return Bank.adopting() and type(t) == "number" and t < Bank.sessionT end
+
 local retrying = false
 local function publish()
     local v = Bank.ownValue()
@@ -325,10 +356,15 @@ local function publish()
         local g, me = guildData(), S().selfAuthor()
         local own = ownList()
         if g and me and own then g.seen[me] = math.max(g.seen[me] or 0, own.epoch) end
-    elseif r == "future" and not retrying then
-        -- A forged copy under my name carries a time up to 10 minutes ahead.
+        local rec = me and S().get(me, Bank.GROUP)
+        if g and rec then g.ownT = rec.t end -- GF-030-C: the t of my last list
+    elseif (r == "future" or r == "invalid") and not retrying then
+        -- A forged copy under my name carries a time (or an epoch) up to
+        -- Share.FUTURE ahead. GF-030-C (R13-26): "invalid" too; heal works the
+        -- epoch out again then.
         retrying = true
-        ns.after(Bank.RETRY, function() retrying = false; publish() end)
+        stats.publishFailed = (stats.publishFailed or 0) + 1
+        ns.after(Bank.RETRY, function() retrying = false; if not Bank.heal() then publish() end end)
     end
     if Bank.onChanged then Bank.onChanged() end
     return r
@@ -347,6 +383,8 @@ local function change(fn)
     if not Bank.canManage() then stats.refused = stats.refused + 1; return "no-authority" end
     local g = guildData()
     if not g then return "no-authority" end
+    -- GF-030-C (R13-3): no list on this computer, mine is in the guild: start from it.
+    if not g.own then Bank.heal() end
     g.own = g.own or { epoch = 0, entries = {} }
     if type(g.own.entries) ~= "table" then g.own.entries = {} end
     local epoch = nextEpoch(g.own)
@@ -421,7 +459,10 @@ appoint = function(who, kinds)
         local e = own.entries[a]
         if e and e.enabled and e.kinds == kinds then return "same" end
         if not (e and e.enabled) and activeCount(own) >= Bank.MAX_ACTIVE then return "full" end
-        own.entries[a] = { kinds = kinds, enabled = true, epoch = epoch, at = ns.now() }
+        -- GF-030-C (R13-14): only the kinds of an enabled custodian change:
+        -- the entry keeps its time, so the requests to them stay.
+        local keep = e and e.enabled and type(e.epoch) == "number" and e.epoch or nil
+        own.entries[a] = { kinds = kinds, enabled = true, epoch = keep or epoch, at = ns.now() }
         return "ok"
     end)
 end
@@ -516,7 +557,8 @@ function Bank.setKind(a, kind, on)
         local kinds = (has.b and "b" or "") .. (has.k and "k" or "")
         if kinds == "" then return "last-kind" end
         if kinds == e.kinds then return "same" end
-        e.kinds, e.epoch, e.at = kinds, epoch, ns.now()
+        -- GF-030-C (R13-14): the entry keeps its time (the list's epoch goes up).
+        e.kinds, e.at = kinds, ns.now()
         return "ok"
     end)
 end
@@ -534,17 +576,60 @@ function Bank.checkStepDown()
     return true
 end
 
+-- A list of mine (wire table) as my original.
+local function adoptList(g, d, t)
+    local own = { epoch = d.epoch, entries = {} }
+    for _, e in ipairs(d.entries) do own.entries[e.a] = { kinds = e.kinds, enabled = e.enabled, epoch = e.epoch } end
+    g.own = own
+    g.seen[d.leader] = math.max(g.seen[d.leader] or 0, d.epoch)
+    g.ownT = t
+    stats.adopted = (stats.adopted or 0) + 1
+end
+
+-- GF-030-C (R13-26): an epoch for my next list after `floor`, or nil and the
+-- seconds to wait when that is past what everyone accepts (Share.FUTURE).
+local function epochAfter(own, floor)
+    local e = nextEpoch(own, floor)
+    local limit = math.floor(S().serverNow()) + S().FUTURE
+    if e > limit then return nil, e - limit + 1 end
+    return e
+end
+Bank.epochAfter = epochAfter
+
 -- Somebody sent a list under my name that is not my original (design §5.1):
 -- publish the original again, newer than theirs.
+-- GF-030-C (R13-3): a newer list of mine than the one saved here (the login
+-- window, or no list here at all) is taken as mine instead.
+-- GF-030-C (R13-26): never an epoch past Share.FUTURE (everyone, me too, would
+-- refuse it): wait until it fits, then heal.
+local healWait = false
 function Bank.heal()
     local me = S().selfAuthor()
-    local own = ownList()
-    if not me or not own or Bank.authority() ~= "leader" then return false end
+    local g = guildData()
+    if not me or not g or Bank.authority() ~= "leader" then return false end
+    local own = g.own
     local rec = S().get(me, Bank.GROUP)
-    local mine = Bank.ownValue()
-    if not mine or (rec and rec.h == S().hash(mine)) then return false end
+    if not rec and not own then return false end
+    local mine = own and Bank.ownValue()
+    if not mine and not rec then return false end
+    if mine and rec and rec.h == S().hash(mine) then g.ownT = math.max(g.ownT or 0, rec.t); return false end
     local theirs = rec and S().decodeValue(Bank.GROUP, rec.v)
-    own.epoch = nextEpoch(own, theirs and (theirs.epoch + 1) or 0)
+    if theirs and theirs.leader == me and (not own
+        or (Bank.mayAdopt(rec.t) and theirs.epoch > (own.epoch or 0) and rec.t > (g.ownT or 0))) then
+        adoptList(g, theirs, rec.t)
+        if Bank.onChanged then Bank.onChanged() end
+        return true
+    end
+    if not own then return false end
+    local epoch, wait = epochAfter(own, theirs and (theirs.epoch + 1) or 0)
+    if not epoch then
+        if not healWait then
+            healWait = true
+            ns.after(math.max(1, wait), function() healWait = false; Bank.heal() end)
+        end
+        return false
+    end
+    own.epoch = epoch
     stats.healed = stats.healed + 1
     publish()
     return true
@@ -554,6 +639,9 @@ end
 -- A custodian's own 公產 scope (this computer only; nothing is scanned)
 ---------------------------------------------------------------------------
 
+-- GF-030-C (R13-30): the scope belongs to the guild it was ticked in
+-- (s.guild); in another guild it starts empty (a scope saved before 0.16.51
+-- has no guild: it is taken as the current guild's).
 function Bank.scope()
     local b = root()
     local guid = ns.Data.player().guid
@@ -562,6 +650,14 @@ function Bank.scope()
     if type(s) ~= "table" then s = { bags = {}, bank = {} }; b.scope[guid] = s end
     if type(s.bags) ~= "table" then s.bags = {} end
     if type(s.bank) ~= "table" then s.bank = {} end
+    local key = Bank.guildKey()
+    if key then
+        if s.guild == nil then s.guild = key
+        elseif s.guild ~= key then
+            s = { bags = {}, bank = {}, guild = key }
+            b.scope[guid] = s
+        end
+    end
     return s
 end
 
@@ -646,7 +742,8 @@ ns.Share.registerGroup({
     encode = function(_, d) return Bank.encode(d) end,
     decode = Bank.decode,
     ownGroups = { Bank.GROUP },
-    own = function() return Bank.ownValue() end,
+    -- GF-030-C (R13-3): not stamped again during the login window.
+    own = function() if Bank.adopting() then return nil end return Bank.ownValue() end,
 })
 
 -- GF-FIX-F (review 低-18): Share tells us about every record of everybody;
@@ -844,10 +941,13 @@ local function publishOfficers()
         if g and me and g.ownO then
             if type(g.seenO) ~= "table" then g.seenO = {} end
             g.seenO[me] = math.max(g.seenO[me] or 0, g.ownO.epoch)
+            local rec = S().get(me, Bank.OFFICER_GROUP)
+            if rec then g.ownOT = rec.t end -- GF-030-C
         end
-    elseif r == "future" and not retryingO then
-        retryingO = true
-        ns.after(Bank.RETRY, function() retryingO = false; publishOfficers() end)
+    elseif (r == "future" or r == "invalid") and not retryingO then
+        retryingO = true -- GF-030-C (R13-26): "invalid" too
+        stats.publishFailed = (stats.publishFailed or 0) + 1
+        ns.after(Bank.RETRY, function() retryingO = false; if not Bank.healOfficers() then publishOfficers() end end)
     end
     if Bank.onChanged then Bank.onChanged() end
     return r
@@ -858,6 +958,7 @@ local function changeOfficers(fn)
     if not Bank.canManage() then stats.refused = stats.refused + 1; return "no-authority" end
     local g = guildData()
     if not g then return "no-authority" end
+    if not g.ownO then Bank.healOfficers() end -- GF-030-C (R13-3)
     g.ownO = g.ownO or { epoch = 0, entries = {} }
     if type(g.ownO.entries) ~= "table" then g.ownO.entries = {} end
     if type(g.seenO) ~= "table" then g.seenO = {} end
@@ -897,15 +998,42 @@ function Bank.revokeOfficer(a)
 end
 
 -- Somebody sent a reviewer list under my name that is not my original.
+-- GF-030-C: a newer one of mine is taken (R13-3, as Bank.heal); the epoch
+-- stays within Share.FUTURE (R13-26).
+local healWaitO = false
 function Bank.healOfficers()
     local me = S().selfAuthor()
     local g = guildData()
-    if not me or not g or not g.ownO or Bank.authority() ~= "leader" then return false end
+    if not me or not g or Bank.authority() ~= "leader" then return false end
     local rec = S().get(me, Bank.OFFICER_GROUP)
-    local mine = Bank.ownOfficerValue()
-    if not mine or (rec and rec.h == S().hash(mine)) then return false end
+    local mine = g.ownO and Bank.ownOfficerValue()
+    if not mine and not rec then return false end
+    if mine and rec and rec.h == S().hash(mine) then g.ownOT = math.max(g.ownOT or 0, rec.t); return false end
     local theirs = rec and S().decodeValue(Bank.OFFICER_GROUP, rec.v)
-    g.ownO.epoch = math.max(math.floor(S().serverNow()), g.ownO.epoch + 1, theirs and (theirs.epoch + 1) or 0)
+    if theirs and theirs.leader == me and (not g.ownO
+        or (Bank.mayAdopt(rec.t) and theirs.epoch > (g.ownO.epoch or 0) and rec.t > (g.ownOT or 0))) then
+        local own = { epoch = theirs.epoch, entries = {} }
+        for _, e in ipairs(theirs.entries) do own.entries[e.a] = { enabled = e.enabled, epoch = e.epoch } end
+        g.ownO, g.ownOT = own, rec.t
+        if type(g.seenO) ~= "table" then g.seenO = {} end
+        g.seenO[me] = math.max(g.seenO[me] or 0, theirs.epoch)
+        stats.adopted = (stats.adopted or 0) + 1
+        if Bank.onChanged then Bank.onChanged() end
+        return true
+    end
+    if not g.ownO then return false end
+    if type(g.seenO) ~= "table" then g.seenO = {} end
+    local epoch = math.max(math.floor(S().serverNow()), g.ownO.epoch + 1, (g.seenO[me] or 0) + 1,
+        theirs and (theirs.epoch + 1) or 0)
+    local limit = math.floor(S().serverNow()) + S().FUTURE
+    if epoch > limit then
+        if not healWaitO then
+            healWaitO = true
+            ns.after(epoch - limit + 1, function() healWaitO = false; Bank.healOfficers() end)
+        end
+        return false
+    end
+    g.ownO.epoch = epoch
     publishOfficers()
     return true
 end
@@ -931,8 +1059,20 @@ ns.Share.registerGroup({
     encode = function(_, d) return Bank.encodeOfficers(d) end,
     decode = Bank.decodeOfficers,
     ownGroups = { Bank.OFFICER_GROUP },
-    own = function() return Bank.ownOfficerValue() end,
+    own = function() if Bank.adopting() then return nil end return Bank.ownOfficerValue() end, -- GF-030-C
 })
+
+-- GF-030-C (R13-3): the window opens at the share login (Supply "start") and,
+-- when it closes, whatever under my id is not mine is healed.
+ns.Supply.watch(function(kind)
+    if kind ~= "start" or Bank.loginAt then return end
+    Bank.loginAt = ns.now()
+    ns.after(Bank.ADOPT_WINDOW + 1, function()
+        Bank.heal()
+        Bank.healOfficers()
+        if ns.BankRequests and ns.BankRequests.heal then ns.BankRequests.heal() end
+    end)
+end)
 
 local oSig = {}
 ns.Share.onUpdate(function(a)
