@@ -108,6 +108,13 @@ function Supply.activeRules()
     local s = Supply.db()
     return Rules.active(s and s.auto == true)
 end
+-- GF-FIX-I (owner 2026-12-07): 收集組 is a filter of 調貨看板, not tied to the
+-- player's own 自動集料 switch — the guild's enabled rules whether it is on or
+-- off. An experimental rule only after the player's own 試用 (s.auto == true).
+function Supply.boardRules()
+    local s = Supply.db()
+    return Rules.active(s and s.auto == true)
+end
 function Supply.isActive(rule)
     for _, r in ipairs(Supply.activeRules()) do if r == rule then return true end end
     return false

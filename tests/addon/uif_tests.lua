@@ -271,10 +271,11 @@ return function(T)
         local withAll = #UI.state.items
         UI.setGroup("green_hills_pages")
         if l then ok(#UI.state.items < withAll, "the rule leaves the other item out") end
-        -- Auto off: no active rule, the selector cannot be pressed (no glow) and falls back to 全部.
+        -- GF-FIX-I (owner 2026-12-07): 收集組 is not tied to 自動集料; turning it
+        -- off keeps the chosen group (it used to fall back to 全部).
         ns.Supply.setAuto(false)
         UI.refresh()
-        eq(UI.state.group, nil, "back to 全部")
+        eq(UI.state.group, "green_hills_pages", "the group stays with 自動集料 off")
     end))
 
     ---------------------------------------------------------------------------

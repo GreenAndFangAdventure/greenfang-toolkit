@@ -5282,6 +5282,10 @@ assert(loadfile(ROOT .. "/tests/addon/gf030b_tests.lua"))()({ test = test, eq = 
 assert(loadfile(ROOT .. "/tests/addon/gf030c_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
     ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
 
+-- GF-FIX-I: 收集組 not tied to 自動集料 (tests/addon/gffixi_tests.lua).
+assert(loadfile(ROOT .. "/tests/addon/gffixi_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
+    ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
+
 local passed = 0
 for _, t in ipairs(tests) do
     local okRun, err = pcall(t.fn)

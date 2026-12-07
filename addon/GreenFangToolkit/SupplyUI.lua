@@ -901,17 +901,18 @@ function UI.previewState(kind)
 end
 
 ---------------------------------------------------------------------------
--- 收集組 (spec v2.0 附錄 A §7.2): only the active rules; 全部 = no filter.
+-- 收集組 (spec v2.0 附錄 A §7.2): the guild's enabled rules, 自動集料 on or off
+-- (GF-FIX-I); 全部 = no filter.
 ---------------------------------------------------------------------------
 
 function UI.groupOptions()
     local list = { { value = nil, text = "全部" } }
-    for _, r in ipairs(Supply.activeRules()) do list[#list + 1] = { value = r.collectionID, text = r.title } end
+    for _, r in ipairs(Supply.boardRules()) do list[#list + 1] = { value = r.collectionID, text = r.title } end
     return list
 end
 function UI.groupRule()
     if not state.group then return nil end
-    for _, r in ipairs(Supply.activeRules()) do if r.collectionID == state.group then return r end end
+    for _, r in ipairs(Supply.boardRules()) do if r.collectionID == state.group then return r end end
     return nil
 end
 function UI.setGroup(id)
@@ -931,7 +932,7 @@ local function drawFilters()
     local board = state.tab ~= "mine"
     showIf(groupLabel, board); showIf(groupButton, board)
     showIf(UI.scopeLabel, board); showIf(UI.scopeDrop, board)
-    W.setEnabled(groupButton, #Supply.activeRules() > 0)
+    W.setEnabled(groupButton, #Supply.boardRules() > 0)
     if UI.kindDrop then
         UI.kindDrop.setItems(UI.KIND_ITEMS[board and "guild" or "mine"])
         UI.kindDrop.setValue(state.filter.kind)
