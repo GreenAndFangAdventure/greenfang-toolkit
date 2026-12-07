@@ -473,6 +473,49 @@ return function(T)
         eq(p4.seats[1].name, "丙1", "stayed")
     end)
 
+    test("GF-028-C 10 edits to a published plan go out only on 更新發布, not with another plan's publish or withdraw", function()
+        local ns = login()
+        local P = ns.RaidPlan
+        local a = P.new({ size = 10, name = "甲團" })
+        a.seats[1] = { a = B, name = "阿綠 牙山", role = "t", class = "WARRIOR" }
+        ok(P.publish(a), "A published")
+        local function rowsOf(id)
+            for _, p in ipairs(P.decode(P.ledger:get(A, "P").v)) do
+                if p.id == id then
+                    local out = {}
+                    for _, r in ipairs(p.rows) do out[#out + 1] = r.a .. ":" .. r.g .. ":" .. r.role end
+                    return table.concat(out, ",")
+                end
+            end
+        end
+        eq(rowsOf(a.id), B .. ":1:t", "A as published")
+        -- A edited, not published again.
+        wow.advance(2)
+        P.add(a, { a = C, name = "小牙 石拳", role = "h", class = "MAGE" })
+        P.setRole(a, { "s", 1 }, "d")
+        ok(P.dirty(a), "A has edits not published")
+        -- B published, then withdrawn: A on the wire stays as published.
+        local b = P.new({ size = 10, name = "乙團" })
+        b.seats[1] = { a = D, name = "小牙 鐵顎", role = "d", class = "" }
+        ok(P.publish(b), "B published")
+        eq(rowsOf(a.id), B .. ":1:t", "A unchanged by B's publish")
+        ok(P.withdraw(b), "B withdrawn")
+        eq(rowsOf(a.id), B .. ":1:t", "A unchanged by B's withdraw")
+        -- A over 60 rows locally does not stop B.
+        for i = 1, 8 do a.seats[i + 2] = { a = "0000-5" .. string.format("%07d", i), name = "戊" .. i, role = "d", class = "" } end
+        for i = 1, 55 do a.bench[i] = { a = "0000-6" .. string.format("%07d", i), name = "己" .. i, role = "d", class = "" } end
+        ok(P.rows(a) > P.MAX_ROWS, "A too big now")
+        ok(P.publish(b), "B still publishes")
+        eq(rowsOf(a.id), B .. ":1:t", "A as published")
+        -- 更新發布 sends A's edits (and is refused while it is too big).
+        eq(select(2, P.publish(a)), "rows", "A too big to update")
+        eq(rowsOf(a.id), B .. ":1:t", "A as published")
+        for i = 1, 55 do a.bench[i] = nil end
+        ok(P.publish(a), "A updated")
+        ok(rowsOf(a.id):find(B .. ":1:d", 1, true) and rowsOf(a.id):find(C .. ":1:h", 1, true), "A's edits out: " .. rowsOf(a.id))
+        ok(rowsOf(b.id), "B still there")
+    end)
+
     test("GF-028-C 7 探測 P8: 移動目標 moves with SetRaidSubgroup and reads the group after; 移回", function()
         local ns = login()
         local L = ns.Probe.Live

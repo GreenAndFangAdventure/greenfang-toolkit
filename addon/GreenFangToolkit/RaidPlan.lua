@@ -732,7 +732,8 @@ end
 local function writeMine()
     local parts = {}
     for _, plan in ipairs(P.list()) do
-        if plan.pub then parts[#parts + 1] = P.encodePlan(plan, plan.pub) end
+        -- pubV: the plan as it was when published (edits since go out only on 更新發布).
+        if plan.pub then parts[#parts + 1] = plan.pubV or P.encodePlan(plan, plan.pub) end
     end
     local v = table.concat(parts, "/")
     local r = P.ledger:put("P", v)
@@ -751,20 +752,21 @@ function P.publish(plan)
     if not plan.pub and P.publishedCount() >= P.MAX_PUBLISHED then return nil, "full" end
     if not S().selfAuthor() then return nil, "self" end
     if P.rows(plan) > P.MAX_ROWS then return nil, "rows" end
-    local before = plan.pub
+    local before, beforeV = plan.pub, plan.pubV
     plan.pub = now()
+    plan.pubV = P.encodePlan(plan, plan.pub)
     local ok, r = writeMine()
-    if not ok then plan.pub = before; return nil, "refused", r end
+    if not ok then plan.pub, plan.pubV = before, beforeV; return nil, "refused", r end
     return true
 end
 
 -- 撤回發布: published again without this plan (newest wins on every client).
 function P.withdraw(plan)
     if not (plan and plan.pub) then return false end
-    local before = plan.pub
-    plan.pub = nil
+    local before, beforeV = plan.pub, plan.pubV
+    plan.pub, plan.pubV = nil, nil
     local ok, r = writeMine()
-    if not ok then plan.pub = before; return false, "refused", r end
+    if not ok then plan.pub, plan.pubV = before, beforeV; return false, "refused", r end
     return true
 end
 
