@@ -58,7 +58,8 @@ Bank.APPOINT_NAME = { ok = "成功", same = "沒有變更", full = "已達上限
 Bank.ROLE_NAME = { leader = "會長", custodian = "保管人", member = "職工", unknown = "權限未知",
     officer = "審核幹部" } -- GF-012-D
 
-local stats = { published = 0, refused = 0, healed = 0, rejectedOld = 0, rejectedForged = 0, adopted = 0, publishFailed = 0 }
+local stats = { published = 0, refused = 0, healed = 0, rejectedOld = 0, rejectedForged = 0, adopted = 0, publishFailed = 0,
+    reverted = 0 }
 Bank.stats = stats
 
 local function S() return ns.Share end
@@ -576,14 +577,156 @@ function Bank.checkStepDown()
     return true
 end
 
+---------------------------------------------------------------------------
+-- GF-030-C (owner 2026-12-07「資料應該都需要是正確與最新的，不依賴某個人」:
+-- 採用並請會長確認): when my custodian list (K) or reviewer list (KO) is
+-- taken from the guild (Bank.heal / Bank.healOfficers), the list this
+-- computer had before is kept (g.adoptPrev[kind]) and the guild master is
+-- asked in 業務通知 (module "bank_list", only on this computer, nothing in
+-- chat): who was added, taken off, changed kinds; 「是，保留」 changes
+-- nothing; 「不是，還原」 publishes the earlier list again with a new epoch
+-- (as any change: the page can change it again after). A computer with no
+-- list before is asked too (everything listed; 還原 = an empty list).
+---------------------------------------------------------------------------
+
+Bank.ADOPT_NOTIFY = "bank_list"
+Bank.ADOPT_KIND_NAME = { K = "保管人名單", KO = "審核幹部名單" }
+Bank.ADOPT_ACTIONS = { { key = "keep", text = "是，保留" }, { key = "revert", text = "不是，還原" } }
+
+local function copyEntries(entries)
+    local out = {}
+    for a, e in pairs(entries or {}) do
+        out[a] = { kinds = e.kinds, enabled = e.enabled == true, epoch = e.epoch, at = e.at }
+    end
+    return out
+end
+
+local function whoName(a)
+    local m = S().memberFor(a)
+    return m and ns.shortName(m.name) or "已不在公會"
+end
+
+-- { added = { a }, removed = { a }, kinds = { a } } from old entries to new ones (enabled only).
+function Bank.listDiff(old, new)
+    local d = { added = {}, removed = {}, kinds = {} }
+    for a, e in pairs(new or {}) do
+        local o = old and old[a]
+        if e.enabled and not (o and o.enabled) then d.added[#d.added + 1] = a
+        elseif e.enabled and o and o.enabled and e.kinds ~= o.kinds then d.kinds[#d.kinds + 1] = a end
+    end
+    for a, o in pairs(old or {}) do
+        local e = new and new[a]
+        if o.enabled and not (e and e.enabled) then d.removed[#d.removed + 1] = a end
+    end
+    for _, l in pairs(d) do table.sort(l, function(x, y) return whoName(x) < whoName(y) end) end
+    return d
+end
+
+-- The notice's words: at most `most` names per part, the rest 「等 N 人」.
+local function namesText(list, most)
+    local parts = {}
+    for i = 1, math.min(#list, most) do parts[#parts + 1] = whoName(list[i]) end
+    local s = table.concat(parts, "、")
+    if #list > most then s = (s ~= "" and (s .. " ") or "") .. "等 " .. #list .. " 人" end
+    return s
+end
+function Bank.adoptText(kind, d, fresh)
+    local what = Bank.ADOPT_KIND_NAME[kind] or kind
+    local max = ns.Notify and ns.Notify.TEXT_MAX or 120
+    local text
+    for most = 3, 0, -1 do
+        local bits = {}
+        if #d.added > 0 then bits[#bits + 1] = (fresh and "有 " or "多了 ") .. namesText(d.added, most) end
+        if #d.removed > 0 then bits[#bits + 1] = "少了 " .. namesText(d.removed, most) end
+        if #d.kinds > 0 then bits[#bits + 1] = "範圍改了 " .. namesText(d.kinds, most) end
+        local body = #bits > 0 and table.concat(bits, "、") or "是空的"
+        if fresh then
+            text = "這台電腦沒有" .. what .. "，已用公會裡的（" .. body .. "）。是你設的嗎？"
+        else
+            text = "你不在線時，" .. what .. body .. "。是你自己改的嗎？"
+        end
+        if #text <= max then break end
+    end
+    return text
+end
+
+local registeredAdopt = false
+local function registerAdopt()
+    if registeredAdopt or not (ns.Notify and ns.Notify.register) then return end
+    registeredAdopt = true
+    ns.Notify.register(Bank.ADOPT_NOTIFY, { onAction = function(entry, key)
+        local kind = str(entry.key):match("^adopt|(%u+)|")
+        if not kind then return nil end
+        local r
+        if key == "keep" then r = Bank.keepAdopted(kind)
+        elseif key == "revert" then r = Bank.revertAdopted(kind) end
+        if r == "ok" then ns.Notify.dismiss(entry) end
+        return r
+    end })
+end
+
+-- Remember the list before (prev = entries or nil) and ask the guild master.
+local function askAdopt(g, kind, prev, epoch)
+    local now = g[kind == "K" and "own" or "ownO"]
+    local d = Bank.listDiff(prev or {}, now.entries)
+    if prev and #d.added == 0 and #d.removed == 0 and #d.kinds == 0 then return nil end -- nothing to ask
+    if type(g.adoptPrev) ~= "table" then g.adoptPrev = {} end
+    g.adoptPrev[kind] = { entries = prev and copyEntries(prev) or {}, fresh = prev == nil, epoch = epoch,
+        at = math.floor(S().serverNow()) }
+    local N = ns.Notify
+    if not (N and N.push) then return nil end
+    registerAdopt()
+    N.clear(Bank.ADOPT_NOTIFY, function(k) return str(k):match("^adopt|" .. kind .. "|") ~= nil end)
+    return N.push({ module = Bank.ADOPT_NOTIFY, key = "adopt|" .. kind .. "|" .. tostring(epoch),
+        text = Bank.adoptText(kind, d, prev == nil), target = { page = "bank" }, actions = Bank.ADOPT_ACTIONS,
+        ttl = 30 * 86400 })
+end
+Bank.askAdopt = askAdopt
+
+-- 「是，保留」: nothing changes.
+function Bank.keepAdopted(kind)
+    local g = guildData()
+    if g and type(g.adoptPrev) == "table" then g.adoptPrev[kind] = nil end
+    return "ok"
+end
+
+-- 「不是，還原」: the list from before, published again with a new epoch.
+function Bank.revertAdopted(kind)
+    local g = guildData()
+    local prev = g and type(g.adoptPrev) == "table" and g.adoptPrev[kind]
+    if not prev then return "not-found" end
+    if not Bank.canManage() then stats.refused = stats.refused + 1; return "no-authority" end
+    local field = kind == "K" and "own" or "ownO"
+    local cur = g[field] or { epoch = 0, entries = {} }
+    local epoch
+    if kind == "K" then
+        epoch = (Bank.epochAfter(cur, 0)) -- defined below
+    else
+        if type(g.seenO) ~= "table" then g.seenO = {} end
+        local me = S().selfAuthor()
+        epoch = math.max(math.floor(S().serverNow()), (cur.epoch or 0) + 1, ((me and g.seenO[me]) or 0) + 1)
+        if epoch > math.floor(S().serverNow()) + S().FUTURE then epoch = nil end
+    end
+    if not epoch then return "wait" end
+    local entries = copyEntries(prev.entries)
+    for _, e in pairs(entries) do if type(e.epoch) ~= "number" or e.epoch > epoch then e.epoch = epoch end end
+    g[field] = { epoch = epoch, entries = entries }
+    g.adoptPrev[kind] = nil
+    stats.reverted = (stats.reverted or 0) + 1
+    if kind == "K" then trim(g.own); publish() else trim(g.ownO); Bank.publishOfficers() end
+    return "ok"
+end
+
 -- A list of mine (wire table) as my original.
 local function adoptList(g, d, t)
+    local prev = g.own and copyEntries(g.own.entries) or nil
     local own = { epoch = d.epoch, entries = {} }
     for _, e in ipairs(d.entries) do own.entries[e.a] = { kinds = e.kinds, enabled = e.enabled, epoch = e.epoch } end
     g.own = own
     g.seen[d.leader] = math.max(g.seen[d.leader] or 0, d.epoch)
     g.ownT = t
     stats.adopted = (stats.adopted or 0) + 1
+    askAdopt(g, "K", prev, d.epoch)
 end
 
 -- GF-030-C (R13-26): an epoch for my next list after `floor`, or nil and the
@@ -1012,12 +1155,14 @@ function Bank.healOfficers()
     local theirs = rec and S().decodeValue(Bank.OFFICER_GROUP, rec.v)
     if theirs and theirs.leader == me and (not g.ownO
         or (Bank.mayAdopt(rec.t) and theirs.epoch > (g.ownO.epoch or 0) and rec.t > (g.ownOT or 0))) then
+        local prev = g.ownO and copyEntries(g.ownO.entries) or nil
         local own = { epoch = theirs.epoch, entries = {} }
         for _, e in ipairs(theirs.entries) do own.entries[e.a] = { enabled = e.enabled, epoch = e.epoch } end
         g.ownO, g.ownOT = own, rec.t
         if type(g.seenO) ~= "table" then g.seenO = {} end
         g.seenO[me] = math.max(g.seenO[me] or 0, theirs.epoch)
         stats.adopted = (stats.adopted or 0) + 1
+        askAdopt(g, "KO", prev, theirs.epoch)
         if Bank.onChanged then Bank.onChanged() end
         return true
     end

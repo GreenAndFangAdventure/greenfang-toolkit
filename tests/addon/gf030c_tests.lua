@@ -132,7 +132,7 @@ return function(T)
 
     local function login(opts)
         opts = opts or {}
-        wow.reset({ roster = roster(opts.ranks), now = opts.now })
+        wow.reset({ roster = roster(opts.ranks), now = opts.now, player = opts.player })
         if opts.guild then wow.state.player.guild = opts.guild end
         installGame()
         if opts.leader then IsGuildLeader = function() return true end end
@@ -159,6 +159,35 @@ return function(T)
         return ns
     end
     local function key(ns, a, id) return a .. ":" .. ns.Share.b36(id) end
+    -- GF-030-C (owner 2026-12-07): the guild master's notice after a list was taken.
+    local function adoptNotices(ns, kind)
+        local out = {}
+        for _, e in ipairs(ns.Notify.list()) do
+            if e.module == "bank_list" and (not kind or e.key:find("^adopt|" .. kind .. "|")) then out[#out + 1] = e end
+        end
+        return out
+    end
+    -- Another member (E) watching: A is the guild master on that roster.
+    local function viewerE(now)
+        local p = wow.defaultPlayer()
+        p.guid, p.name = "Player-" .. E, "測試戊"
+        return login({ ranks = { A = "會長", B = "會員" }, player = p, now = now })
+    end
+    -- Two computers of the guild master A: the first one appointed C, then
+    -- (not saved on the second) D. Returns the second one after D's list came in.
+    local function secondComputer()
+        local ns = login({ ranks = { A = "會長", B = "會員" }, leader = true })
+        eq(ns.Bank.appoint({ guid = "Player-" .. C }, "bk"), "ok", "C")
+        later(10)
+        local saved = { GreenFangToolkitDB = copy(GreenFangToolkitDB) }
+        later(10)
+        eq(ns.Bank.appoint({ guid = "Player-" .. D }, "b"), "ok", "D (not saved there)")
+        local rec = ns.Share.get(A, "K")
+        local ns2 = login({ ranks = { A = "會長", B = "會員" }, leader = true, saved = saved, now = rec.t + 3600 })
+        from(ns2, PEER_B, vMsg(ns2, A, "K", rec.t, rec.v))
+        wow.advance(1)
+        return ns2, rec.v, rec.t
+    end
     local function state(ns, a, id) local v = ns.BankRequests.get(key(ns, a, id)); return v and v.state end
     local function mine(ns) return ns.Bank.guildData().req[A] end
 
@@ -324,12 +353,124 @@ return function(T)
         eq(ns2.Share.get(A, "K").h, ns2.Share.hash(v1), "the newer list stays (not sent over)")
         ns2.Bank.invalidate()
         eq(ns2.Bank.current().state, "ok", "the list is in force")
+        -- The guild master is asked (owner 2026-12-07); 「是，保留」 changes nothing.
+        local list = adoptNotices(ns2, "K")
+        eq(#list, 1, "one notice")
+        ok(list[1].text:find("多了", 1, true) and list[1].text:find("測試丁", 1, true), "names who was added: " .. list[1].text)
+        ok(list[1].text:find("是你自己改的嗎", 1, true), "asks")
+        eq(#list[1].actions, 2, "two buttons")
+        eq(list[1].actions[1].text, "是，保留", "keep")
+        eq(list[1].actions[2].text, "不是，還原", "revert")
+        local hBefore = ns2.Share.get(A, "K").h
+        ns2.Notify.action(list[1], "keep")
+        eq(#adoptNotices(ns2, "K"), 0, "the notice goes")
+        eq(ns2.Share.get(A, "K").h, hBefore, "nothing sent")
+        ok(ns2.Bank.guildData().own.entries[D], "D stays")
         -- A change now starts from the newer list.
         eq(ns2.Bank.appoint({ guid = "Player-" .. E }, "bk"), "ok", "E")
         local d = ns2.Bank.decode(nil, ns2.Share.get(A, "K").v)
         local has = {}
         for _, e in ipairs(d.entries) do has[e.a] = e.enabled end
         ok(has[C] and has[D] and has[E], "C, D and E all on it")
+    end))
+
+    test("gf030c R13-3 the guild master says 不是，還原: the earlier list goes out again and others take it", done(function()
+        local ns2, v1, t1 = secondComputer()
+        local e1 = ns2.Bank.decode(nil, v1).epoch
+        local list = adoptNotices(ns2, "K")
+        eq(#list, 1, "asked")
+        later(5)
+        ns2.Notify.action(list[1], "revert")
+        eq(#adoptNotices(ns2, "K"), 0, "the notice goes")
+        local own = ns2.Bank.guildData().own
+        ok(own.entries[C] and not own.entries[D], "C only, as before")
+        local rec = ns2.Share.get(A, "K")
+        local d = ns2.Bank.decode(nil, rec.v)
+        ok(d and d.epoch > e1, "a newer epoch than the list taken")
+        local has = {}
+        for _, e in ipairs(d.entries) do has[e.a] = e.enabled end
+        ok(has[C] and not has[D], "the earlier list went out")
+        local v2, t2 = rec.v, rec.t
+        -- Another member who saw the D list takes the reverted one.
+        local nsE = viewerE(t2)
+        from(nsE, "測試甲-測試伺服器", vMsg(nsE, A, "K", t1, v1))
+        nsE.Bank.invalidate()
+        ok((nsE.Bank.isCustodian(D)), "E saw D first")
+        from(nsE, "測試甲-測試伺服器", vMsg(nsE, A, "K", t2, v2))
+        nsE.Bank.invalidate()
+        eq(nsE.Bank.current().state, "ok", "in force for E (not an old list)")
+        ok((nsE.Bank.isCustodian(C)) and not (nsE.Bank.isCustodian(D)), "E: C, not D")
+    end))
+
+    test("gf030c R13-3 after 還原 the page can change the list again", done(function()
+        local ns2 = secondComputer()
+        later(5)
+        ns2.Notify.action(adoptNotices(ns2, "K")[1], "revert")
+        later(5)
+        eq(ns2.Bank.appoint({ guid = "Player-" .. D }, "b"), "ok", "D appointed again by hand")
+        ok(ns2.Bank.guildData().own.entries[D].enabled, "D on the list")
+        eq(#adoptNotices(ns2), 0, "no new question for my own change")
+    end))
+
+    test("gf030c R13-3 a new computer with no list: the guild's list is taken and the guild master asked", done(function()
+        local ns = login({ ranks = { A = "會長", B = "會員" }, leader = true })
+        eq(ns.Bank.appoint({ guid = "Player-" .. C }, "bk"), "ok", "C")
+        local rec = ns.Share.get(A, "K")
+        local ns2 = login({ ranks = { A = "會長", B = "會員" }, leader = true, now = rec.t + 3600 })
+        eq(ns2.Bank.guildData().own, nil, "nothing on this computer")
+        from(ns2, PEER_B, vMsg(ns2, A, "K", rec.t, rec.v))
+        wow.advance(1)
+        ok(ns2.Bank.guildData().own and ns2.Bank.guildData().own.entries[C], "taken")
+        local list = adoptNotices(ns2, "K")
+        eq(#list, 1, "asked")
+        ok(list[1].text:find("這台電腦沒有", 1, true) and list[1].text:find("測試丙", 1, true), "everything listed: " .. list[1].text)
+        later(5)
+        ns2.Notify.action(list[1], "revert")
+        local d = ns2.Bank.decode(nil, ns2.Share.get(A, "K").v)
+        eq(#d.entries, 0, "還原 = the list from before: empty")
+    end))
+
+    test("gf030c R13-3 the reviewer list taken from the guild: asked the same way", done(function()
+        local ns = login({ ranks = { A = "會長", B = "會員" }, leader = true })
+        eq(ns.Bank.appointOfficer({ guid = "Player-" .. D }), "ok", "D reviews")
+        later(10)
+        local saved = { GreenFangToolkitDB = copy(GreenFangToolkitDB) }
+        later(10)
+        eq(ns.Bank.revokeOfficer(D), "ok", "D revoked (not saved there)")
+        eq(ns.Bank.appointOfficer({ guid = "Player-" .. E }), "ok", "E reviews")
+        local rec = ns.Share.get(A, "KO")
+        local ns2 = login({ ranks = { A = "會長", B = "會員" }, leader = true, saved = saved, now = rec.t + 3600 })
+        from(ns2, PEER_B, vMsg(ns2, A, "KO", rec.t, rec.v))
+        wow.advance(1)
+        local g = ns2.Bank.guildData()
+        ok(g.ownO.entries[E] and g.ownO.entries[E].enabled and not g.ownO.entries[D].enabled, "taken")
+        local list = adoptNotices(ns2, "KO")
+        eq(#list, 1, "asked")
+        local t = list[1].text
+        ok(t:find("審核幹部名單", 1, true) and t:find("測試戊", 1, true) and t:find("少了", 1, true), "who: " .. t)
+        later(5)
+        ns2.Notify.action(list[1], "revert")
+        local o = ns2.Bank.decodeOfficers(nil, ns2.Share.get(A, "KO").v)
+        local on = {}
+        for _, e in ipairs(o.entries) do on[e.a] = e.enabled end
+        ok(on[D] and not on[E], "the earlier reviewers went out")
+        ok(o.epoch > rec.t - 100, "a new epoch")
+    end))
+
+    test("gf030c R13-3 requests (KR / KD / KA) taken from the guild ask nothing", done(function()
+        local ns = login()
+        setList(ns, { { C, "bk" } })
+        offerStock(ns, C, { [ITEM] = 10 })
+        eq(ns.BankRequests.create({ keeper = C, itemID = ITEM, qty = 1, purpose = "d" }), "ok", "request")
+        local saved = { GreenFangToolkitDB = copy(GreenFangToolkitDB) }
+        later(10)
+        eq(ns.BankRequests.cancel(key(ns, A, 1)), "cancelled", "cancelled")
+        local rec = ns.Share.get(A, "KR")
+        local ns2 = login({ saved = saved, now = rec.t + 3600 })
+        from(ns2, PEER_B, vMsg(ns2, A, "KR", rec.t, rec.v))
+        wow.advance(1)
+        eq(ns2.BankRequests.mine().KR[1].state, "c", "taken")
+        eq(#adoptNotices(ns2), 0, "no notice")
     end))
 
     test("gf030c R13-3 after the login window a forged list under my id is healed as before", done(function()
