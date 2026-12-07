@@ -2783,6 +2783,90 @@ function Live.readRoster()
     return addLog("party", { e = "ROSTER", g = g, members = members, method = Live.lootMethod() }, true)
 end
 
+-- GF-028-C (P8 分組): 「移動目標」 moves the target (or me, without a target)
+-- to another group with SetRaidSubgroup (SwapRaidSubgroup when every other
+-- group is full), then reads its group 0.1 / 0.25 / 0.5 / 1 / 2 s later: does
+-- the call work, and how soon does GetRaidRosterInfo follow. 「移回」 puts
+-- it back. Out of combat, in a raid, as leader or assistant (the game's rule).
+Live.MOVE_CHECKS = { 0.1, 0.25, 0.5, 1, 2 }
+local function raidIndexOf(names)
+    local _, n = call("GetNumGroupMembers")
+    n = type(plain(n)) == "number" and n or 0
+    local want = {}
+    for _, x in ipairs(names) do
+        local bare = x:match("^([^-]+)") or x
+        want[ns.keyName(bare)] = true
+        want[ns.keyName(bare:match("^([^ ]+)") or bare)] = true
+    end
+    local count = {}
+    local found, sub
+    for i = 1, math.min(40, n) do
+        local ok, name, _, g = call("GetRaidRosterInfo", i)
+        g = ok and tonumber(plain(g)) or nil
+        if g then count[g] = (count[g] or 0) + 1 end
+        local bare = ok and ns.str(plain(name)):match("^([^-]+)") or nil
+        if bare and not found and (want[ns.keyName(bare)] or want[ns.keyName(bare:match("^([^ ]+)") or bare)]) then
+            found, sub = i, g
+        end
+    end
+    return found, sub, count
+end
+local function subOf(i)
+    local ok, _, _, g = call("GetRaidRosterInfo", i)
+    return ok and tonumber(plain(g)) or nil
+end
+local function moveTo(names, label, to)
+    if not running("party") then return nil, "idle" end
+    if Probe.inCombat() then return nil, "combat" end
+    local g = groupState()
+    if not g.raid then return nil, "raid" end
+    local i, from, count = raidIndexOf(names)
+    if not i then return nil, "member" end
+    local how, other = "SetRaidSubgroup", nil
+    if not to then
+        for k = 1, 7 do
+            local cand = (from + k - 1) % 8 + 1
+            if (count[cand] or 0) < 5 then to = cand; break end
+        end
+    end
+    local ok, r
+    if to and (count[to] or 0) < 5 then
+        ok, r = call("SetRaidSubgroup", i, to)
+    else
+        to = to or (from % 8) + 1
+        for j = 1, 40 do if j ~= i and subOf(j) == to then other = j; break end end
+        how = "SwapRaidSubgroup"
+        if other then ok, r = call("SwapRaidSubgroup", i, other) else ok, r = false, "沒有可交換的人" end
+    end
+    mem.press = ns.now()
+    mem.moved = { names = names, from = from }
+    local entry = addLog("party", { e = "MOVE", label = label, fn = how, ok = ok, r = ok and Probe.typeOf(r) or r,
+        from = from, to = to, swap = other ~= nil, lead = g.lead, checks = {} }, true)
+    for _, dt in ipairs(Live.MOVE_CHECKS) do
+        ns.after(dt, function()
+            if entry then
+                local now = subOf(i)
+                entry.checks[#entry.checks + 1] = { dt = dt, sub = now }
+                changed()
+            end
+        end)
+    end
+    return entry
+end
+function Live.moveTarget()
+    local names = {}
+    if targetIsOtherPlayer() then names = targetNames() else
+        local ok, n = pcall(UnitName, "player")
+        if ok and n then names = { plain(n) } end
+    end
+    return moveTo(names, "移動目標")
+end
+function Live.moveBack()
+    local m = mem.moved
+    if not m then return nil, "nomove" end
+    return moveTo(m.names, "移回", m.from)
+end
+
 ---------------------------------------------------------------------------
 -- P4 副本鎖定
 ---------------------------------------------------------------------------
@@ -3357,6 +3441,13 @@ local function partyEntry(e)
     elseif k == "CONVERT" then
         s = string.format("按「轉團隊」：呼叫 %s %s｜之前 %s｜1 秒後 %s", tostring(e.fn),
             e.ok and "成功" or ("失敗（" .. tostring(e.r) .. "）"), groupText(e.before), e.after and groupText(e.after) or "（還沒讀）")
+    elseif k == "MOVE" then
+        local cs = {}
+        for _, c in ipairs(e.checks or {}) do cs[#cs + 1] = string.format("%s 秒後第 %s 隊", tostring(c.dt), tostring(c.sub)) end
+        s = string.format("按「%s」：%s 從第 %s 隊到第 %s 隊%s，%s｜%s｜隊長 %s", tostring(e.label), tostring(e.fn),
+            tostring(e.from), tostring(e.to), e.swap and "（交換）" or "",
+            e.ok and ("呼叫成功，回傳 " .. tostring(e.r)) or ("呼叫失敗（" .. tostring(e.r) .. "）"),
+            #cs > 0 and table.concat(cs, "、") or "（還沒讀）", yn(e.lead))
     elseif k == "GROUP" then
         s = "隊伍變動：" .. groupText(e.g) .. (e.since and string.format("（按鍵後 %d 秒）", e.since) or "")
     elseif k == "ROSTER" then
@@ -3383,6 +3474,7 @@ function Live.partyLines(all)
     footer(t, out)
     out[#out + 1] = "要兩個帳號：A 按「開始」，選取 B，按「邀請目標」，B 接受。A 再按「轉團隊」，然後按「讀名單」。"
         .. "轉成團隊後回不到小隊，要回小隊只能解散重組；邀請送出後收不回，對方不理會會自己過期。"
+        .. "分組（P8）：在團隊裡、戰鬥外，選取一位團員（不選就是自己）按「移動目標」，看幾秒後隊伍變了；再按「移回」放回原隊。"
     return big, out
 end
 
@@ -3486,7 +3578,8 @@ UI.CLEAR_TIP = "清除探測紀錄：先停止所有探測、離開探測頻道�
 UI.NOTE = "這頁只讀遊戲資訊、只存在這台電腦，不分享、不上傳。每段按「開始」，結果直接寫在下面，截圖即可。"
 UI.WHY = { combat = "戰鬥中不能開始，脫離戰鬥再按。", instance = "副本裡不測通訊，出副本再按。",
     running = "已經在測了。", nodb = "存檔還沒載入，等一下再按。", idle = "請先按「開始」。",
-    nochannel = "頻道還沒加好，過兩秒再按一次。", target = "請先選取另一位玩家。" }
+    nochannel = "頻道還沒加好，過兩秒再按一次。", target = "請先選取另一位玩家。",
+    raid = "要在團隊裡才能測分組。", member = "團隊名單裡找不到這個人。", nomove = "請先按「移動目標」。" }
 local window
 local blocks = {}
 UI.notes = {}
@@ -3528,6 +3621,8 @@ UI.SECTIONS = {
         { "邀請目標", run("party", Live.inviteTarget) },
         { "轉團隊", run("party", Live.convertToRaid) },
         { "讀名單", run("party", Live.readRoster) },
+        { "移動目標", run("party", Live.moveTarget) },
+        { "移回", run("party", Live.moveBack) },
         { "停止", run("party", function() Live.setParty(false); return true end) },
         { "複製", copy("party") } } },
     { key = "locks", title = "副本鎖定（P4）", buttons = {
