@@ -172,13 +172,15 @@ function Delivery.apply(other, received, given, how, sure)
             end
         end
     end
-    -- I am the crafter: what I gave.
+    -- I am the crafter: what I gave. GF-030-B: which orders (R13-15, R13-16).
+    local gaveTo = {}
     local jobs = {}
     for _, v in ipairs(orders) do if v.crafter == my then jobs[#jobs + 1] = v end end
     for id, n in pairs(given or {}) do
         local allocs = Delivery.allocate(jobs, id, n, function(v) return v.gave end)
         for _, a in ipairs(allocs) do
             touched = touched + 1
+            gaveTo[#gaveTo + 1] = a.view
             if sure then
                 O().crafter(a.view, "gave", a.n)
                 if a.view.gave + a.n >= a.view.qty then
@@ -190,7 +192,7 @@ function Delivery.apply(other, received, given, how, sure)
         end
     end
     -- Materials from the customer, money (display only).
-    return touched
+    return touched, gaveTo
 end
 
 ---------------------------------------------------------------------------
@@ -215,26 +217,104 @@ function Delivery.owedBy(who)
     return out
 end
 
--- Gold from a mail of `who` (GF-006-I): one owed order and the money covers
--- its price: that one; several: the one whose price is exactly the money
--- (only one such); else nothing is marked and the crafter is told to press
--- 已收款 himself. Returns "paid", "short", "ambiguous" or "no-order".
-function Delivery.payFromMail(who, money)
-    local owed = Delivery.owedBy(who)
+-- GF-030-B (R13-15): which of the owed orders `money` pays (pure). One
+-- order: when the money covers its price. Several: all of them when the money
+-- covers their sum; else the only one of exactly that price. Nothing else is
+-- a guess. prefer = orders this payment came with (the trade's items): tried
+-- first, and money left over then goes to the rest by the same rule.
+local function pickFrom(list, money)
+    if #list == 0 or money <= 0 then return {} end
+    local sum = 0
+    for _, v in ipairs(list) do sum = sum + O().priceOf(v) end
+    if money >= sum then return list end
+    if #list == 1 then return {} end
+    local exact = {}
+    for _, v in ipairs(list) do if O().priceOf(v) == money then exact[#exact + 1] = v end end
+    if #exact == 1 then return exact end
+    return {}
+end
+function Delivery.pickPay(owed, money, prefer)
     money = ns.num(money) or 0
-    if #owed == 0 or money <= 0 then return "no-order" end
-    local pick
-    if #owed == 1 then
-        if money >= O().priceOf(owed[1]) then pick = owed[1] else return "short" end
-    else
-        -- Exactly one order of exactly that price; two of the same price: never a guess.
-        local exact = {}
-        for _, v in ipairs(owed) do if O().priceOf(v) == money then exact[#exact + 1] = v end end
-        if #exact == 1 then pick = exact[1] end
+    local want = {}
+    for _, v in ipairs(prefer or {}) do want[v.id] = true end
+    local first, rest = {}, {}
+    for _, v in ipairs(owed or {}) do
+        if want[v.id] then first[#first + 1] = v else rest[#rest + 1] = v end
     end
-    if pick then
-        O().crafter(pick, "paid")
-        return "paid", pick
+    if #first > 0 then
+        local pick = pickFrom(first, money)
+        if #pick > 0 then
+            local left = money
+            for _, v in ipairs(pick) do left = left - O().priceOf(v) end
+            if left > 0 and #pick == #first then
+                for _, v in ipairs(pickFrom(rest, left)) do pick[#pick + 1] = v end
+            end
+            return pick
+        end
+    end
+    return pickFrom(owed or {}, money)
+end
+
+-- GF-030-B (R13-16, 未實機驗證): COD mails I sent. Each order of the mail
+-- keeps { at, money (the mail's COD), to, key } in its local pay record
+-- (never on the wire). Gold from `who` of exactly a COD's amount is that COD
+-- coming in: its orders still owed are marked paid, and no other order is.
+Delivery.COD_KEEP = 35 * 86400 -- a mail lasts 30 days, then a few days for the money mail
+function Delivery.markCod(to, money, views)
+    money = math.floor(ns.num(money) or 0)
+    if not to or money <= 0 or #(views or {}) == 0 then return 0 end
+    local t = O().now()
+    local key = tostring(t) .. ":" .. tostring(to)
+    for _, v in ipairs(views) do
+        local p = O().part().pay[v.id]
+        if type(p) ~= "table" then p = { wait = true }; O().part().pay[v.id] = p end
+        p.cod = { at = t, money = money, to = to, key = key }
+    end
+    return #views
+end
+function Delivery.codFrom(who, money)
+    local t = O().now()
+    local best
+    for id, p in pairs(O().part().pay) do
+        local c = type(p) == "table" and type(p.cod) == "table" and p.cod or nil
+        if c and c.to == who and ns.num(c.money) == money and t - (ns.num(c.at) or 0) <= Delivery.COD_KEEP then
+            if not best or (ns.num(c.at) or 0) < best.at or ((ns.num(c.at) or 0) == best.at and str(c.key) < best.key) then
+                best = { at = ns.num(c.at) or 0, key = str(c.key) }
+            end
+        end
+    end
+    if not best then return nil end
+    local ids = {}
+    for id, p in pairs(O().part().pay) do
+        local c = type(p) == "table" and type(p.cod) == "table" and p.cod or nil
+        if c and str(c.key) == best.key then ids[#ids + 1] = id; p.cod = nil end
+    end
+    return ids
+end
+
+-- Gold from a mail of `who` (GF-006-I): one owed order and the money covers
+-- its price: that one; several: all when it covers their sum, else the one
+-- whose price is exactly the money (only one such); else nothing is marked
+-- and the crafter is told to press 已收款 himself. GF-030-B: gold of exactly
+-- one of my COD mails to him is that COD ("cod"). Returns "paid", "cod",
+-- "short", "ambiguous" or "no-order".
+function Delivery.payFromMail(who, money)
+    money = ns.num(money) or 0
+    local codIds = money > 0 and Delivery.codFrom(who, money)
+    if codIds then
+        for _, id in ipairs(codIds) do
+            local v = O().get(id)
+            if v and v.crafter == me() and O().payState(v) == "unpaid" then O().crafter(v, "paid") end
+        end
+        return "cod", codIds
+    end
+    local owed = Delivery.owedBy(who)
+    if #owed == 0 or money <= 0 then return "no-order" end
+    if #owed == 1 and money < O().priceOf(owed[1]) then return "short" end
+    local pick = Delivery.pickPay(owed, money)
+    if #pick > 0 then
+        for _, v in ipairs(pick) do O().crafter(v, "paid") end
+        return "paid", pick[1]
     end
     local N = ns.Notify
     if N and N.push then
@@ -439,16 +519,25 @@ function Delivery.onAccept(playerAccepted, targetAccepted)
     end
 end
 
--- The money the customer put in a completed trade pays the oldest order it
--- covers (as before; GF-006-I: also a 成交 not paid yet, 待付款).
-local function payByTrade(t)
-    if (t.snap.money or 0) <= 0 then return false end
-    for _, v in ipairs(Delivery.owedBy(t.other)) do
-        if t.snap.money >= O().priceOf(v) then -- GF-006-F: the 下單價格 (old orders: the fee)
-            O().crafter(v, "paid")
-            return true
-        end
+-- The money the customer put in a completed trade (GF-006-I: also for a 成交
+-- not paid yet, 待付款). GF-030-B (R13-15): the orders handed over in this
+-- trade first, then Delivery.pickPay's rule; no fit: nothing marked, the
+-- crafter is told to press 已收款 (was: the oldest order the money covered).
+local function payByTrade(t, gaveTo)
+    local money = t.snap.money or 0
+    if money <= 0 then return false end
+    local owed = Delivery.owedBy(t.other)
+    if #owed == 0 then return false end
+    local pick = Delivery.pickPay(owed, money, gaveTo)
+    for _, v in ipairs(pick) do O().crafter(v, "paid") end
+    if #pick > 0 then return true end
+    local N = ns.Notify
+    if N and N.push then
+        N.push({ module = "order_status", key = "tradepay|" .. tostring(t.other) .. "|" .. tostring(ns.now()),
+            text = O().notifyText(owed[1], { code = "trade-pay", who = t.other }), target = { page = "orders", id = owed[1].id },
+            overflow = true })
     end
+    Delivery.log("money", "ambiguous", t.other)
     return false
 end
 
@@ -475,8 +564,8 @@ local function finish(complete)
         Delivery.log("trade", code)
         return code
     end
-    local touched = Delivery.apply(t.other, received, given, "trade", code == "ok")
-    if code == "ok" or code == "bag-delta" or code == "no-bags" then payByTrade(t) end
+    local touched, gaveTo = Delivery.apply(t.other, received, given, "trade", code == "ok")
+    if code == "ok" or code == "bag-delta" or code == "no-bags" then payByTrade(t, gaveTo) end
     Delivery.log("trade", touched > 0 and code or "no-order", t.other)
     return code
 end
@@ -563,7 +652,7 @@ function Delivery.onSendMail(recipient)
     local cod = fn(GetSendMailCOD) and ns.num((ns.call(GetSendMailCOD))) or 0
     if cod > 0 then money = 0 end
     if #slots == 0 and money <= 0 then return end
-    sending = { to = to, items = Delivery.sum(slots), money = money }
+    sending = { to = to, items = Delivery.sum(slots), money = money, cod = cod }
 end
 
 function Delivery.onMailSent()
@@ -582,7 +671,9 @@ function Delivery.onMailSent()
     -- Only "sent" counts: the mail left (R-7.3). Not sure it arrives, so
     -- this is the crafter's half only; the customer's side checks on taking it.
     Delivery.markVerified("mailSend")
-    local touched = Delivery.apply(s.to, nil, s.items, "mail", true)
+    local touched, gaveTo = Delivery.apply(s.to, nil, s.items, "mail", true)
+    -- GF-030-B (R13-16): remember the COD of this mail on its orders.
+    if (s.cod or 0) > 0 and Delivery.markCod(s.to, s.cod, gaveTo) > 0 then Delivery.log("money", "cod-sent", s.to) end
     Delivery.log("mail", touched > 0 and "sent" or "no-order", s.to)
 end
 
@@ -802,12 +893,23 @@ function Delivery.settleOne(t, okItem)
         if code == "ok" then Delivery.markVerified("mailTake") end
         if code == "returned" then
             -- A returned mail back at the crafter: take the count back (R-7.3).
+            -- GF-030-B (R13-17): the orders handed over by mail first (as the
+            -- mail was given out: oldest first), then any other with a count;
+            -- the mail's count is shared out, not all on the oldest of the item.
+            local mailed, other = {}, {}
             for _, v in ipairs(O().between(me(), t.sender)) do
-                if v.crafter == me() and v.item == it.id then
-                    O().crafter(v, "gave", -math.min(it.n, v.gave))
-                    O().crafter(v, "undeliver")
-                    break
+                if v.crafter == me() and v.item == it.id and (v.gave or 0) > 0 then
+                    if v.deliveredHow == "mail" then mailed[#mailed + 1] = v else other[#other + 1] = v end
                 end
+            end
+            for _, v in ipairs(other) do mailed[#mailed + 1] = v end
+            local left = it.n
+            for _, v in ipairs(mailed) do
+                if left <= 0 then break end
+                local take = math.min(left, v.gave)
+                left = left - take
+                O().crafter(v, "gave", -take)
+                if v.state == "checking" then O().crafter(v, "undeliver") end
             end
             Delivery.log("mail", "returned", t.sender)
         else
@@ -818,10 +920,21 @@ function Delivery.settleOne(t, okItem)
     if next(received) then
         -- Cash on delivery: taking the item means it was paid (R-7.3). Marked
         -- before the order may close (closed orders cannot change).
+        -- GF-030-B (R13-16): the orders this mail fills (as apply gives it out)
+        -- when the COD covers their prices; else the only unpaid order of these
+        -- items whose price is the COD; else nothing (the crafter's 已收款).
         if t.cod > 0 then
+            local mine = {}
             for _, v in ipairs(O().between(me(), t.sender)) do
-                if v.customer == me() and received[v.item] then O().customer(v.id, "paid"); break end
+                if v.customer == me() and received[v.item] and not v.paid then mine[#mine + 1] = v end
             end
+            local filled = {}
+            for id, n in pairs(received) do
+                for _, a in ipairs(Delivery.allocate(mine, id, n, function(v) return v.got end)) do filled[#filled + 1] = a.view end
+            end
+            local pick = Delivery.pickPay(mine, t.cod, filled)
+            for _, v in ipairs(pick) do O().customer(v.id, "paid") end
+            if #pick == 0 then Delivery.log("money", "cod-unsure", t.sender) end
         end
         local touched = Delivery.apply(t.sender, received, nil, "mail", sureAll)
         Delivery.log("mail", touched > 0 and (sureAll and "ok" or "bag-delta") or "no-order", t.sender)

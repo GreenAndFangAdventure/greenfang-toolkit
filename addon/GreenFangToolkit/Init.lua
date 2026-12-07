@@ -18,10 +18,30 @@ local LEAVE_SETTLE = 30
 
 local recordSelfNow -- defined below
 
+-- GF-030-A (GF-REVIEW-13 R13-25): the guild the sync steps started in. When
+-- the character is in another guild in the same session (joined, switched),
+-- what still waits to go is dropped (it was for the old guild) and every
+-- step starts again for the new guild (login catch-up included).
+local startedKey
+local function checkGuildKey()
+    local key = Sync.guildKey()
+    if not key then return false end -- no guild now: wait for one
+    if startedKey == nil then startedKey = key; return false end
+    if key == startedKey then return false end
+    startedKey = key
+    pcall(Share.resetGuild)
+    for _, l in ipairs(Ledger.list) do pcall(l.resetGuild, l) end
+    ns.shareStarted, ns.ordersStarted, ns.adventureStarted, ns.raidPlanStarted, ns.pricesStarted =
+        false, false, false, false, false
+    return true
+end
+ns.checkGuildKey = checkGuildKey -- tests
+
 -- What follows a good roster scan: the login entry, own data, and each
 -- subsystem once its delay after login has passed.
 local rosterReady = false -- a roster scan of the target guild went through this session
 local function afterRoster()
+    checkGuildKey() -- GF-030-A
     -- GF-001-D24: the roster gives the full name; write the login entry now.
     if not loginSelfRecorded then recordSelfNow() end
     -- Guild confirmed and roster loaded: share own data (D-011).
@@ -267,6 +287,8 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
             -- login has settled; early in login "no guild" is just not loaded.
             local guid = ns.Data.player().guid
             if not ns.isInGuild() and ns.now() - loginAt >= LEAVE_SETTLE then Sync.forgetGuild(guid) end
+            -- GF-030-A (R13-25): another guild: drop the old guild's queues now, rescan, start again.
+            if ns.now() - loginAt >= LEAVE_SETTLE and checkGuildKey() then collectSoon(0.8) end
             recordSelfNow()
             -- GF-001-D24: guild info arrived; the scan gives the full name.
             if not loginSelfRecorded and ns.isInGuild() then collectSoon(0.8) end

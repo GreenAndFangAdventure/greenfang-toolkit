@@ -105,7 +105,8 @@ end
 ---------------------------------------------------------------------------
 -- Saved data: GreenFangToolkitDB.bank.stock[<my GUID>] =
 --   { consent = true | false | nil, sent = { [group] = server time },
---     bank = { [tab] = { t = server time, n = { [itemID] = qty } } } }
+--     bank = { [tab] = { t = server time, n = { [itemID] = qty } } },
+--     guild = the guild key they belong to (GF-030-C) }
 -- Only tabs in my scope are kept; everything goes when sharing stops.
 -- (0.16.15's sentAt is not read any more.)
 ---------------------------------------------------------------------------
@@ -125,6 +126,16 @@ function Stock.mine()
     if type(m.sent) ~= "table" then m.sent = {} end
     for g, t in pairs(m.sent) do if type(g) ~= "string" or type(t) ~= "number" then m.sent[g] = nil end end
     m.sentAt = nil
+    -- GF-030-C (R13-30): the consent and the bank tabs read belong to the
+    -- guild they were given in; in another guild I am asked again (saved
+    -- before 0.16.51: no guild, taken as the current one).
+    local key = B().guildKey and B().guildKey()
+    if key then
+        if m.guild == nil then m.guild = key
+        elseif m.guild ~= key then
+            m.guild, m.consent, m.bank, m.sent = key, nil, {}, {}
+        end
+    end
     Stock.checkNotes(m) -- GF-001-D18
     return m
 end

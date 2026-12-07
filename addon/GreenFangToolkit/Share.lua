@@ -1120,10 +1120,23 @@ local function schedule(delay)
     ns.after(delay or 0.5, function() draining = false; drain() end)
 end
 
+local heldSince -- GF-030-A
 drain = function()
     local now = ns.now()
     if lastTick then allowance = math.min(Share.ALLOWANCE, allowance + (now - lastTick) * Share.REFILL) end
     lastTick = now
+    -- GF-030-A (GF-REVIEW-13 R13-6, as the ledgers since GF-028-B): time held
+    -- by combat or a boss fight / the chat lockdown does not make queued data
+    -- stale (own changes made during the fight go out after it). Replies to
+    -- someone's request still expire (CONTROL_STALE; whispers: TARGET_FRESH).
+    if ns.inCombat() or (ns.Raid and ns.Raid.chatLocked and ns.Raid.chatLocked()) then
+        local dt = now - (heldSince or now)
+        if dt > 0 then for _, it in ipairs(queue) do if it.kind == "data" then it.at = it.at + dt end end end
+        heldSince = now
+    else
+        heldSince = nil
+    end
+    local gk = guildKey()
     local control = 0
     local closed = not Share.whisperReady(now) -- GF-001-D28 (review)
     for i = #queue, 1, -1 do
@@ -1139,6 +1152,8 @@ drain = function()
         -- Whisper only someone who asked just now and is still online.
         local unwanted = item.to and (gone[item.to.a]
             or now - held - (lastHeard[item.to.a] or 0) > Share.TARGET_FRESH)
+        -- GF-030-A (R13-25): queued in another guild (no guild now: kept until there is one).
+        if gk and item.gk and item.gk ~= gk then unwanted = true end
         if stale or unwanted then
             table.remove(queue, i); stats.dropped = stats.dropped + 1
             if item.tag then tagged[item.tag] = (tagged[item.tag] or 1) - 1 end
@@ -1248,7 +1263,8 @@ local function enqueue(msg, kind, to, tag)
         stats.dropped = stats.dropped + 1
         return false
     end
-    queue[#queue + 1] = { msg = msg, at = ns.now(), kind = kind, to = to, tag = tag }
+    -- GF-030-A (GF-REVIEW-13 R13-25): the guild it was queued in; sent only there.
+    queue[#queue + 1] = { msg = msg, at = ns.now(), kind = kind, to = to, tag = tag, gk = guildKey() }
     if not to and kind ~= "data" then controlQueued = controlQueued + 1 end
     if tag then tagged[tag] = (tagged[tag] or 0) + 1 end
     schedule(0)
@@ -2243,6 +2259,20 @@ function Share.register()
     end
 end
 
+-- GF-030-A (GF-REVIEW-13 R13-25): the guild changed in this session. What
+-- waits to go and the catch-up state belong to the old guild; Init runs
+-- Share.login again for the new one.
+function Share.resetGuild()
+    stats.dropped = stats.dropped + #queue
+    queue, partials, indexParts, tagged, controlQueued = {}, {}, {}, {}, 0
+    for k in pairs(pending) do pending[k] = "cancel" end
+    qid, catalogParts, wantIndex, wantRecords = nil, {}, {}, {}
+    recordCount, indexFor, indexByA, decodedCache = nil, nil, nil, {}
+    digestCache, totalsCache = {}, {}
+    for k in pairs(healFloor) do healFloor[k] = nil end
+    heldSince = nil
+end
+
 -- Tests: forget session state (queue, timers' bookkeeping, partials).
 function Share.resetSession()
     queue, partials, lastSent, indexParts = {}, {}, {}, {}
@@ -2258,5 +2288,6 @@ function Share.resetSession()
     for _, t in ipairs({ ownDue, quickAt, sentT }) do for k in pairs(t) do t[k] = nil end end -- GF-001-D25
     controlQueued, tagged, lastPrune = 0, {}, 0 -- GF-FIX-A
     for k in pairs(healFloor) do healFloor[k] = nil end
+    heldSince = nil -- GF-030-A
     for k in pairs(stats) do stats[k] = 0 end
 end

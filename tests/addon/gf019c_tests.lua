@@ -257,6 +257,7 @@ return function(T)
         eq(sentMoney(ns, "gc.m"), 5000, "not returned: unchanged")
         -- 30 days: back to 未付款.
         local o = O.local_()
+        ns.isTestBuild = function() return true end -- GF-030-B (R13-27): only a test build shifts
         o.debugShift = (o.debugShift or 0) + 29 * DAY
         eq(sentMoney(ns, "gc.m"), 5000, "29 days: still 已寄款")
         o.debugShift = o.debugShift + 2 * DAY
