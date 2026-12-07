@@ -76,6 +76,7 @@ return function(T)
     end
     local function shift(ns, days)
         local o = ns.Orders.local_() -- makes ns.db.orders
+        ns.isTestBuild = function() return true end -- GF-030-B (R13-27): only a test build shifts
         o.debugShift = (o.debugShift or 0) + days * DAY
     end
     local function rowsOf(ns)
