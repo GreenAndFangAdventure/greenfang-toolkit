@@ -76,3 +76,5 @@ Alts.lua
 Recommend.lua
 Raid.lua
 RaidUI.lua
+RaidPlan.lua
+RaidPlanUI.lua
