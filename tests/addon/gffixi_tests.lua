@@ -10,11 +10,12 @@ return function(T)
 
     local function page(n) return 2724 + n end
     local CLOTH = 990901 -- an item in no rule
+    local POTION, LATE = 990903, 990904 -- LATE: its info comes later
 
     local G
     local function installGame()
-        G = { items = { [CLOTH] = { name = "測試布" } } }
-        for n = 1, 27 do G.items[page(n)] = { name = "荊棘谷的青山第" .. n .. "頁" } end
+        G = { items = { [CLOTH] = { name = "測試布", classID = 7 }, [POTION] = { name = "測試藥水", classID = 0 } } }
+        for n = 1, 27 do G.items[page(n)] = { name = "荊棘谷的青山第" .. n .. "頁", classID = 15 } end
         C_QuestLog = { IsQuestFlaggedCompleted = function() return false end, IsOnQuest = function() return false end }
         C_Container = {
             GetContainerNumSlots = function(bag) return bag == 0 and 20 or 0 end,
@@ -23,7 +24,7 @@ return function(T)
         GetItemInfo = function(id)
             local it = G.items[id]
             if not it then return nil end
-            return it.name, "|cffffffff|Hitem:" .. id .. "::::::::|h[" .. it.name .. "]|h|r", 1, 1, 1, "", "", 20, "", 134939, 0, 15, 0, 0
+            return it.name, "|cffffffff|Hitem:" .. id .. "::::::::|h[" .. it.name .. "]|h|r", 1, 1, 1, "", "", 20, "", 134939, 0, it.classID or 15, 0, 0
         end
         C_Item = {
             GetItemIconByID = function(id) return G.items[id] and 134939 or nil end,
@@ -131,4 +132,114 @@ return function(T)
         for i, r in ipairs(Rules.list) do r.state = saved[i] end
         table.remove(Rules.list); Rules.validate()
     end))
+
+    ---------------------------------------------------------------------------
+    -- 類別 (owner 2026-12-07): item classes, several at once, on both tabs
+    ---------------------------------------------------------------------------
+
+    test("GF-FIX-I 類別: the classes of the rows, multi-select, cancel, with the other filters, both tabs", done(function()
+        local ns = loginAutoOff()
+        local UI, L = ns.SupplyUI, ns.SupplyListings
+        ok(L.create({ direction = "need", itemID = page(1), quantity = 1, days = 14, note = "", category = "other" }), "a page need")
+        ok(L.create({ direction = "need", itemID = CLOTH, quantity = 2, days = 14, note = "", category = "other" }), "a cloth need")
+        ok(L.create({ direction = "offer", itemID = POTION, quantity = 3, days = 14, note = "", category = "other" }), "a potion offer")
+        ns.Framework.open("supply")
+        UI.setTab("guild")
+        UI.refresh()
+        local b = UI.classButton
+        ok(b and b:IsShown() and UI.classLabel:IsShown(), "類別 on 調貨看板")
+        eq(UI.classLabel._text, "類別", "its label")
+        eq(b._text, "全部", "nothing chosen = 全部")
+        -- The options: the classes of the rows, by classID, names from SupplyListings.className.
+        local opts = UI.classOptions()
+        local vals = {}
+        for _, o in ipairs(opts) do vals[#vals + 1] = o.value end
+        eq(table.concat(vals, ","), "0,7,15", "the three classes on the board")
+        eq(opts[2].text, L.className(7), "the class name")
+        eq(ids(UI), page(1) .. "," .. CLOTH .. "," .. POTION, "全部: three rows")
+        -- One class, then a second (multi-select).
+        b.setOnly(7)
+        eq(ids(UI), tostring(CLOTH), "only 7")
+        eq(b._text, L.className(7), "the one class on the button")
+        b.toggle(15)
+        eq(ids(UI), page(1) .. "," .. CLOTH, "7 and 15")
+        eq(b._text, "2 類", "two classes")
+        ok(UI.filtersOn(), "a filter is on")
+        -- 且 with 搜尋, 收集組, 種類.
+        UI.setSearch("測試布")
+        eq(ids(UI), tostring(CLOTH), "類別 and 搜尋")
+        UI.setSearch("")
+        UI.setGroup("green_hills_pages")
+        eq(ids(UI), tostring(page(1)), "類別 and 收集組")
+        UI.setGroup(nil)
+        UI.setKind("offer")
+        eq(ids(UI), "", "類別 and 種類 供應: the potion's class is not chosen")
+        UI.setKind("all")
+        -- The kept result is built again when the classes change (cache key).
+        local built = UI.filterStats.built
+        b.toggle(0)
+        ok(UI.filterStats.built > built, "built again for the new classes")
+        eq(UI.state.filter.classes, nil, "all three ticked = 全部")
+        eq(ids(UI), page(1) .. "," .. CLOTH .. "," .. POTION, "all again")
+        -- Cancel: 全不選 shows nothing, 全選 is 全部 again.
+        b.selectNone()
+        eq(ids(UI), "", "未選: nothing")
+        eq(b._text, "未選", "the button says so")
+        b.selectAll()
+        eq(UI.state.filter.classes, nil, "全選 = 全部")
+        eq(b._text, "全部", "全部 on the button")
+        -- 我的刊登: 類別 in 範圍's place, filtering my listings.
+        UI.showTab("mine")
+        ok(b:IsShown(), "類別 on 我的刊登")
+        local pt = b._points[1]
+        eq(pt[4], UI.FILTER_X.mineClass, "in 範圍's place")
+        b.setOnly(0)
+        eq(ids(UI), tostring(POTION), "my potion only")
+        UI.showTab("guild")
+        eq(b._points[1][4], UI.FILTER_X.class, "back after 收集組")
+        eq(ids(UI), tostring(POTION), "the choice stays when the class is there")
+        -- A tab change drops the classes the new tab does not have.
+        UI.setClasses({ [7] = true, [99] = true })
+        UI.showTab("mine")
+        eq(UI.classKey(UI.state.filter.classes), "c7", "99 dropped, 7 kept")
+        UI.setClasses({ [99] = true })
+        UI.showTab("guild")
+        eq(UI.state.filter.classes, nil, "nothing left = 全部")
+        eq(b._text, "全部", "the button too")
+        -- A jump clears it (UI.setTab).
+        b.setOnly(7)
+        UI.setTab("guild")
+        eq(UI.state.filter.classes, nil, "cleared by a jump")
+    end))
+
+    test("GF-FIX-I 類別: an item not loaded yet is 其他, looked at again later", done(function()
+        local ns = loginAutoOff()
+        local UI, L = ns.SupplyUI, ns.SupplyListings
+        ok(L.create({ direction = "need", itemID = CLOTH, quantity = 2, days = 14, note = "", category = "other" }), "a cloth need")
+        ns.Framework.open("supply")
+        UI.setTab("guild")
+        UI.refresh()
+        -- A row of an item with no info yet (as a member's listing may be).
+        local base = UI.state.base
+        local r = {}
+        for k, v in pairs(base[1]) do r[k] = v end
+        r.itemID, r.people, r.hay = LATE, nil, nil
+        base[#base + 1] = r
+        local opts = UI.classOptions()
+        eq(opts[#opts].text, "其他", "其他 last")
+        eq(opts[#opts].value, UI.OTHER_CLASS, "the 其他 value")
+        UI.setClasses({ [UI.OTHER_CLASS] = true })
+        eq(#UI.state.items, 1, "the late item under 其他")
+        -- Its info arrives: within UI.UNKNOWN_AGAIN the kept lists stay, then they are built again.
+        G.items[LATE] = { name = "測試晚到", classID = 2 }
+        UI.applyFilters()
+        eq(#UI.state.items, 1, "kept for a moment")
+        wow.advance(UI.UNKNOWN_AGAIN + 1)
+        local vals = {}
+        for _, o in ipairs(UI.classOptions()) do vals[#vals + 1] = o.value end
+        eq(table.concat(vals, ","), "2,7", "its class now, no 其他")
+        UI.applyFilters()
+        eq(#UI.state.items, 0, "no longer 其他")
+    end))
+
 end

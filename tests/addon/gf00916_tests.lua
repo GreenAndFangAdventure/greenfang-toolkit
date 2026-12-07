@@ -239,6 +239,7 @@ return function(T)
             rect(UI.kindLabel, wow.textWidth("種類", ns.FIELD_FONT)), rect(UI.kindDrop),
             rect(UI.scopeLabel, wow.textWidth("範圍", ns.FIELD_FONT)), rect(UI.scopeDrop),
             rect(UI.groupLabel, wow.textWidth("收集組", ns.FIELD_FONT)), rect(UI.groupButton),
+            rect(UI.classLabel, wow.textWidth("類別", ns.FIELD_FONT)), rect(UI.classButton), -- GF-FIX-I
         }
         for i, b in ipairs(boxes) do
             eq(b.t, -UI.FILTER_Y + (i % 2 == 1 and 6 or 0), "on the filter row")
