@@ -101,10 +101,12 @@ Req.RESULT = {
     state = "這筆申領現在不能這樣做", ["no-right"] = "你不能處理這筆申領", short = "可申領的數量不夠，不能核准",
     approved = "已核准", rejected = "已拒絕", delivered = "已標記為已交付", received = "完成",
     cancelled = "已取消", withdrawn = "已退回", notreceived = "已告訴保管人沒收到",
+    -- GF-030-C (R13-2, R13-20): every entry still matters (60 at most go out).
+    records = "處理中的紀錄已滿，請等舊的申領結束（或對方按已收到）再試",
 }
 
 local stats = { builds = 0, settled = 0, reserved = 0, short = 0, ignored = 0, rejected = 0, healed = 0,
-    pruned = 0, pushed = 0, waited = 0, withdrawn = 0, reverted = 0 }
+    pruned = 0, pushed = 0, waited = 0, withdrawn = 0, reverted = 0, adopted = 0, full = 0, failed = 0 }
 Req.stats = stats
 
 local function S() return ns.Share end
@@ -282,6 +284,7 @@ function Req.mine(peek)
     local m = g.req[a]
     if type(m) ~= "table" then m = {}; g.req[a] = m end
     if type(m.seq) ~= "number" then m.seq = 0 end
+    if type(m.pubT) ~= "table" then m.pubT = {} end -- GF-030-C: the t of my last record per group
     for _, gr in ipairs(Req.GROUPS) do
         if type(m[gr]) ~= "table" then m[gr] = {} end
         for k, e in pairs(m[gr]) do if type(e) ~= "table" then m[gr][k] = nil end end
@@ -298,10 +301,21 @@ function Req.ownValue(g)
     return Req.encode(g, m[g])
 end
 
+-- GF-030-C (R13-2): a value that did not go out (refused by my own
+-- decoder, the clock) is counted and shown in 同步與診斷.
+Req.lastFailed = nil
 local function publish(g)
     local v = Req.ownValue(g)
     if not v then return "none" end
     local r = S().ownRecord(g, v)
+    local m = Req.mine(true)
+    local rec = S().get(S().selfAuthor(), g)
+    if r == "stored" or r == "same" then
+        if m and rec then m.pubT = m.pubT or {}; m.pubT[g] = rec.t end
+    else
+        stats.failed = stats.failed + 1
+        Req.lastFailed = g .. " " .. tostring(r)
+    end
     return r
 end
 Req.publish = publish
@@ -330,8 +344,20 @@ local function holderOf(a)
     return nil
 end
 -- The newest time in a custodian's snapshot as I hold it (bags part, tabs).
-function Req.snapOf(h)
+-- GF-030-C (R13-32): with itemID, the time of the place a hand-over of it
+-- shows in: the bags part when it lists the item (a trade or a letter takes
+-- it from the bags), else the oldest tab that lists it; nowhere listed: no
+-- time can count it twice (math.huge).
+function Req.snapOf(h, itemID)
     if not h then return 0 end
+    if itemID then
+        if h.bags and h.bags[itemID] then return h.bagsT or 0 end
+        local t
+        for _, tab in pairs(h.tabs or {}) do
+            if tab.n and tab.n[itemID] and tab.t and (not t or tab.t < t) then t = tab.t end
+        end
+        return t or math.huge
+    end
     local t = h.bagsT or 0
     for _, tab in pairs(h.tabs or {}) do if tab.t and tab.t > t then t = tab.t end end
     return t
@@ -372,6 +398,20 @@ local function disputedBy(e, A)
     return e.nr == true and A ~= nil and A.state == "d" and e.state ~= "g" and e.st > A.t
 end
 Req.disputedBy = disputedBy
+
+-- GF-030-C (R13-4): a KA entry is this request's only when it is not older
+-- than the request (rt >= created: a number used again does not take over an
+-- old one) and has its item and quantity.
+local function allocFits(e, v)
+    return e ~= nil and e.itemID == v.itemID and e.qty == v.qty and (e.rt or 0) >= v.created
+end
+Req.allocFits = allocFits
+
+-- GF-030-C (R13-31): is a still in the guild (roster not read yet: yes).
+local function inGuild(a)
+    if not (ns.Roster and ns.Roster.current()) then return true end
+    return S().memberFor(a) ~= nil or a == S().selfAuthor()
+end
 
 local function derive(v, t)
     local A = v.alloc
@@ -425,7 +465,11 @@ local function derive(v, t)
     end
     if v.state == "withdrawn" then v.withdraw = W end
     if not v.keeperOk and (v.state == "pending" or v.state == "approved") then
-        v.state, v.reserved, v.provisional, v.closedAt = "void", nil, nil, v.closedAt or t
+        -- GF-030-C (R13-2): one fixed time (the last thing that happened), so
+        -- a void request is cleaned up like the others.
+        local at = math.max(v.created, v.e.st or 0, v.decision and v.decision.t or 0, A and A.t or 0)
+        if v.keeperEpoch and v.keeperEpoch > at then at = v.keeperEpoch end
+        v.state, v.reserved, v.provisional, v.closedAt, v.notReceived = "void", nil, nil, math.min(at, t), nil
     end
 end
 
@@ -451,7 +495,7 @@ function Req.view()
                 local v = { key = keyOf(a, e.id), req = a, id = e.id, e = e, keeper = e.keeper, itemID = e.itemID,
                     qty = e.qty, purpose = e.purpose, note = e.note, created = e.created, at = e.st }
                 local on, ke = B().isCustodian(e.keeper)
-                v.keeperOk = on == true and e.created >= ke.epoch
+                v.keeperOk = on == true and e.created >= ke.epoch and inGuild(e.keeper)
                 v.keeperEpoch = ke and ke.epoch
                 out.list[#out.list + 1] = v
                 out.byKey[v.key] = v
@@ -464,13 +508,17 @@ function Req.view()
             for _, e in ipairs(S().decoded(a, "KD") or {}) do decs[#decs + 1] = { a = a, e = e } end
         end
     end
-    -- Allocations: only from the custodian the request names, not older than
-    -- that custodian's entry. Without the request (not here yet): counted
-    -- while it holds stock, if its author is an enabled custodian.
+    -- Allocations: only from the custodian the request names, for this
+    -- request (GF-030-C R13-4: not older than it, same item and quantity).
+    -- GF-030-C (R13-14): no longer compared with the custodian's list entry:
+    -- a request older than the entry is 失效 anyway while open, and a
+    -- delivery stays a delivery after the custodian is revoked.
+    -- Without the request (not here yet): counted while it holds stock, if
+    -- its author is an enabled custodian.
     for _, x in ipairs(allocs) do
         local v = out.byKey[x.e.key]
         if v then
-            if x.a == v.keeper and v.keeperEpoch and x.e.t >= v.keeperEpoch and x.e.itemID == v.itemID then v.alloc = x.e
+            if x.a == v.keeper and allocFits(x.e, v) then v.alloc = x.e
             else stats.ignored = stats.ignored + 1 end
         else
             local on, ke = B().isCustodian(x.a)
@@ -498,9 +546,10 @@ function Req.view()
         end
     end
     local snaps = {}
-    local function snapFor(a)
-        if snaps[a] == nil then snaps[a] = Req.snapOf(holderOf(a)) end
-        return snaps[a]
+    local function snapFor(a, itemID)
+        local k = a .. ":" .. tostring(itemID)
+        if snaps[k] == nil then snaps[k] = Req.snapOf(holderOf(a), itemID) end
+        return snaps[k]
     end
     local function add(tbl, a, id, q)
         tbl[a] = tbl[a] or {}
@@ -514,7 +563,7 @@ function Req.view()
             add(out.reserve, v.keeper, v.itemID, v.qty)
             if v.reserved then add(out.firm, v.keeper, v.itemID, v.qty) end
         elseif (v.state == "delivered" or v.state == "done") and v.alloc and v.alloc.state == "d"
-            and v.alloc.snapT > snapFor(v.keeper) then
+            and v.alloc.snapT > snapFor(v.keeper, v.itemID) then
             v.pendingSnap = true
             add(out.reserve, v.keeper, v.itemID, v.qty)
             add(out.firm, v.keeper, v.itemID, v.qty)
@@ -524,7 +573,7 @@ function Req.view()
         local e = o.e
         -- (a request no longer here: its r (also one opened again after 沒收到,
         -- 7 days from rt) or its delivery until the snapshot; s never)
-        if (e.state == "r" and t - e.rt < Req.EXPIRE) or (e.state == "d" and e.snapT > snapFor(o.keeper)) then
+        if (e.state == "r" and t - e.rt < Req.EXPIRE) or (e.state == "d" and e.snapT > snapFor(o.keeper, e.itemID)) then
             add(out.reserve, o.keeper, e.itemID, e.qty)
             add(out.firm, o.keeper, e.itemID, e.qty)
         end
@@ -638,18 +687,90 @@ end
 -- GF-009-17: my requests waiting or approved now (what create's "full" counts).
 function Req.openCount() return openCount() end
 
--- Keep a group within its entry limit: drop the oldest closed first.
-local function fit(m, g, closedOf)
+-- Keep a group within its entry limit (GF-030-C, R13-2 / R13-20): room for
+-- `extra` more entries by dropping the oldest entries that no longer matter
+-- (dropAt(key) = when it may go, nil = keep it). false (nothing dropped)
+-- when there is not enough of them: the caller refuses the change, so the
+-- value never grows past what everyone (my own decoder too) accepts.
+local function fit(m, g, dropAt, extra)
     local keys = {}
     for k in pairs(m[g]) do keys[#keys + 1] = k end
-    if #keys <= Req.MAX_ENTRIES[g] then return end
-    table.sort(keys, function(x, y)
-        local cx, cy = closedOf(x), closedOf(y)
-        if (cx ~= nil) ~= (cy ~= nil) then return cx ~= nil end
-        return (cx or 0) < (cy or 0) or ((cx or 0) == (cy or 0) and tostring(x) < tostring(y))
+    local over = #keys + (extra or 0) - Req.MAX_ENTRIES[g]
+    if over <= 0 then return true end
+    local can = {}
+    for _, k in ipairs(keys) do
+        local at = dropAt(k, m[g][k])
+        if at then can[#can + 1] = { k = k, at = at } end
+    end
+    if #can < over then stats.full = stats.full + 1; return false end
+    table.sort(can, function(x, y)
+        if x.at ~= y.at then return x.at < y.at end
+        return tostring(x.k) < tostring(y.k)
     end)
-    for i = 1, #keys - Req.MAX_ENTRIES[g] do m[g][keys[i]] = nil; stats.pruned = stats.pruned + 1 end
+    for i = 1, over do m[g][can[i].k] = nil; stats.pruned = stats.pruned + 1 end
+    return true
 end
+Req.fit = fit
+
+-- What may go to make room (the time it may go after, or nil = keep):
+--   KR  my request once it is closed (or gone from the view);
+--   KD / KA  the request closed at least Req.EXPIRE ago and asked at least
+--       Req.EXPIRE ago (without the entry it can only work out as closed),
+--       never 已交付 still waiting for 已收到; an entry whose request is gone
+--       (KD) or that is not this request's (KA: R13-4) at once; a KA whose
+--       request is not here, after Req.EXPIRE.
+local DROP = {}
+DROP.KR = function(id, e)
+    local v = Req.get(keyOf(me(), id))
+    if not v then return e.st or 0 end
+    return v.closedAt
+end
+local function settledLongAgo(v, t)
+    return v.closedAt and not Req.OPEN[v.state] and v.state ~= "delivered"
+        and t - v.closedAt >= Req.EXPIRE and t - v.created >= Req.EXPIRE
+end
+DROP.KD = function(key, e)
+    local v = Req.get(key)
+    if not v then return e.t end
+    if e.d == "a" and not e.w and v.alloc then return e.t end -- the custodian took it over (Req.prune drops it too)
+    if settledLongAgo(v, now()) then return v.closedAt end
+    return nil
+end
+DROP.KA = function(key, e)
+    local v = Req.get(key)
+    local t = now()
+    if not v then return (t - (e.t or 0) >= Req.EXPIRE) and e.t or nil end
+    if not allocFits(e, v) then return e.t end
+    if settledLongAgo(v, t) then return v.closedAt end
+    return nil
+end
+Req.DROP = DROP
+-- Room for one more entry under key in group g (none needed when key is there).
+local function room(m, g, key)
+    if m[g][key] ~= nil then return true end
+    return fit(m, g, DROP[g], 1)
+end
+
+-- GF-030-C (R13-4): my next request number: after my saved number, my own
+-- entries and every number the guild still holds for me (my KR record, KD
+-- and KA entries naming me), so a number is never used twice.
+local function nextSeq(m, a)
+    local n = m.seq
+    for id in pairs(m.KR) do if type(id) == "number" and id > n then n = id end end
+    local s = S().store()
+    for author, groups in pairs(s and s.rec or {}) do
+        if author == a and groups.KR then
+            for _, e in ipairs(S().decoded(a, "KR") or {}) do if e.id > n then n = e.id end end
+        end
+        for _, g in ipairs({ "KD", "KA" }) do
+            if groups[g] then
+                for _, e in ipairs(S().decoded(author, g) or {}) do if e.req == a and e.id > n then n = e.id end end
+            end
+        end
+    end
+    return n + 1
+end
+Req.nextSeq = nextSeq
 
 -- opts = { keeper = a, itemID, qty, purpose = "p" | "d" | "q" | "o", note }.
 function Req.create(opts)
@@ -667,11 +788,11 @@ function Req.create(opts)
     if qty > Req.available(keeper, itemID) then return "more" end
     if not Req.PURPOSE_NAME[opts.purpose] then return "purpose" end
     if openCount(m) >= Req.MAX_OPEN then return "full" end
-    m.seq = m.seq + 1
+    if not fit(m, "KR", DROP.KR, 1) then return "records" end
+    m.seq = nextSeq(m, a)
     local t = now()
     m.KR[m.seq] = { keeper = keeper, itemID = itemID, qty = qty, purpose = opts.purpose, created = t, state = "o", st = t,
         note = Req.clean(opts.note) }
-    fit(m, "KR", function(id) local v = Req.get(keyOf(a, id)); return v and v.closedAt end)
     publish("KR")
     changed()
     return "ok", keyOf(a, m.seq)
@@ -725,13 +846,21 @@ function Req.notReceived(key)
     return "notreceived"
 end
 
--- Write my allocation for request v (the custodian's computer only).
+-- My KA entry for request v when it is this request's (GF-030-C R13-4: an
+-- entry left from an old request with the same number is not).
+local function liveKA(m, v) local A = m.KA[v.key]; return allocFits(A, v) and A or nil end
+Req.liveKA = liveKA
+
+-- Write my allocation for request v (the custodian's computer only). false
+-- when there is no room (GF-030-C R13-2: nothing written).
 local function allocate(m, v, state, by)
+    if not room(m, "KA", v.key) then return false end
     local t = now()
-    local old = m.KA[v.key]
+    local old = liveKA(m, v)
     m.KA[v.key] = { req = v.req, id = v.id, state = state, itemID = v.itemID, qty = v.qty, t = t,
         rt = old and old.rt or t, by = by, snapT = 0 }
     if state == "r" then stats.reserved = stats.reserved + 1 elseif state == "s" then stats.short = stats.short + 1 end
+    return true
 end
 
 -- The custodian's computer: valid approvals of requests to me become a
@@ -750,11 +879,12 @@ function Req.settle()
     -- a 沒收到 → my KA d back to r (open again; rt = st, snapT = that delivery).
     local fixed = 0
     for _, v in ipairs(v0.list) do
-        local A = m.KA[v.key]
-        if v.keeper == a and v.state == "withdrawn" and v.withdraw and not (A and A.state == "s" and (A.snapT or 0) > 0) then
+        local A = liveKA(m, v)
+        if v.keeper == a and v.state == "withdrawn" and v.withdraw and not (A and A.state == "s" and (A.snapT or 0) > 0)
+            and room(m, "KA", v.key) then
             local t = math.max(now(), v.withdraw.t)
             m.KA[v.key] = { req = v.req, id = v.id, state = "s", itemID = v.itemID, qty = v.qty, t = t,
-                rt = math.min(A and A.rt or t, t), by = v.withdraw.a, snapT = t }
+                rt = math.max(v.created, math.min(A and A.rt or t, t)), by = v.withdraw.a, snapT = t }
             fixed = fixed + 1; stats.withdrawn = stats.withdrawn + 1
         elseif v.keeper == a and A and A.state == "d" and disputedBy(v.e, A) then
             local t = math.max(now(), v.e.st)
@@ -770,7 +900,7 @@ function Req.settle()
     end
     local wait = {}
     for _, v in ipairs(v0.list) do
-        if v.keeper == a and v.provisional and not m.KA[v.key] then wait[#wait + 1] = v end
+        if v.keeper == a and v.provisional and not liveKA(m, v) then wait[#wait + 1] = v end
     end
     if #wait == 0 then
         if fixed > 0 then changed() end
@@ -780,21 +910,20 @@ function Req.settle()
         if x.decision.t ~= y.decision.t then return x.decision.t < y.decision.t end
         return x.key < y.key
     end)
-    local used = {}
+    local used, wrote = {}, 0
     for _, v in ipairs(wait) do
         local firm = v0.firm[a] and v0.firm[a][v.itemID] or 0
         local left = Req.shared(a, v.itemID) - firm - (used[v.itemID] or 0)
-        if left >= v.qty then
-            allocate(m, v, "r", v.decision.a)
-            used[v.itemID] = (used[v.itemID] or 0) + v.qty
-        else
-            allocate(m, v, "s", v.decision.a)
-        end
+        local st = left >= v.qty and "r" or "s"
+        -- GF-030-C (R13-2): no room: it waits (still 已核准 to everyone).
+        if not allocate(m, v, st, v.decision.a) then break end
+        if st == "r" then used[v.itemID] = (used[v.itemID] or 0) + v.qty end
+        wrote = wrote + 1
     end
-    stats.settled = stats.settled + #wait
-    publish("KA")
+    stats.settled = stats.settled + wrote
+    if wrote > 0 or fixed > 0 then publish("KA") end
     changed()
-    return #wait + fixed
+    return wrote + fixed
 end
 
 -- 核准: the custodian reserves at once (if 可申領 is enough); the guild master
@@ -813,12 +942,12 @@ function Req.approve(key)
         v = Req.get(key)
         if not v or v.state ~= "pending" then return "state" end
         if Req.available(v.keeper, v.itemID) < v.qty then return "short" end
-        allocate(m, v, "r", me())
+        if not allocate(m, v, "r", me()) then return "records" end
         publish("KA")
     else
         if Req.available(v.keeper, v.itemID) < v.qty then return "short" end
+        if not room(m, "KD", key) then return "records" end
         m.KD[key] = { req = v.req, id = v.id, d = "a", t = math.max(now(), v.created), reason = "" }
-        fit(m, "KD", function(k) local x = Req.get(k); return x and x.closedAt end)
         publish("KD")
     end
     changed()
@@ -833,8 +962,8 @@ function Req.reject(key, reason)
     if v.req == me() or not Req.canDecide(v) then return "no-right" end
     local m = Req.mine()
     if not m then return "no-guild" end
+    if not room(m, "KD", key) then return "records" end
     m.KD[key] = { req = v.req, id = v.id, d = "r", t = math.max(now(), v.created), reason = Req.clean(reason) }
-    fit(m, "KD", function(k) local x = Req.get(k); return x and x.closedAt end)
     publish("KD")
     changed()
     return "rejected"
@@ -854,13 +983,15 @@ function Req.withdraw(key, reason)
     if not m then return "no-guild" end
     local t = math.max(now(), v.created)
     if v.notReceived and v.e.st then t = math.max(t, v.e.st) end
+    if not room(m, "KD", key) then return "records" end
+    local keeper = v.keeper == me()
+    if keeper and not room(m, "KA", key) then return "records" end
     m.KD[key] = { req = v.req, id = v.id, d = "r", w = true, t = t, reason = Req.clean(reason) }
-    fit(m, "KD", function(k) local x = Req.get(k); return x and x.closedAt end)
     publish("KD")
-    if v.keeper == me() then
-        local A = m.KA[key]
+    if keeper then
+        local A = liveKA(m, v)
         m.KA[key] = { req = v.req, id = v.id, state = "s", itemID = v.itemID, qty = v.qty, t = t,
-            rt = math.min(A and A.rt or t, t), by = me(), snapT = t }
+            rt = math.max(v.created, math.min(A and A.rt or t, t)), by = me(), snapT = t }
         stats.withdrawn = stats.withdrawn + 1
         publish("KA")
     end
@@ -879,10 +1010,12 @@ function Req.deliver(key)
     if v.state ~= "approved" then return "state" end
     local m = Req.mine()
     if not m then return "no-guild" end
-    if not m.KA[key] then
+    if not liveKA(m, v) then
         Req.settle()
         v = Req.get(key)
-        if not v or v.state ~= "approved" or not m.KA[key] or m.KA[key].state ~= "r" then return "state" end
+        if not v then return "state" end
+        local A = liveKA(m, v)
+        if v.state ~= "approved" or not A or A.state ~= "r" then return "state" end
     end
     if K().myState() == "on" then K().scan("bags") end
     local A = m.KA[key]
@@ -925,21 +1058,83 @@ function Req.prune()
             m.KA[key] = nil; dirty.KA = true; n = n + 1
         end
     end
+    -- GF-030-C (R13-2): a group already past its limit (saved by 0.16.50 or
+    -- older, refused by everyone) is brought back within it.
+    for _, g in ipairs(Req.GROUPS) do
+        local c = 0
+        for _ in pairs(m[g]) do c = c + 1 end
+        if c > Req.MAX_ENTRIES[g] and fit(m, g, DROP[g], 0) then dirty[g] = true; n = n + 1 end
+    end
     for g in pairs(dirty) do publish(g) end
     if n > 0 then stats.pruned = stats.pruned + n; changed() end
     return n
 end
 
+-- GF-030-C (R13-3): a record of mine newer than my saved one (another
+-- computer, a crash before saving) becomes my original: entry by entry the
+-- later one (KR by its state time, KD / KA by their time); an entry only on
+-- this computer stays when it is newer than that record. My numbers go on
+-- after every one in it. When the result differs, it goes out (later t).
+local function entryT(g, e) if g == "KR" then return e.st or 0 end return e.t or 0 end
+local function fromWire(g, e)
+    if g == "KR" then
+        return e.id, { keeper = e.keeper, itemID = e.itemID, qty = e.qty, purpose = e.purpose, created = e.created,
+            state = e.state, st = e.st, note = e.note, nr = e.nr }
+    elseif g == "KD" then
+        return e.key, { req = e.req, id = e.id, d = e.d, t = e.t, reason = e.reason, w = e.w }
+    end
+    return e.key, { req = e.req, id = e.id, state = e.state, itemID = e.itemID, qty = e.qty, t = e.t, rt = e.rt,
+        by = e.by, snapT = e.snapT }
+end
+local function adopt(m, g, rec)
+    local a = me()
+    local net = {}
+    for _, e in ipairs(S().decoded(a, g) or {}) do
+        local k, x = fromWire(g, e)
+        net[k] = x
+    end
+    local out = {}
+    for k, x in pairs(net) do
+        local l = m[g][k]
+        out[k] = (l and entryT(g, l) > entryT(g, x)) and l or x
+    end
+    for k, l in pairs(m[g]) do
+        if net[k] == nil and entryT(g, l) > rec.t then out[k] = l end
+    end
+    m[g] = out
+    if g == "KR" then for id in pairs(out) do if id > m.seq then m.seq = id end end end
+    m.pubT[g] = rec.t
+    stats.adopted = stats.adopted + 1
+    Req.version = Req.version + 1
+    fit(m, g, DROP[g], 0)
+    local mine = Req.ownValue(g)
+    if mine and S().hash(mine) ~= rec.h then publish(g) end
+end
+Req.adopt = adopt
+
 -- Somebody sent a record under my name that is not my original: mine again.
+-- GF-030-C (R13-3): during the login window a record of mine newer than the
+-- last one this computer sent, written before this session began
+-- (Bank.mayAdopt), is taken instead; so is one when this computer holds
+-- nothing of that group.
 function Req.heal()
     local a = me()
     if not a then return false end
     local done = false
     for _, g in ipairs(Req.GROUPS) do
         local rec = S().get(a, g)
+        local m = Req.mine(true)
         local mine = Req.ownValue(g)
-        if rec and mine and rec.h ~= S().hash(mine) then
-            publish(g); stats.healed = stats.healed + 1; done = true
+        if rec and (not mine or rec.h ~= S().hash(mine)) then
+            local empty = not m or (not next(m[g]) and not (m.pubT and m.pubT[g]))
+            if (B().mayAdopt(rec.t) and rec.t > ((m and m.pubT and m.pubT[g]) or 0)) or empty then
+                local mm = Req.mine()
+                if mm and S().decoded(a, g) then adopt(mm, g, rec); done = true; changed() end
+            elseif mine then
+                publish(g); stats.healed = stats.healed + 1; done = true
+            end
+        elseif rec and m and mine then
+            m.pubT[g] = math.max(m.pubT[g] or 0, rec.t)
         end
     end
     return done
@@ -1066,7 +1261,8 @@ ns.Share.registerGroup({
     encode = function(_, v) return type(v) == "string" and v or nil end,
     decode = Req.decode,
     ownGroups = Req.GROUPS,
-    own = function(g) return Req.ownValue(g) end,
+    -- GF-030-C (R13-3): not stamped again during the login window.
+    own = function(g) if B().adopting() then return nil end return Req.ownValue(g) end,
 })
 
 ---------------------------------------------------------------------------
@@ -1082,13 +1278,19 @@ function Req.diagText()
         if x.state == "withdrawn" then back = back + 1 end
         if x.notReceived then nr = nr + 1 end
     end
-    return string.format("申領：%d 筆（進行中 %d、我的 %d、要我處理 %d、已退回 %d、沒收到 %d）｜這次登入：預留 %d、數量不足 %d、退回 %d、重開 %d、不採用的決定 %d、拒收 %d、清除 %d、通知 %d",
+    -- GF-030-C: my records taken from the guild, refused for room, not sent.
+    local extra = ""
+    if stats.adopted > 0 then extra = extra .. string.format("、採用網路上較新的自己紀錄 %d", stats.adopted) end
+    if stats.full > 0 then extra = extra .. string.format("、紀錄已滿 %d", stats.full) end
+    if stats.failed > 0 then extra = extra .. string.format("、送不出去 %d（%s）", stats.failed, tostring(Req.lastFailed)) end
+    return string.format("申領：%d 筆（進行中 %d、我的 %d、要我處理 %d、已退回 %d、沒收到 %d）｜這次登入：預留 %d、數量不足 %d、退回 %d、重開 %d、不採用的決定 %d、拒收 %d、清除 %d、通知 %d%s",
         #v.list, open, mine, Req.todoCount(), back, nr, stats.reserved, stats.short, stats.withdrawn, stats.reverted,
-        stats.ignored, stats.rejected, stats.pruned, stats.pushed)
+        stats.ignored, stats.rejected, stats.pruned, stats.pushed, extra)
 end
 
 function Req.resetSession()
     for k, x in pairs(stats) do if type(x) == "number" then stats[k] = 0 end end
+    Req.lastFailed = nil
     view, sig = {}, {}
     pendingSettle, notifyPending = false, false
 end
