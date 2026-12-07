@@ -39,6 +39,7 @@ P.MAX_PLANS = 10      -- kept on this computer
 P.MAX_TEMPLATES = 20
 P.MAX_UNDO = 30
 P.NAME_MAX = 20       -- characters of a plan or template name
+P.MAX_BENCH = 20      -- 40 seats + 20 on the bench = the 60 rows a published plan may carry
 P.ROLES = { "t", "h", "d" }
 P.ROLE_NAME = { t = "坦", h = "補", d = "輸出" }
 
@@ -266,12 +267,14 @@ function P.add(plan, m, toBench)
     local key = P.keyOf(m)
     local where = P.find(plan, key)
     if where then return where end
-    remember(plan)
     local i = not toBench and P.firstFree(plan)
+    if not i and #plan.bench >= P.MAX_BENCH then return nil, "bench" end
+    remember(plan)
     if i then plan.seats[i] = m; return "s", i end
     plan.bench[#plan.bench + 1] = m
     return "b", #plan.bench
 end
+function P.benchFull(plan) return #plan.bench >= P.MAX_BENCH end
 
 -- The sign-ups of a raid ticket: seated people take the free seats in role
 -- order (tanks, healers, damage), the ticket's waiting list goes on the bench.
@@ -296,8 +299,11 @@ function P.importTicket(plan, v)
     remember(plan)
     for _, it in ipairs(fresh) do
         local i = not it[2] and P.firstFree(plan)
-        if i then plan.seats[i] = it[1] else plan.bench[#plan.bench + 1] = it[1] end
-        n = n + 1
+        if i then
+            plan.seats[i] = it[1]; n = n + 1
+        elseif #plan.bench < P.MAX_BENCH then
+            plan.bench[#plan.bench + 1] = it[1]; n = n + 1
+        end
     end
     plan.ticket, plan.dest = plan.ticket or v.id, plan.dest or v.dungeon
     return n
@@ -316,6 +322,7 @@ function P.move(plan, from, to)
     if not m then return false end
     if from[1] == to[1] and from[2] == to[2] then return false end
     if to[1] == "s" and (to[2] < 1 or to[2] > plan.size) then return false end
+    if to[1] == "b" and from[1] == "s" and #plan.bench >= P.MAX_BENCH then return false, "bench" end
     remember(plan)
     if to[1] == "b" then
         if from[1] == "b" then return true end
@@ -349,7 +356,8 @@ function P.remove(plan, ref)
     return true
 end
 
--- 10 / 20 / 40: seats past the new size go to the bench (in seat order).
+-- 10 / 20 / 40: seats past the new size go to the bench (in seat order). The
+-- bench may then be over MAX_BENCH: 發布 says so (P.rows) until some leave.
 function P.setSize(plan, size)
     if not validSize(size) or plan.size == size then return false end
     remember(plan)
@@ -710,13 +718,25 @@ P.ledger = ns.Ledger.new({
 })
 
 -- My record again from my plans with pub set.
+-- The rows a published plan carries (people with an author id; guild members always have one).
+function P.rows(plan)
+    local n = 0
+    for i = 1, plan.size do if plan.seats[i] and plan.seats[i].a then n = n + 1 end end
+    for _, m in ipairs(plan.bench) do if m.a then n = n + 1 end end
+    return n
+end
+
+-- My record again from my plans with pub set. All my published plans are one
+-- record: a refused value would drop every one of them, so it is checked here
+-- and the caller puts plan.pub back when it is refused.
 local function writeMine()
     local parts = {}
     for _, plan in ipairs(P.list()) do
         if plan.pub then parts[#parts + 1] = P.encodePlan(plan, plan.pub) end
     end
     local v = table.concat(parts, "/")
-    return P.ledger:put("P", v)
+    local r = P.ledger:put("P", v)
+    return r == "stored" or r == "same", r
 end
 
 function P.publishedCount()
@@ -730,18 +750,30 @@ function P.publish(plan)
     if not plan then return nil end
     if not plan.pub and P.publishedCount() >= P.MAX_PUBLISHED then return nil, "full" end
     if not S().selfAuthor() then return nil, "self" end
+    if P.rows(plan) > P.MAX_ROWS then return nil, "rows" end
+    local before = plan.pub
     plan.pub = now()
-    writeMine()
+    local ok, r = writeMine()
+    if not ok then plan.pub = before; return nil, "refused", r end
     return true
 end
 
 -- 撤回發布: published again without this plan (newest wins on every client).
 function P.withdraw(plan)
     if not (plan and plan.pub) then return false end
+    local before = plan.pub
     plan.pub = nil
-    writeMine()
+    local ok, r = writeMine()
+    if not ok then plan.pub = before; return false, "refused", r end
     return true
 end
+
+P.PUBLISH_WHY = {
+    full = "最多同時發布 " .. P.MAX_PUBLISHED .. " 份。",
+    self = "現在讀不到自己的角色，等一下再按。",
+    rows = "人太多不能發布：排位加候補最多 " .. P.MAX_ROWS .. " 人，請先移掉一些候補。",
+    refused = "沒有送出（資料不合規定）；之前發布的不受影響。",
+}
 
 -- Changed since published? (the window says 「已發布（有修改未發布）」)
 function P.dirty(plan) return plan.pub ~= nil and (plan.at or 0) > plan.pub end

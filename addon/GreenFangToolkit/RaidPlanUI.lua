@@ -336,12 +336,15 @@ function PUI.pick(ref)
 end
 function PUI.picked() return picked end
 
+local function toBench(plan, ref)
+    local _, why = P().move(plan, ref, { "b" })
+    picked = nil
+    if why == "bench" then setStatus("候補已滿（最多 " .. P().MAX_BENCH .. " 人）。") else PUI.refresh() end
+end
 function PUI.dropOnBench()
     local plan = PUI.plan()
     if not (plan and picked) then return end
-    P().move(plan, picked, { "b" })
-    picked = nil
-    PUI.refresh()
+    toBench(plan, picked)
 end
 
 function PUI.menuFor(owner, ref)
@@ -355,7 +358,7 @@ function PUI.menuFor(owner, ref)
         end
     end
     if ref[1] == "s" then
-        items[#items + 1] = { text = "移到候補", fn = function() P().move(plan, ref, { "b" }); picked = nil; PUI.refresh() end }
+        items[#items + 1] = { text = "移到候補", fn = function() toBench(plan, ref) end }
     end
     items[#items + 1] = { text = "移出規劃", fn = function() P().remove(plan, ref); picked = nil; PUI.refresh() end }
     ns.showMenu(owner, items)
@@ -456,6 +459,7 @@ function PUI.addGuild(owner, text)
     if #found == 0 then setStatus("名冊裡找不到「" .. ns.str(text) .. "」。"); return {} end
     local function addOne(m)
         local where = P().add(plan, P().fromRoster(m))
+        if not where then setStatus("候補已滿（最多 " .. P().MAX_BENCH .. " 人），先移掉一些人。"); return end
         setStatus((where == "b" and "加到候補：" or "加入：") .. ns.shortName(m.name))
     end
     if #found == 1 then addOne(found[1]); return found end
@@ -523,13 +527,13 @@ function PUI.pressPublish()
     if not plan then return nil end
     if plan.pub and not P().dirty(plan) then
         return confirm("撤回發布「" .. plan.name .. "」？已經看過的人看過了就收不回。", function()
-            P().withdraw(plan)
-            setStatus("已撤回發布。")
+            local ok, why = P().withdraw(plan)
+            setStatus(ok and "已撤回發布。" or (P().PUBLISH_WHY[why] or "現在不能撤回。"))
         end)
     end
     return confirm(string.format(PUI.PUBLISH_ASK, plan.name), function()
         local ok, why = P().publish(plan)
-        setStatus(ok and "已發布。" or (why == "full" and ("最多同時發布 " .. P().MAX_PUBLISHED .. " 份。") or "現在不能發布。"))
+        setStatus(ok and "已發布。" or (P().PUBLISH_WHY[why] or "現在不能發布。"))
     end)
 end
 

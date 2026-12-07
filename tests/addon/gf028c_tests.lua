@@ -422,6 +422,57 @@ return function(T)
         for _, m in ipairs(wow.state.sent) do ok(m.prefix ~= "GFTKR", "the older client sends nothing on GFTKR") end
     end)
 
+    test("GF-028-C 9 發布 refused (too many rows, a refused record): not shown as published, the other published plans stay; bench cap", function()
+        local ns = login()
+        local P, PUI = ns.RaidPlan, ns.RaidPlanUI
+        PUI.open()
+        wow.advance(1)
+        local w = PUI.window()
+        local one = PUI.plan()
+        one.seats[1] = { a = B, name = "阿綠 牙山", role = "t", class = "WARRIOR" }
+        ok(P.publish(one), "the first plan published")
+        local function published()
+            local out = {}
+            for _, p in ipairs(P.decode(P.ledger:get(A, "P").v)) do out[#out + 1] = p.id end
+            return table.concat(out, ",")
+        end
+        eq(published(), one.id, "on the wire")
+        -- A plan with 40 seats and 21 on the bench (as after 人數 40 -> 10 and back): 61 rows.
+        local big = PUI.newPlan()
+        for i = 1, 40 do big.seats[i] = { a = "0000-1" .. string.format("%07d", i), name = "甲" .. i, role = "d", class = "" } end
+        for i = 1, 21 do big.bench[i] = { a = "0000-2" .. string.format("%07d", i), name = "乙" .. i, role = "d", class = "" } end
+        eq(P.rows(big), 61, "61 rows")
+        local r, why = P.publish(big)
+        eq(r, nil, "refused"); eq(why, "rows", "too many rows"); eq(big.pub, nil, "not published")
+        eq(PUI.pressPublish(), "asked", "asks"); wow.acceptPopup()
+        ok(w.status:GetText():find("人太多", 1, true), "the window says why: " .. w.status:GetText())
+        eq(w.publishButton:GetText(), "發布", "still 發布")
+        eq(published(), one.id, "the first one is still published")
+        -- The ledger refuses the record (any reason): put back, the others stay.
+        local small = PUI.newPlan()
+        small.seats[1] = { a = C, name = "小牙 石拳", role = "h", class = "MAGE" }
+        local valid = P.ledger.cfg.validValue
+        P.ledger.cfg.validValue = function() return false end
+        r, why = P.publish(small)
+        eq(r, nil, "refused"); eq(why, "refused", "by the ledger"); eq(small.pub, nil, "put back")
+        eq(select(2, P.withdraw(one)), "refused", "a refused withdraw"); ok(one.pub, "still published")
+        P.ledger.cfg.validValue = valid
+        eq(published(), one.id, "the record as before")
+        ok(P.publish(small), "published once it is accepted")
+        eq(published(), small.id .. "," .. one.id, "both")
+        -- The bench stops at 20 while editing.
+        local p4 = PUI.newPlan()
+        P.setSize(p4, 10)
+        for i = 1, 10 do p4.seats[i] = { a = "0000-3" .. string.format("%07d", i), name = "丙" .. i, role = "d", class = "" } end
+        for i = 1, P.MAX_BENCH do p4.bench[i] = { a = "0000-4" .. string.format("%07d", i), name = "丁" .. i, role = "d", class = "" } end
+        eq(select(2, P.add(p4, { a = D, name = "小牙 鐵顎", role = "d", class = "" })), "bench", "add: bench full")
+        eq(select(2, P.move(p4, { "s", 1 }, { "b" })), "bench", "move: bench full")
+        PUI.refresh()
+        PUI.pick({ "s", 1 }); PUI.dropOnBench()
+        ok(w.status:GetText():find("候補已滿", 1, true), "said: " .. w.status:GetText())
+        eq(p4.seats[1].name, "丙1", "stayed")
+    end)
+
     test("GF-028-C 7 探測 P8: 移動目標 moves with SetRaidSubgroup and reads the group after; 移回", function()
         local ns = login()
         local L = ns.Probe.Live
