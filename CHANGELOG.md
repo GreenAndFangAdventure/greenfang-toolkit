@@ -4,7 +4,7 @@
 
 安裝：把 `GreenFangToolkit` 資料夾放到 `World of Warcraft\_forever_\Interface\AddOns\`。在遊戲裡按小地圖按鈕，或輸入 `/gftk`（也可以用 `/綠皮`）打開工具箱。
 
-## 下一版
+## 0.16.52（調度所：收集組不受自動集料影響、類別複選篩選）
 
 ### 調度所修正（GF-FIX-I；只做過離線測試，未實機驗證）
 
