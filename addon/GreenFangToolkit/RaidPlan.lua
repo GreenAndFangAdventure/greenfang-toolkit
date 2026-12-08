@@ -171,11 +171,35 @@ function P.new(opts)
     if plan.name == "" then plan.name = "規劃 " .. (s.nextId - 1) end
     s.plans[id] = plan
     table.insert(s.order, 1, id)
-    while #s.order > P.MAX_PLANS do
-        local old = table.remove(s.order)
-        s.plans[old] = nil
-    end
+    P.trim(s)
     return plan
+end
+
+-- GF-031-A (GF-REVIEW-13 R13-23): more than MAX_PLANS: the oldest plan that is not
+-- published goes first; a plan I published is withdrawn before it goes; one
+-- another character of this account published stays (only that character can
+-- withdraw it), even if that leaves more than MAX_PLANS for a while.
+function P.trim(s)
+    s = s or P.store()
+    if not s then return end
+    local i = #s.order
+    local function drop(k)
+        local id = table.remove(s.order, k)
+        s.plans[id] = nil
+        P.undo[id] = nil
+    end
+    -- Not published first (oldest at the end of order).
+    for k = #s.order, 1, -1 do
+        if #s.order <= P.MAX_PLANS then return end
+        local plan = s.plans[s.order[k]]
+        if not (plan and plan.pub) then drop(k) end
+    end
+    while #s.order > P.MAX_PLANS and i >= 1 do
+        i = math.min(i, #s.order)
+        local plan = s.plans[s.order[i]]
+        if plan and P.pubMine(plan) and P.withdraw(plan) then drop(i) end
+        i = i - 1
+    end
 end
 
 -- Delete a plan (the window asks first). Its published copy is withdrawn too.
@@ -284,7 +308,8 @@ function P.importTicket(plan, v)
     local r = Raid().roster(v)
     local n = 0
     local function person(p, role)
-        return { a = p.a, name = p.name, class = p.class, role = role or p.main or p.role or "d" }
+        -- GF-031-A (R13-36): tk = the ticket they came from (taken out again when they leave it).
+        return { a = p.a, name = p.name, class = p.class, role = role or p.main or p.role or "d", tk = v.id }
     end
     local seated, bench = {}, {}
     if r.leader then seated[#seated + 1] = person(r.leader, "d") end
@@ -295,8 +320,29 @@ function P.importTicket(plan, v)
     local fresh = {}
     for _, m in ipairs(seated) do if not P.find(plan, P.keyOf(m)) then fresh[#fresh + 1] = { m, false } end end
     for _, m in ipairs(bench) do if not P.find(plan, P.keyOf(m)) then fresh[#fresh + 1] = { m, true } end end
-    if #fresh == 0 then return 0 end
+    -- GF-031-A (GF-REVIEW-13 R13-36): people this ticket brought in before who are no
+    -- longer on it (withdrew, kicked, refused) leave the plan; people added by hand stay.
+    local onTicket = {}
+    for _, m in ipairs(seated) do onTicket[P.keyOf(m)] = true end
+    for _, m in ipairs(bench) do onTicket[P.keyOf(m)] = true end
+    local gone = {}
+    for i = 1, plan.size do
+        local m = plan.seats[i]
+        if m and m.tk == v.id and not onTicket[P.keyOf(m)] then gone[#gone + 1] = { "s", i } end
+    end
+    for i, m in ipairs(plan.bench) do
+        if m.tk == v.id and not onTicket[P.keyOf(m)] then gone[#gone + 1] = { "b", i } end
+    end
+    local moved = plan.ticket ~= v.id or (v.dungeon and plan.dest ~= v.dungeon)
+    if #fresh == 0 and #gone == 0 then
+        if moved then remember(plan); plan.ticket, plan.dest = v.id, v.dungeon or plan.dest end
+        return 0, 0
+    end
     remember(plan)
+    for k = #gone, 1, -1 do
+        local ref = gone[k]
+        if ref[1] == "s" then plan.seats[ref[2]] = nil else table.remove(plan.bench, ref[2]) end
+    end
     for _, it in ipairs(fresh) do
         local i = not it[2] and P.firstFree(plan)
         if i then
@@ -305,8 +351,9 @@ function P.importTicket(plan, v)
             plan.bench[#plan.bench + 1] = it[1]; n = n + 1
         end
     end
-    plan.ticket, plan.dest = plan.ticket or v.id, plan.dest or v.dungeon
-    return n
+    -- GF-031-A (R13-36): the plan follows the ticket imported last (was: the first one).
+    plan.ticket, plan.dest = v.id, v.dungeon or plan.dest
+    return n, #gone
 end
 
 -- ref = { "s", i } or { "b", i }
@@ -475,6 +522,8 @@ function P.raidNow()
             local e = { i = i, name = name, key = Raid().nameKey(name), sub = tonumber(sub) or 1, rank = tonumber(rank) or 0 }
             st.list[#st.list + 1] = e
             st.byKey[e.key] = e
+            -- GF-031-A (R13-35): 「名字-姓氏」 is also found as 「名字 姓氏」.
+            for _, k in ipairs(Raid().nameKeys(name)) do if not st.byKey[k] then st.byKey[k] = e end end
             st.count[e.sub] = (st.count[e.sub] or 0) + 1
             if e.key == myKey then st.me = e end
             if ns.call(UnitAffectingCombat, "raid" .. i) == true then st.combat = true end
@@ -492,7 +541,8 @@ function P.targets(plan, st)
         if m then
             P.refresh(m)
             local key = Raid().nameKey(m.name)
-            if st.byKey[key] then out[key] = P.groupOf(i) else missing[#missing + 1] = m.name end
+            local e = st.byKey[key]
+            if e then out[e.key] = P.groupOf(i) else missing[#missing + 1] = m.name end
         end
     end
     return out, missing
@@ -709,11 +759,31 @@ local function validValue(_, g, v)
     return P.decode(v) ~= nil
 end
 
+-- GF-031-A (GF-REVIEW-13 R13-36): the ledger is full (maxRecords): the record of
+-- someone who left the guild goes first, else the oldest one of someone else.
+-- Never mine. (Before, a full ledger refused every new author.)
+local function evict(led, s)
+    local me = S().selfAuthor()
+    local roster = ns.Roster and ns.Roster.current and ns.Roster.current()
+    local pick, pickT
+    for a, recs in pairs(s.rec) do
+        if a ~= me then
+            local gone = roster and S().memberFor(a) == nil
+            local t = recs.P and recs.P.t or 0
+            if gone then pick = a; break end
+            if not pickT or t < pickT or (t == pickT and a < pick) then pick, pickT = a, t end
+        end
+    end
+    if not pick then return false end
+    led:drop(pick, "P")
+    return true
+end
+
 P.ledger = ns.Ledger.new({
     id = "raidplan", prefix = P.PREFIX, burst = 2, refill = 0.5, loginDelay = 40, maxRecords = 400,
     validAuthor = validAuthor, validGroup = function(g) return g == "P" end,
     validValue = validValue, selfAuthor = function() return S().selfAuthor() end,
-    changeDelay = 1,
+    changeDelay = 1, evict = evict,
     onChange = function() P.version = (P.version or 0) + 1; if P.changed then pcall(P.changed) end end,
 })
 
@@ -726,48 +796,163 @@ function P.rows(plan)
     return n
 end
 
--- My record again from my plans with pub set. All my published plans are one
+---------------------------------------------------------------------------
+-- GF-031-A (GF-REVIEW-13 R13-23): whose published plan. The plans are kept per
+-- guild in the save file, which every character of the account shares, but a
+-- published plan is in one character's record. plan.pubBy = the author that
+-- published it. A plan published before this version has none: the character
+-- whose record carries it takes it (P.reconcile); until then, or when no record
+-- of mine has it, it is "?" (unknown: only a character that finds it in its own
+-- record, or publishes it again, takes it). Older versions ignore pubBy.
+---------------------------------------------------------------------------
+
+function P.pubMine(plan)
+    local me = S().selfAuthor()
+    return plan ~= nil and plan.pub ~= nil and me ~= nil and plan.pubBy == me
+end
+-- Published by another character of this account (shown, not changed here).
+function P.pubOther(plan)
+    return plan ~= nil and plan.pub ~= nil and not P.pubMine(plan) and plan.pubBy ~= "?" and plan.pubBy ~= nil
+end
+
+-- My record, split into its plans: { { p = decoded, raw = text } }.
+local function myRecord()
+    local me = S().selfAuthor()
+    local rec = me and P.ledger:get(me, "P")
+    if not rec then return {} end
+    local list = P.decode(rec.v) or {}
+    local out, i = {}, 0
+    for raw in str(rec.v):gmatch("[^/]+") do
+        i = i + 1
+        if list[i] then out[#out + 1] = { p = list[i], raw = raw } end
+    end
+    return out
+end
+
+-- A plan from a published copy (names and classes from the guild roster).
+local function fromPublished(p, raw, id, me)
+    local plan = { id = id, name = p.name ~= "" and p.name or ("規劃 " .. id), size = p.size, dest = p.dest,
+        ticket = p.ticket, seats = {}, bench = {}, at = p.t, pub = p.t, pubV = raw, pubBy = me }
+    for _, r in ipairs(p.rows) do
+        local mm = S().memberFor(r.a)
+        local m = { a = r.a, name = mm and ns.shortName(mm.name) or "?", class = mm and str(mm.classToken) or "",
+            role = r.role }
+        local placed = false
+        if r.g > 0 then
+            for i = (r.g - 1) * P.GROUP + 1, r.g * P.GROUP do
+                if i <= plan.size and not plan.seats[i] then plan.seats[i] = m; placed = true; break end
+            end
+        end
+        if not placed and #plan.bench < P.MAX_BENCH then plan.bench[#plan.bench + 1] = m end
+    end
+    return plan
+end
+
+-- Once per character and guild a session (and before my record is written):
+--   * a published plan with no pubBy that my record carries is mine; one it does not carry is "?"
+--   * a "?" plan my record carries is mine
+--   * a plan in my record that is not here as mine (it was pushed out of the
+--     10 by an older version, or another character of mine took the same
+--     plan) comes back as a plan of its own, so it can be seen and withdrawn.
+local reconciled = {}
+function P.reconcile(force)
+    local s = P.store()
+    local me = S().selfAuthor()
+    if not (s and me) then return 0 end
+    local key = (ns.Sync and ns.Sync.guildKey and ns.Sync.guildKey() or "none") .. "|" .. me
+    if reconciled[key] and not force then return 0 end
+    reconciled[key] = true
+    local inRecord = {}
+    local recs = myRecord()
+    for _, r in ipairs(recs) do inRecord[r.p.id] = r end
+    for _, id in ipairs(s.order) do
+        local plan = s.plans[id]
+        if plan and plan.pub and (plan.pubBy == nil or plan.pubBy == "?") then
+            plan.pubBy = inRecord[id] and me or "?"
+        end
+    end
+    local n = 0
+    for _, r in ipairs(recs) do
+        local plan = s.plans[r.p.id]
+        if not (plan and plan.pubBy == me) then
+            local id = r.p.id
+            if plan then id = "p" .. s.nextId; s.nextId = s.nextId + 1 end
+            s.plans[id] = fromPublished(r.p, r.raw, id, me)
+            table.insert(s.order, 1, id)
+            n = n + 1
+        end
+    end
+    if n > 0 then P.trim(s) end
+    return n
+end
+function P.resetSession() for k in pairs(reconciled) do reconciled[k] = nil end end
+
+-- My record again from the plans I published. All my published plans are one
 -- record: a refused value would drop every one of them, so it is checked here
 -- and the caller puts plan.pub back when it is refused.
 local function writeMine()
+    P.reconcile()
     local parts = {}
     for _, plan in ipairs(P.list()) do
         -- pubV: the plan as it was when published (edits since go out only on 更新發布).
-        if plan.pub then parts[#parts + 1] = plan.pubV or P.encodePlan(plan, plan.pub) end
+        if P.pubMine(plan) then parts[#parts + 1] = plan.pubV or P.encodePlan(plan, plan.pub) end
     end
     local v = table.concat(parts, "/")
     local r = P.ledger:put("P", v)
     return r == "stored" or r == "same", r
 end
 
+-- How many plans I (this character) have published.
 function P.publishedCount()
+    P.reconcile()
     local n = 0
-    for _, plan in ipairs(P.list()) do if plan.pub then n = n + 1 end end
+    for _, plan in ipairs(P.list()) do if P.pubMine(plan) then n = n + 1 end end
     return n
 end
 
 -- 發布 (the window asks first; the text says who will see what).
 function P.publish(plan)
     if not plan then return nil end
-    if not plan.pub and P.publishedCount() >= P.MAX_PUBLISHED then return nil, "full" end
     if not S().selfAuthor() then return nil, "self" end
+    P.reconcile()
+    if P.pubOther(plan) then return nil, "other" end
+    if not P.pubMine(plan) and P.publishedCount() >= P.MAX_PUBLISHED then return nil, "full" end
     if P.rows(plan) > P.MAX_ROWS then return nil, "rows" end
-    local before, beforeV = plan.pub, plan.pubV
+    local before, beforeV, beforeBy = plan.pub, plan.pubV, plan.pubBy
     plan.pub = now()
     plan.pubV = P.encodePlan(plan, plan.pub)
+    plan.pubBy = S().selfAuthor()
     local ok, r = writeMine()
-    if not ok then plan.pub, plan.pubV = before, beforeV; return nil, "refused", r end
+    if not ok then plan.pub, plan.pubV, plan.pubBy = before, beforeV, beforeBy; return nil, "refused", r end
     return true
 end
 
 -- 撤回發布: published again without this plan (newest wins on every client).
+-- Only the character that published it (its record carries it).
 function P.withdraw(plan)
     if not (plan and plan.pub) then return false end
-    local before, beforeV = plan.pub, plan.pubV
-    plan.pub, plan.pubV = nil, nil
+    P.reconcile()
+    if not P.pubMine(plan) then
+        if plan.pubBy == "?" then plan.pub, plan.pubV, plan.pubBy = nil, nil, nil; return true end -- in no record of mine
+        return false, "other"
+    end
+    local before, beforeV, beforeBy = plan.pub, plan.pubV, plan.pubBy
+    plan.pub, plan.pubV, plan.pubBy = nil, nil, nil
     local ok, r = writeMine()
-    if not ok then plan.pub, plan.pubV = before, beforeV; return false, "refused", r end
+    if not ok then plan.pub, plan.pubV, plan.pubBy = before, beforeV, beforeBy; return false, "refused", r end
     return true
+end
+
+-- GF-031-A (R13-23, R13-36): once a minute (Adventure.maintain): the plans of this
+-- character, and the records of people who left the guild (their published
+-- plans are no use to anyone now; nobody else needs them sent).
+function P.maintain()
+    P.reconcile()
+    if not (ns.Roster and ns.Roster.current and ns.Roster.current()) then return end
+    local me = S().selfAuthor()
+    for _, a in ipairs(P.ledger:authors()) do
+        if a ~= me and not S().memberFor(a) then P.ledger:drop(a, "P") end
+    end
 end
 
 P.PUBLISH_WHY = {
@@ -775,6 +960,7 @@ P.PUBLISH_WHY = {
     self = "現在讀不到自己的角色，等一下再按。",
     rows = "人太多不能發布：排位加候補最多 " .. P.MAX_ROWS .. " 人，請先移掉一些候補。",
     refused = "沒有送出（資料不合規定）；之前發布的不受影響。",
+    other = "這份規劃是這個帳號的另一個角色發布的，請用那個角色更新或撤回。", -- GF-031-A (R13-23)
 }
 
 -- Changed since published? (the window says 「已發布（有修改未發布）」)

@@ -275,9 +275,13 @@ function PUI.refresh()
     local st = {}
     if PUI.note then st[#st + 1] = PUI.note end
     if P().status then st[#st + 1] = P().status end
-    if plan.pub then st[#st + 1] = P().dirty(plan) and "已發布（有修改還沒發布，再按一次「更新發布」）" or "已發布" end
+    -- GF-031-A (R13-23): a plan another character of this account published is shown, not changed here.
+    local other = P().pubOther(plan)
+    if other then st[#st + 1] = "由這個帳號的另一個角色發布（要更新或撤回請用那個角色）"
+    elseif plan.pub then st[#st + 1] = P().dirty(plan) and "已發布（有修改還沒發布，再按一次「更新發布」）" or "已發布" end
     f.status:SetText(table.concat(st, "\n"))
-    f.publishButton:SetText(plan.pub and (P().dirty(plan) and "更新發布" or "撤回發布") or "發布")
+    f.publishButton:SetText((plan.pub and not other) and (P().dirty(plan) and "更新發布" or "撤回發布") or "發布")
+    enable(f.publishButton, not other)
     enable(f.undoButton, P().canUndo(plan))
     enable(f.restoreTemplate, P().lastDeleted ~= nil)
     enable(f.applyTemplate, #P().templates() > 0)
@@ -368,7 +372,7 @@ end
 function PUI.planMenu(owner)
     local items = {}
     for _, plan in ipairs(P().list()) do
-        items[#items + 1] = { text = plan.name .. "（" .. plan.size .. " 人）" .. (plan.pub and "　已發布" or ""),
+        items[#items + 1] = { text = plan.name .. "（" .. plan.size .. " 人）" .. (P().pubOther(plan) and "　另一角色發布" or plan.pub and "　已發布" or ""),
             fn = function() planId = plan.id; picked = nil; PUI.note = nil; PUI.refresh() end }
     end
     items[#items + 1] = { text = "＋新規劃", fn = function() PUI.newPlan() end }
@@ -406,7 +410,8 @@ end
 function PUI.pressDelete()
     local plan = PUI.plan()
     if not plan then return nil end
-    local extra = plan.pub and "已發布的也會一起撤回。" or ""
+    local extra = P().pubOther(plan) and "這份是另一個角色發布的，刪掉這裡的不會撤回，那個角色登入時會再出現。"
+        or plan.pub and "已發布的也會一起撤回。" or ""
     return confirm("刪除規劃「" .. plan.name .. "」？刪掉就不能復原（存成範本的不受影響）。" .. extra, function()
         P().delete(plan.id)
         planId, picked = nil, nil
@@ -436,8 +441,12 @@ function PUI.ticketMenu(owner)
         do
             items[#items + 1] = { text = ns.AdventureData.name(v.dungeon) .. "　" .. (ns.AdventureUI.timeText(v) or ""),
                 fn = function()
-                    local n = P().importTicket(plan, v)
-                    setStatus(n > 0 and ("帶入 " .. n .. " 人。") or "報名者都已經在規劃裡。")
+                    local n, gone = P().importTicket(plan, v)
+                    gone = gone or 0
+                    -- GF-031-A (R13-36): people who left the ticket leave the plan too (復原 brings them back).
+                    local text = n > 0 and ("帶入 " .. n .. " 人。") or (gone == 0 and "報名者都已經在規劃裡。" or "")
+                    if gone > 0 then text = text .. "已不在單上的 " .. gone .. " 人移出規劃（可以按「復原」）。" end
+                    setStatus(text)
                 end }
         end
     end
@@ -525,7 +534,7 @@ end
 function PUI.pressPublish()
     local plan = PUI.plan()
     if not plan then return nil end
-    if plan.pub and not P().dirty(plan) then
+    if plan.pub and not P().pubOther(plan) and not P().dirty(plan) then
         return confirm("撤回發布「" .. plan.name .. "」？已經看過的人看過了就收不回。", function()
             local ok, why = P().withdraw(plan)
             setStatus(ok and "已撤回發布。" or (P().PUBLISH_WHY[why] or "現在不能撤回。"))

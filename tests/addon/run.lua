@@ -5286,6 +5286,10 @@ assert(loadfile(ROOT .. "/tests/addon/gf030c_tests.lua"))()({ test = test, eq = 
 assert(loadfile(ROOT .. "/tests/addon/gffixi_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
     ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
 
+-- GF-031-A: GF-REVIEW-13 batch 4, 冒險單與團隊規劃 (tests/addon/gf031a_tests.lua).
+assert(loadfile(ROOT .. "/tests/addon/gf031a_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
+    ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
+
 local passed = 0
 for _, t in ipairs(tests) do
     local okRun, err = pcall(t.fn)

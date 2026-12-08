@@ -148,6 +148,21 @@ function Raid.nameKey(n)
     n = ns.shortName(n):gsub("^%s+", ""):gsub("%s+$", "")
     return ns.keyName((n:gsub("-", " ")))
 end
+-- GF-031-A (GF-REVIEW-13 R13-35): a name written 「名字-姓氏」 (the form the
+-- invitation uses, which a system line may echo) cannot be told from
+-- 「名字-伺服器」 by itself, and nameKey cuts it to 「名字」 (shared by everyone
+-- with that first name). The keys to try, most exact first: 「名字 姓氏」 from
+-- 「名字-姓氏[-伺服器]」, then nameKey. A name with a space has only nameKey.
+function Raid.nameKeys(n)
+    local s = ns.str(n):gsub("^%s+", ""):gsub("%s+$", "")
+    local primary = Raid.nameKey(s)
+    if s:find(" ", 1, true) then return { primary } end
+    local first, second = s:match("^([^-]+)-([^-]+)")
+    if not first then return { primary } end
+    local withSurname = ns.keyName(first .. " " .. second)
+    if withSurname == primary then return { primary } end
+    return { withSurname, primary }
+end
 
 local function fn(path)
     local G = ns.GuildAdmin
@@ -168,7 +183,9 @@ function Raid.group()
     if g.raid then
         for i = 1, math.min(Raid.RAID_MAX, g.n) do
             local name = ns.call(GetRaidRosterInfo, i)
-            if type(name) == "string" and name ~= "" then g.names[Raid.nameKey(name)] = true end
+            if type(name) == "string" and name ~= "" then
+                for _, k in ipairs(Raid.nameKeys(name)) do g.names[k] = true end -- GF-031-A (R13-35)
+            end
         end
     else
         for i = 1, 4 do
@@ -176,7 +193,9 @@ function Raid.group()
             if ns.call(UnitExists, u) == true then
                 local name = type(GetUnitName) == "function" and ns.call(GetUnitName, u, true) or nil
                 if type(name) ~= "string" or name == "" then name = ns.call(UnitName, u) end
-                if type(name) == "string" and name ~= "" then g.names[Raid.nameKey(name)] = true end
+                if type(name) == "string" and name ~= "" then
+                    for _, k in ipairs(Raid.nameKeys(name)) do g.names[k] = true end -- GF-031-A (R13-35)
+                end
             end
         end
     end
@@ -307,7 +326,9 @@ function Raid.onSystem(text)
     for _, p in ipairs(patterns()) do
         local name = text:match(p.pat)
         if name then
-            local s = sent[Raid.nameKey(name)]
+            -- GF-031-A (R13-35): 「名字-姓氏」 finds 「名字 姓氏」 first, not everyone called 「名字」.
+            local s
+            for _, k in ipairs(Raid.nameKeys(name)) do if sent[k] then s = sent[k]; break end end
             if not s then return nil end
             if p.what == "confirmed" then s.confirmed = true else s.answer = p.what end
             if Raid.changed then Raid.changed() end
