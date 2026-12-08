@@ -106,8 +106,10 @@ Req.RESULT = {
 }
 
 local stats = { builds = 0, settled = 0, reserved = 0, short = 0, ignored = 0, rejected = 0, healed = 0,
-    pruned = 0, pushed = 0, waited = 0, withdrawn = 0, reverted = 0, adopted = 0, full = 0, failed = 0 }
+    pruned = 0, pushed = 0, waited = 0, withdrawn = 0, reverted = 0, adopted = 0, full = 0, failed = 0,
+    relayed = 0, resent = 0 } -- GF-031-B (R13-11): approvals waiting to come straight from their author; mine sent again
 Req.stats = stats
+local resentAt = {} -- GF-031-B (R13-11): [custodian] = when my KD last went to them (ns.now)
 
 local function S() return ns.Share end
 local function B() return ns.Bank end
@@ -505,7 +507,9 @@ function Req.view()
             for _, e in ipairs(S().decoded(a, "KA") or {}) do allocs[#allocs + 1] = { a = a, e = e } end
         end
         if groups.KD then
-            for _, e in ipairs(S().decoded(a, "KD") or {}) do decs[#decs + 1] = { a = a, e = e } end
+            -- GF-031-B (R13-11): did this KD come straight from its author (or is it mine)?
+            local direct = groups.KD.fromAuthor == true or a == S().selfAuthor()
+            for _, e in ipairs(S().decoded(a, "KD") or {}) do decs[#decs + 1] = { a = a, e = e, direct = direct } end
         end
     end
     -- Allocations: only from the custodian the request names, for this
@@ -536,10 +540,11 @@ function Req.view()
             else
                 stats.ignored = stats.ignored + 1
             end
-        elseif v and x.e.t >= v.created and mayDecide(x.a, v, x.e.t, leaderA) then
+        elseif v and x.a ~= v.req and x.e.t >= v.created and mayDecide(x.a, v, x.e.t, leaderA) then
+            -- GF-031-B (R13-11): never the requester's own (only the buttons kept it out).
             local d = v.decision
             if not d or x.e.t < d.t or (x.e.t == d.t and x.a < d.a) then
-                v.decision = { a = x.a, d = x.e.d, t = x.e.t, reason = x.e.reason }
+                v.decision = { a = x.a, d = x.e.d, t = x.e.t, reason = x.e.reason, direct = x.direct }
             end
         elseif v then
             stats.ignored = stats.ignored + 1
@@ -898,10 +903,18 @@ function Req.settle()
         Req.version = Req.version + 1
         v0 = Req.view()
     end
-    local wait = {}
+    -- GF-031-B (GF-REVIEW-13 R13-11, D-029): an approval is reserved here only
+    -- when its record came straight from the one who approved (a copy only
+    -- relayed may be a forgery under the guild master's name). It stays
+    -- 已核准 to everyone meanwhile; the approver's toolkit sends it to me
+    -- again when I am online (Req.resendMine).
+    local wait, relayed = {}, 0
     for _, v in ipairs(v0.list) do
-        if v.keeper == a and v.provisional and not liveKA(m, v) then wait[#wait + 1] = v end
+        if v.keeper == a and v.provisional and not liveKA(m, v) then
+            if v.decision.direct then wait[#wait + 1] = v else relayed = relayed + 1 end
+        end
     end
+    stats.relayed = relayed
     if #wait == 0 then
         if fixed > 0 then changed() end
         return fixed
@@ -949,6 +962,7 @@ function Req.approve(key)
         if not room(m, "KD", key) then return "records" end
         m.KD[key] = { req = v.req, id = v.id, d = "a", t = math.max(now(), v.created), reason = "" }
         publish("KD")
+        resentAt[v.keeper] = ns.now() -- GF-031-B: it just went out from me
     end
     changed()
     return "approved"
@@ -1214,8 +1228,42 @@ end
 -- merged), settle (custodian), notices, the page.
 ---------------------------------------------------------------------------
 
+-- GF-031-B (R13-11): my approvals the custodian has not reserved yet go to
+-- the custodian again (straight from me) while the custodian is online:
+-- by whisper when we can, else on GUILD; each custodian at most once every
+-- RESEND_GAP. Looked at again a while later while any is left.
+Req.RESEND_GAP, Req.RESEND_CHECK = 300, 120
+local resendTimer = false
+function Req.resendMine()
+    local a = me()
+    if not a then return 0 end
+    local keepers, left = {}, false
+    for _, v in ipairs(Req.view().list) do
+        if v.provisional and v.decision and v.decision.a == a and v.keeper ~= a and not v.alloc then
+            keepers[v.keeper] = true
+            left = true
+        end
+    end
+    local n, t = 0, ns.now()
+    for k in pairs(keepers) do
+        local m = S().memberFor(k)
+        if m and m.online and t - (resentAt[k] or -math.huge) >= Req.RESEND_GAP then
+            if S().sendRecord(a, Req.DEC_GROUP, true, S().targetFor(k)) then
+                resentAt[k] = t
+                n = n + 1; stats.resent = stats.resent + 1
+            end
+        end
+    end
+    if left and not resendTimer then
+        resendTimer = true
+        ns.after(Req.RESEND_CHECK, function() resendTimer = false; Req.resendMine() end)
+    end
+    return n
+end
+
 function Req.run()
     Req.settle()
+    Req.resendMine()
     Req.notifyScan()
     if Req.onChanged then Req.onChanged() end
 end
@@ -1227,7 +1275,8 @@ ns.Share.onUpdate(function(a)
     local parts = {}
     for _, g in ipairs(Req.GROUPS) do
         local rec = S().get(a, g)
-        if rec then parts[#parts + 1] = g .. ":" .. tostring(rec.h) end
+        -- GF-031-B (R13-11): also whether it came straight from its author.
+        if rec then parts[#parts + 1] = g .. ":" .. tostring(rec.h) .. (rec.fromAuthor and "!" or "") end
     end
     local s = table.concat(parts, "|")
     if (sig[a] or "") == s then return end
@@ -1282,6 +1331,8 @@ function Req.diagText()
     local extra = ""
     if stats.adopted > 0 then extra = extra .. string.format("、採用網路上較新的自己紀錄 %d", stats.adopted) end
     if stats.full > 0 then extra = extra .. string.format("、紀錄已滿 %d", stats.full) end
+    if stats.relayed > 0 then extra = extra .. string.format("、等核准者直接送來 %d", stats.relayed) end -- GF-031-B
+    if stats.resent > 0 then extra = extra .. string.format("、核准重送給保管人 %d", stats.resent) end
     if stats.failed > 0 then extra = extra .. string.format("、送不出去 %d（%s）", stats.failed, tostring(Req.lastFailed)) end
     return string.format("申領：%d 筆（進行中 %d、我的 %d、要我處理 %d、已退回 %d、沒收到 %d）｜這次登入：預留 %d、數量不足 %d、退回 %d、重開 %d、不採用的決定 %d、拒收 %d、清除 %d、通知 %d%s",
         #v.list, open, mine, Req.todoCount(), back, nr, stats.reserved, stats.short, stats.withdrawn, stats.reverted,
@@ -1293,6 +1344,7 @@ function Req.resetSession()
     Req.lastFailed = nil
     view, sig = {}, {}
     pendingSettle, notifyPending = false, false
+    resentAt = {} -- GF-031-B
 end
 
 -- The page and 調貨看板 (可申領) are drawn again after a change.

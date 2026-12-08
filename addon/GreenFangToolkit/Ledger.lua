@@ -58,6 +58,10 @@ Ledger.EMPTY_MIN, Ledger.EMPTY_MAX = 8, 12
 -- GF-030-A (R13-9): my own record re-sent this long after someone else sent a
 -- newer, different one under my author while I am logged in (as Share).
 Ledger.HEAL_DELAY = 2
+-- GF-031-B (GF-030-A's gap): the groups whose mergeSelf merges a copy of my
+-- own record entry by entry (no entry of mine is lost to the copy), for a
+-- ledger whose cfg gives no mergeGroups.
+Ledger.MERGE_GROUPS = { orders = { W = true, J = true }, adventure = { T = true, A = true } }
 Ledger.list = {}
 
 local function S() return ns.Share end
@@ -104,7 +108,9 @@ L.__index = L
 -- cfg: id, prefix, burst, refill (messages/second), maxPerSession,
 -- yieldToShare, loginDelay, validAuthor(a), validGroup(g),
 -- validValue(a, g, v), onChange(a, g), selfAuthor(), onCustom(kind, fields,
--- senderM, channel, sender), maxRecords, evict(store) .
+-- senderM, channel, sender), maxRecords, evict(store), mergeSelf(g, v),
+-- mergeGroups (GF-031-B: { [g] = true }, the groups mergeSelf merges;
+-- default Ledger.MERGE_GROUPS[id]) .
 function Ledger.new(cfg)
     local l = setmetatable({ cfg = cfg }, L)
     l.stats = { sent = 0, received = 0, throttled = 0, dropped = 0, queuedMax = 0, capped = 0,
@@ -112,6 +118,7 @@ function Ledger.new(cfg)
         -- me, requests answered, catch-ups asked on GUILD.
         put = 0, whisperIn = 0, answered = 0, guildAsk = 0, heard = 0,
         healed = 0, pushed = 0, -- GF-030-A: forgeries refused (R13-9), authors pushed (R13-5)
+        merged = 0, -- GF-031-B: newer copies of mine from before this login merged, not taken whole
         lastSentAt = 0 } -- GF-001-D25: when a message last went (ns.now; 0 = not yet)
     l:resetSession()
     Ledger.list[#Ledger.list + 1] = l
@@ -630,12 +637,37 @@ end
 -- my own goes out again with a later t, so whoever took it moves back to
 -- mine. One from before this login may be from my other computer: taken as
 -- before (older copies of mine are merged by cfg.mergeSelf, review 3-3).
-local function guardOwn(self, senderA, a, g, t, h)
+-- GF-031-B (the gap GF-030-A left): a newer, different one from before this
+-- login (written while I was away: my other computer, this one before a
+-- crash that lost the save, or someone else with a changed toolkit) is not
+-- taken whole when the group merges (mergeGroups): it is merged into mine
+-- (every entry of both, each field by its own time), and mine goes out
+-- with a later t. What my other computer changed is kept; what a forgery
+-- removed or replaced as a whole is not lost. Entries it adds or changes
+-- with later times are taken (they cannot be told from my own). A group
+-- that does not merge, or nothing of mine here: taken as before.
+local function mergeable(self, g)
+    local m = self.cfg.mergeGroups or Ledger.MERGE_GROUPS[self.cfg.id]
+    return self.cfg.mergeSelf ~= nil and m ~= nil and m[g] == true
+end
+local function guardOwn(self, senderA, a, g, t, h, v)
     local me = self.cfg.selfAuthor and self.cfg.selfAuthor()
     if not me or a ~= me or senderA == a then return false end
-    if not self.sessionStart or t < self.sessionStart then return false end
+    if not self.sessionStart then return false end
     local rec = self:get(a, g)
     if rec and (h == rec.h or t <= rec.t) then return false end
+    if t < self.sessionStart then
+        if not (rec and mergeable(self, g)) then return false end
+        if type(v) ~= "string" or hash(v) ~= h then return false end -- offer refuses it
+        if self.cfg.validValue and not self.cfg.validValue(a, g, v) then return false end
+        self.stats.merged = self.stats.merged + 1
+        ns.after(0, function()
+            local okM, changedM = pcall(self.cfg.mergeSelf, g, v)
+            -- Nothing to take: mine goes out after theirs, so everyone moves back to it.
+            if not (okM and changedM) then self:heal(g, t) end
+        end)
+        return "merged"
+    end
     self.stats.healed = self.stats.healed + 1
     if rec then self:heal(g, t) end
     return true
@@ -661,7 +693,8 @@ function L:heal(g, floor)
 end
 
 local function onValue(self, a, g, t, h, v, channel, senderName, senderA)
-    if guardOwn(self, senderA, a, g, t, h) then return "healed" end
+    local guarded = guardOwn(self, senderA, a, g, t, h, v)
+    if guarded then return guarded == "merged" and "merged" or "healed" end
     local r = self:offer(a, g, t, h, v)
     if r == "new" or r == "confirm" then self.stats.received = self.stats.received + 1 end
     if r == "older" and senderName then self:sendRecord(a, g, senderName) end

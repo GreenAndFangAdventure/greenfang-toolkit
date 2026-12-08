@@ -331,8 +331,11 @@ return function(T)
         local v = O.encodeList({ e })
         local t = now - 1800 -- written on my other computer, before this login
         local msg = "L1~V~" .. A .. "~W~" .. ns.Share.b36(t) .. "~" .. ns.Share.hash(v) .. "~" .. v
-        eq(led:onMessage("GFTKO", msg, "GUILD", NAME_B), "new", "taken as before")
-        eq(led:get(A, "W").t, t, "stored")
+        -- GF-031-B: merged into mine (not taken whole); its order is kept, mine goes out with a later t.
+        eq(led:onMessage("GFTKO", msg, "GUILD", NAME_B), "merged", "taken (merged)")
+        wow.advance(1)
+        eq(#O.listOf(A, "W"), 1, "the order from the other computer is here")
+        ok(led:get(A, "W").t > t, "written again as mine")
         eq(led.stats.healed, 0, "no heal")
     end)
 

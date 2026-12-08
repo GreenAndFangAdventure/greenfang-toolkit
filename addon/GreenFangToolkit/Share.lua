@@ -732,7 +732,15 @@ function Share.offer(a, g, t, h, v, fromAuthor, via)
     if rec then
         if t < rec.t then return "older" end
         if h == rec.h then
-            if t == rec.t then rec.heardAt = ns.now(); return "same" end
+            -- GF-031-B (R13-11): the same value straight from its author: now known
+            -- to be the author's (a 會長 approval the custodian had only relayed).
+            local direct = fromAuthor and not rec.fromAuthor
+            if direct then rec.fromAuthor = true end
+            if t == rec.t then
+                rec.heardAt = ns.now()
+                if direct then changed(a, fromAuthor) end
+                return "same"
+            end
             rec.t, rec.heardAt = t, ns.now()
             changed(a, fromAuthor)
             return "confirm"

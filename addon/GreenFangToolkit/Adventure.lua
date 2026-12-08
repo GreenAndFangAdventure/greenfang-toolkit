@@ -468,8 +468,45 @@ end
 function Adv.offlineFor(a, t)
     t = t or now()
     if Adv.isOnline(a) then offlineSince[a] = nil; return nil end
-    if not offlineSince[a] then offlineSince[a] = t end
+    if not offlineSince[a] then offlineSince[a] = t - (Adv.lastOnlineFloor(a) or 0) end
     return t - offlineSince[a]
+end
+
+-- GF-031-A (GF-REVIEW-13 R13-33): someone already offline when this computer
+-- first looks counts from the guild roster's 「上次上線」 (whole hours: never more
+-- than they really were away), so a member who logged in late does not keep a
+-- leader's ticket open for hours longer than everyone else. Seconds or nil
+-- (no such call in this client, or under an hour). Read once per person, the
+-- first time they are seen offline (one pass over the roster for the GUIDs).
+local rosterRow
+function Adv.lastOnlineFloor(a)
+    if type(GetGuildRosterLastOnline) ~= "function" or type(GetGuildRosterInfo) ~= "function" then return nil end
+    local guid = S().guidOf(a)
+    if not guid then return nil end
+    local function guidAt(i)
+        local ok, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, g = pcall(GetGuildRosterInfo, i)
+        return ok and g or nil
+    end
+    -- The roster's order changes (sorting, people coming online): a row is checked
+    -- before it is used, and the rows are read again once when it moved.
+    for pass = 1, 2 do
+        if not rosterRow or pass == 2 then
+            rosterRow = {}
+            local n = tonumber((ns.call(GetNumGuildMembers))) or 0
+            for i = 1, n do
+                local g = guidAt(i)
+                if type(g) == "string" then rosterRow[g] = i end
+            end
+        end
+        if rosterRow[guid] and guidAt(rosterRow[guid]) == guid then break end
+        if pass == 2 then return nil end
+    end
+    local i = rosterRow[guid]
+    local ok, y, mo, d, h = pcall(GetGuildRosterLastOnline, i)
+    if not ok then return nil end
+    y, mo, d, h = tonumber(y) or 0, tonumber(mo) or 0, tonumber(d) or 0, tonumber(h) or 0
+    local s = (((y * 365 + mo * 30 + d) * 24) + h) * 3600
+    return s > 0 and s or nil
 end
 Adv.offlineSince = offlineSince
 
@@ -546,8 +583,16 @@ function Adv.view(t, leader, actions, opts)
     end
     -- Events.
     local events = {}
+    -- GF-031-A (GF-REVIEW-13 R13-8, D-029): an invitation starts that person over.
+    -- The leader can only invite someone who is not on the ticket (inviteCheck), so
+    -- their own sign-ups from before it are from before a kick (one decision per
+    -- worker: the "i" took the "k"'s place) or crossed it on the way. They count no
+    -- more: the person answers the invitation (接受) and joins at that time.
+    -- Nothing new on the wire (tk.decisions keeps one per worker).
+    local invitedAt = {}
     for _, d in ipairs(Adv.decodeDecisions(t.dc)) do
         events[#events + 1] = { t = d.t, a = d.a, kind = d.k == "k" and "kick" or d.k == "p" and "approve" or "invite" }
+        if d.k == "i" then invitedAt[d.a] = d.t end
     end
     local roles = {}
     local detected = {} -- [a] = the earliest auto completion that author saw (R-16.24)
@@ -562,11 +607,13 @@ function Adv.view(t, leader, actions, opts)
             local gone = sx and not any -- every slot it named was removed (R-16.4)
             -- A withdrawn or refused entry keeps when it started (ap, ak), so the
             -- replay still knows the seat was taken in between (R-6.5 refill).
-            if (e.ac == "wd" or e.ac == "ir") and e.ap and e.ak and not gone then
+            local before = invitedAt[a]
+            if (e.ac == "wd" or e.ac == "ir") and e.ap and e.ak and not gone and not (before and e.ap < before) then
                 local start = ({ ap = "apply", ia = "accept" })[e.ak]
                 if start then events[#events + 1] = { t = e.ap, a = a, kind = start, main = e.ro, alt = e.rb, sx = sx } end
             end
-            if kind and e.at and not (gone and (kind == "apply" or kind == "accept")) then
+            if kind and e.at and not (gone and (kind == "apply" or kind == "accept"))
+                and not (before and e.at < before and (kind == "apply" or kind == "accept")) then
                 events[#events + 1] = { t = e.at, a = a, kind = kind, main = e.ro, alt = e.rb, sx = sx, wr = e.wr }
             end
         end
@@ -648,6 +695,9 @@ function Adv.view(t, leader, actions, opts)
                 local consent = v.mode == "c" and (not t.mc or e.t >= t.mc)
                 if consent and not invited[e.a] then status[e.a] = { s = "pending", at = e.t }
                 else admit(e.a, e) end
+                -- GF-031-A (R13-21): invited and signed up by themselves: on the ticket
+                -- now, no longer shown 受邀請 (接受 would only move their time back).
+                invited[e.a] = nil
             end
         elseif e.kind == "approve" then
             if status[e.a] and status[e.a].s == "pending" then admit(e.a, { t = status[e.a].at, main = roles[e.a].main, alt = roles[e.a].alt }) end
@@ -819,6 +869,17 @@ function Adv.view(t, leader, actions, opts)
     return v
 end
 
+-- GF-031-A (GF-REVIEW-13 R13-10, D-029 防冒名「只擋明顯的」): a game ticket id is
+-- "a" (0.12.0 before GF-002-B: "g") + Share.hash(leader) + "." + time + seq, the
+-- same since the first version with tickets (Share.authorOf has not changed).
+-- When two authors carry the same id, the one whose hash is in the id leads it;
+-- an id nobody else carries is taken as before (website / Discord ids later).
+function Adv.idOwner(id, a)
+    if type(id) ~= "string" or type(a) ~= "string" then return false end
+    local h = id:match("^[ag]([0-9a-z]+)%.")
+    return h ~= nil and h == S().hash(a)
+end
+
 -- Every ticket: { [id] = view }, cached until the ledger changes or a minute passes.
 function Adv.all()
     local t = now()
@@ -833,9 +894,14 @@ function Adv.all()
     end
     local views = {}
     for _, a in ipairs(led:authors()) do
-        local off = Adv.offlineFor(a, t)
-        for _, e in ipairs(listOf(a, "T")) do
-            views[e.id] = Adv.view(e, a, actionsBy[e.id], { now = t, offline = off, online = Adv.isOnline })
+        local list = listOf(a, "T")
+        local off = #list > 0 and Adv.offlineFor(a, t) or nil
+        for _, e in ipairs(list) do
+            -- GF-031-A (R13-10): two leaders with one id: the one the id names wins.
+            local had = views[e.id]
+            if not (had and Adv.idOwner(e.id, had.leader) and not Adv.idOwner(e.id, a)) then
+                views[e.id] = Adv.view(e, a, actionsBy[e.id], { now = t, offline = off, online = Adv.isOnline })
+            end
         end
     end
     cache.version, cache.views, cache.at = led.version, views, t
@@ -1114,6 +1180,21 @@ function Adv.open(o)
     local open = 0
     for _, e in ipairs(mine) do if e.st ~= "x" and e.st ~= "c" then open = open + 1 end end
     if open >= Adv.MAX_TICKETS then return nil, "too-many" end
+    -- GF-031-A (GF-REVIEW-13 R13-34): the record holds at most MAX_TICKETS entries,
+    -- ended ones (kept a day) included: the oldest ended ones leave early to make
+    -- room (as the 1-day pruning would), so the new ticket is never refused for them.
+    if #mine >= Adv.MAX_TICKETS then
+        local ended = {}
+        for i, e in ipairs(mine) do if e.st == "x" or e.st == "c" then ended[#ended + 1] = { i = i, sa = e.sa or 0 } end end
+        table.sort(ended, function(x, y) if x.sa ~= y.sa then return x.sa < y.sa end return x.i < y.i end)
+        local drop = {}
+        for k = 1, #mine - Adv.MAX_TICKETS + 1 do if ended[k] then drop[ended[k].i] = true end end
+        local kept = {}
+        for i, e in ipairs(mine) do
+            if drop[i] then Adv.part().reopen[e.id] = nil; Adv.markGone({ e.id }) else kept[#kept + 1] = e end
+        end
+        mine = kept
+    end
     if not o.dungeon and not (o.quests and #o.quests > 0) and not Adv.cleanZone(o.zone) then return nil, "no-destination" end
     local t = now()
     local slots, why = Adv.cleanSlots(o, t)
@@ -1228,7 +1309,18 @@ function Adv.leader(id, action, arg, extra)
         if not Adv.invitedNow(v, arg) then return false, "not-invited" end
         local kept = {}
         for _, d in ipairs(Adv.decodeDecisions(e.dc)) do
-            if not (d.a == arg and d.k == "i") then kept[#kept + 1] = d end
+            if not (d.a == arg and d.k == "i") then kept[#kept + 1] = d
+            else
+                -- GF-031-A (R13-8): their own sign-up from before the invitation (they
+                -- were kicked, then invited) must not count again once the invitation
+                -- goes: the kick stays, at the invitation's time.
+                for _, x in ipairs(listOf(arg, "A")) do
+                    if x.id == id and (x.ac == "ap" or x.ac == "ia") and (x.at or 0) < d.t then
+                        kept[#kept + 1] = { a = arg, k = "k", t = d.t }
+                        break
+                    end
+                end
+            end
         end
         e.dc = Adv.encodeDecisions(kept)
         local iv = Adv.decodePairs(e.iv)
@@ -1880,6 +1972,7 @@ function Adv.forget(id)
     if not e or not (e.st == "x") then return false end
     table.remove(mine, i)
     Adv.part().reopen[id] = nil
+    Adv.markGone({ id }) -- GF-031-A (R13-7)
     events("onReopen", id) -- GF-013: the UI's 重開 put a new ticket up just before
     return save("T", mine)
 end
@@ -1895,6 +1988,7 @@ function Adv.deleteTicket(id)
     local people = v and (#v.members + #v.waitlist + #v.pending + #v.invited) > 0
     Adv.removeLog(id)
     Adv.markRemoved(id, "owner")
+    Adv.markGone({ id }) -- GF-031-A (R13-7): also ids markRemoved leaves out
     Adv.part().reopen[id] = nil
     if v and not v.closed and people then
         e.st, e.sa, e.rs = "x", now(), "manual"
@@ -1913,13 +2007,15 @@ function Adv.clearEnded()
     local my = me()
     if not my then return 0, 0 end
     local views = Adv.all()
-    local mine, kept, n = listOf(my, "T"), {}, 0
+    local mine, kept, n, gone = listOf(my, "T"), {}, 0, {} -- GF-031-A (R13-7): gone
     for _, e in ipairs(mine) do
         local v = views[e.id]
-        if e.st == "x" or e.st == "c" or (v and v.closed) then n = n + 1; Adv.part().reopen[e.id] = nil
+        if e.st == "x" or e.st == "c" or (v and v.closed) then
+            n = n + 1; Adv.part().reopen[e.id] = nil
+            gone[#gone + 1] = e.id
         else kept[#kept + 1] = e end
     end
-    if n > 0 then save("T", kept) end
+    if n > 0 then Adv.markGone(gone); save("T", kept) end
     local acts, keptA = listOf(my, "A"), {}
     for _, e in ipairs(acts) do
         local v = views[e.id]
@@ -1969,6 +2065,55 @@ function Adv.markRemoved(id, why)
     Adv.pruneRemoved(map)
 end
 
+-- GF-031-A (R13-7): tickets that left my record on this computer without 刪除
+-- (清除已結束, the 1-day pruning, 重開, room for a new ticket), so an older copy
+-- from my other computer does not bring them back. Only on this computer, never
+-- uploaded. db.adventure.gone[<author>] = { [<id>] = at }, 30 days, at most 200.
+Adv.GONE_MAX = 200
+function Adv.myGone()
+    local o = Adv.local_()
+    local a = me()
+    if not a then return {} end
+    if type(o.gone) ~= "table" then o.gone = {} end
+    if type(o.gone[a]) ~= "table" then o.gone[a] = {} end
+    return o.gone[a]
+end
+function Adv.markGone(ids, t)
+    if not me() then return end
+    t = t or now()
+    local map = Adv.myGone()
+    for _, id in ipairs(ids) do map[id] = t end
+    local list = {}
+    for id, at in pairs(map) do
+        if type(at) ~= "number" or t - at >= Adv.LOG_DAYS * 86400 then map[id] = nil else list[#list + 1] = { id = id, at = at } end
+    end
+    if #list > Adv.GONE_MAX then
+        table.sort(list, function(x, y) if x.at ~= y.at then return x.at > y.at end return x.id < y.id end)
+        for i = Adv.GONE_MAX + 1, #list do map[list[i].id] = nil end
+    end
+end
+
+-- GF-031-A (GF-REVIEW-13 R13-7): an entry of an older copy of mine that this
+-- computer does not have is not brought back when it left on purpose:
+--   T  a ticket I deleted (刪除: removed list, or hidden as deleted), any ended
+--      ticket (清除已結束, the 1-day pruning, 重開 took its place: an ended
+--      ticket only shows for a day, so one more copy of it is not worth sending),
+--      and one whose time is over by now;
+--   A  my sign-up on a ticket that has ended, or that is gone after a day.
+-- Entries both copies have merge as before. Only this computer's rule (nothing
+-- on the wire); going back to the old code brings the old behaviour back.
+function Adv.mergeSkip(g, e, t, views)
+    if g == "T" then
+        if Adv.myRemoved()[e.id] or Adv.part().deleted[e.id] or Adv.myGone()[e.id] then return true end
+        if e.st == "x" or e.st == "c" then return true end
+        local ok, v = pcall(Adv.view, e, me(), nil, { now = t })
+        return ok and v and v.closed or false
+    end
+    local v = views and views[e.id]
+    if v then return v.closed == true end
+    return t - (e.at or t) >= Adv.KEEP_CLOSED
+end
+
 -- Another computer of mine wrote an older copy: merge by id (later sa / at wins).
 -- GF-016-T (T6): tickets compare their revision first (absent = 0), then sa. Two
 -- different copies at the same revision: the later sa (then the larger text) wins
@@ -1981,10 +2126,13 @@ function Adv.mergeSelf(g, v)
     local byId = {}
     for i, e in ipairs(mine) do byId[e.id] = i end
     local changed = false
+    local t = now()
+    local views = g == "A" and Adv.all() or nil
     for _, e in ipairs(incoming) do
         local i = byId[e.id]
         local tIn, tMine = e.sa or e.at or 0, i and (mine[i].sa or mine[i].at or 0) or -1
-        if not i then mine[#mine + 1] = e; changed = true
+        if not i and Adv.mergeSkip(g, e, t, views) then -- GF-031-A (R13-7): gone here on purpose
+        elseif not i then mine[#mine + 1] = e; changed = true
         elseif g == "T" then
             local m = mine[i]
             local rIn, rMine = e.rv or 0, m.rv or 0
@@ -2043,7 +2191,14 @@ end
 -- Only when I have tickets (no empty tables in the save file otherwise).
 function Adv.onLogout()
     if #listOf(me(), "T") == 0 and not (ns.db and type(ns.db.adventure) == "table") then return end
-    Adv.local_().logoutAt = now()
+    local o, t, a = Adv.local_(), now(), me()
+    o.logoutAt = t -- what an older version reads
+    -- GF-031-A (GF-REVIEW-13 R13-24): the save file is shared by every character of
+    -- the account, so each one keeps its own time (logoutBy[<author>]).
+    if a then
+        if type(o.logoutBy) ~= "table" then o.logoutBy = {} end
+        o.logoutBy[a] = t
+    end
 end
 
 -- Login: my open tickets that should have closed while I was away close now;
@@ -2051,7 +2206,14 @@ end
 function Adv.onLogin()
     if not (ns.db and type(ns.db.adventure) == "table") then return 0 end
     local o = Adv.local_()
-    local away = o.logoutAt and (now() - o.logoutAt) or 0
+    local a = me()
+    -- GF-031-A (R13-24): my own logout time; logoutAt only when no character has one
+    -- yet (saved by an older version: it was this account's last logout).
+    local by = type(o.logoutBy) == "table" and o.logoutBy or nil
+    local at
+    if by then at = a and tonumber(by[a]) or nil else at = tonumber(o.logoutAt) end
+    local away = at and (now() - at) or 0
+    if by and a then by[a] = nil; if next(by) == nil then o.logoutBy = nil end end
     o.logoutAt = nil
     if away < Adv.OFFLINE_CLOSE then return 0 end
     local mine = listOf(me(), "T")
@@ -2093,7 +2255,7 @@ function Adv.maintain()
     -- R-16.24 / R-17.3: the window may have opened while I was inside or grouped.
     pcall(Adv.checkAuto)
     local mine = listOf(me(), "T")
-    local kept, dirty = {}, false
+    local kept, dirty, pruned = {}, false, {}
     local before = Adv.all()
     for _, e in ipairs(mine) do
         local v = before[e.id]
@@ -2114,9 +2276,10 @@ function Adv.maintain()
                 dirty = true
             elseif v.state == "ended" then e.st, e.sa, e.rs = "x", v.closedAt, "time"; dirty = true end
         end
-        if (e.st == "x" or e.st == "c") and t - (e.sa or t) >= Adv.KEEP_CLOSED then dirty = true
+        if (e.st == "x" or e.st == "c") and t - (e.sa or t) >= Adv.KEEP_CLOSED then dirty = true; pruned[#pruned + 1] = e.id
         else kept[#kept + 1] = e end
     end
+    if #pruned > 0 then Adv.markGone(pruned, t) end -- GF-031-A (R13-7)
     if dirty then save("T", kept) end
     -- My actions on tickets that are gone.
     local views = Adv.all()
@@ -2157,6 +2320,8 @@ function Adv.maintain()
     -- GF-013: the background event record looks at every ticket I lead or joined
     -- (成團 / 過期 / 未成行 happen by themselves, not by a click).
     events("observeAll", Adv.all(), t)
+    -- GF-031-A (R13-23, R13-36): the raid plans' upkeep rides on this minute too.
+    if ns.RaidPlan and ns.RaidPlan.maintain then pcall(ns.RaidPlan.maintain) end
     -- GF-014-05: the time notices (開打提醒, 待定案, 過期 / 未成行) are seen here,
     -- on the existing once-a-minute maintenance (Init.lua), not on a timer of their own.
     Adv.notifySoon()
@@ -3125,6 +3290,7 @@ function Adv.resetSession()
     rowsCache, workersCache = {}, {}
     localRev = localRev + 1
     for k in pairs(offlineSince) do offlineSince[k] = nil end
+    rosterRow = nil -- GF-031-A (R13-33)
     inviteQueue = {}
     here = nil
     Adv.resetEdges()
