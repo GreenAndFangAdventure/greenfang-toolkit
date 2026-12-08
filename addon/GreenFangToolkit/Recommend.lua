@@ -181,12 +181,43 @@ function R.trim(e, t)
     return #keep ~= before
 end
 
+-- GF-031-B (GF-REVIEW-13 R13-29): the log is kept by character, but each
+-- entry belongs to the guild it was made in (gk = Sync.guildKey, local only,
+-- never on the wire): only the current guild's go out and are shown, so a
+-- character that changed guilds does not send the old guild's order ids
+-- and members to the new one. An entry from before (no gk) belongs to the
+-- current guild when its other side is on this guild's roster (it is then
+-- marked); while the roster is not read yet it is used as before.
+local function guildNow()
+    return ns.Sync and ns.Sync.guildKey and ns.Sync.guildKey() or nil
+end
+function R.guildLog(e)
+    local out = {}
+    if not e then return out end
+    local key = guildNow()
+    if not key then return out end
+    local roster = ns.Roster and ns.Roster.current() ~= nil
+    for _, x in ipairs(e.log) do
+        if x.gk == key then
+            out[#out + 1] = x
+        elseif x.gk == nil then
+            if not roster then
+                out[#out + 1] = x
+            elseif S().memberFor(x.other) then
+                x.gk = key
+                out[#out + 1] = x
+            end
+        end
+    end
+    return out
+end
+
 -- The own value for the share group (nil = not taking part).
 function R.ownValue()
     local e = R.own()
     if not e or e.optOut then return nil end
     R.trim(e)
-    return R.encode({ entries = e.log })
+    return R.encode({ entries = R.guildLog(e) })
 end
 
 ---------------------------------------------------------------------------
@@ -226,7 +257,7 @@ local function addDeal(e, v, self)
     local other, role = R.sideOf(v, self)
     if not (other and goodOrder(v.id) and goodId(other)) then return false end
     e.log[#e.log + 1] = { id = v.id, other = other, role = role, dealt = math.floor(v.closedAt or v.since or now()),
-        item = tonumber(v.item) }
+        item = tonumber(v.item), gk = guildNow() } -- GF-031-B (R13-29)
     return true
 end
 
@@ -367,8 +398,9 @@ local function logOf(a, self)
         local e = R.own()
         if not e or e.optOut then return nil end
         local byId = {}
-        for _, x in ipairs(e.log) do byId[x.id] = x end
-        return { entries = e.log, byId = byId }
+        local list = R.guildLog(e) -- GF-031-B (R13-29)
+        for _, x in ipairs(list) do byId[x.id] = x end
+        return { entries = list, byId = byId }
     end
     return S().decoded(a, R.GROUP)
 end
@@ -537,7 +569,7 @@ function R.entries()
     local self = me()
     local counted = {}
     for _, d in ipairs(build().deals[self] or {}) do counted[d.id] = d end
-    for _, x in ipairs(e.log) do
+    for _, x in ipairs(R.guildLog(e)) do -- GF-031-B (R13-29)
         local d = counted[x.id]
         local m = memberOf(x.other)
         out[#out + 1] = { id = x.id, other = x.other, name = m and (ns.UI and ns.UI.displayName and ns.UI.displayName(m.name) or ns.shortName(m.name)) or "（已離開公會）",
@@ -739,6 +771,6 @@ end
 function R.diagText()
     local c = build()
     local e = R.own()
-    local mine = (e and e.optOut) and R.TEXT.optOut or string.format("我的成交紀錄 %d 筆", e and #e.log or 0)
+    local mine = (e and e.optOut) and R.TEXT.optOut or string.format("我的成交紀錄 %d 筆", #R.guildLog(e))
     return string.format("推薦：%s｜收到會友成交紀錄 %d 份", mine, math.max(0, c.logs - ((e and not e.optOut) and 1 or 0)))
 end

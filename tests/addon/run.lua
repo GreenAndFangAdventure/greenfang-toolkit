@@ -5290,6 +5290,10 @@ assert(loadfile(ROOT .. "/tests/addon/gffixi_tests.lua"))()({ test = test, eq = 
 assert(loadfile(ROOT .. "/tests/addon/gf031a_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
     ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
 
+-- GF-031-B: GF-REVIEW-13 第 5 批 防冒名＋零星 (tests/addon/gf031b_tests.lua).
+assert(loadfile(ROOT .. "/tests/addon/gf031b_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
+    ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
+
 local passed = 0
 for _, t in ipairs(tests) do
     local okRun, err = pcall(t.fn)

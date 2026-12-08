@@ -253,29 +253,130 @@ local function listOf(a, g)
 end
 Orders.listOf = listOf
 
--- Review 3-3: another computer of mine wrote an older copy (by time) of my
--- W or J that we did not have. Merge it: every id from both, the entry with
--- the later state time (sa) wins; then write it as ours again.
+-- GF-031-B (GF-REVIEW-13 R13-7, 委託): one entry merged field by field. The
+-- entry with the later state time (sa) is the base; what changes without a
+-- new sa comes by its own time: W 退回 (rt, with its count gt), the lock
+-- (lk by lt), the answer to a proposal (xa / xd by xs, with the price and
+-- materials an agree wrote), the count (gt, the larger); J the count (gv by
+-- gs, else the larger), the proposal (xp / xm / xr by xt). 已付款 (pd) is
+-- kept when either copy has it (a 改回未付款 on one computer can come back
+-- from the other's older copy: two computers and a take-back, rare).
+function Orders.mergeEntry(g, m, e)
+    local base, other = m, e
+    if (e.sa or 0) > (m.sa or 0) then base, other = e, m end
+    local out = ns.copy(base)
+    if g == "W" then
+        local rb, ro = out.rt or 0, other.rt or 0
+        if ro > rb then out.rt, out.gt = other.rt, other.gt
+        elseif ro == rb and (other.gt or 0) > (out.gt or 0) then out.gt = other.gt end
+        if (other.lt or 0) > (out.lt or 0) then out.lk, out.lt = other.lk, other.lt end
+        if (other.xs or 0) > (out.xs or 0) then
+            out.xa, out.xd, out.xs = other.xa, other.xd, other.xs
+            if other.xa then out.pr, out.fe, out.m = other.pr, other.fe, other.m end
+        end
+    else
+        local gb, go = out.gs or 0, other.gs or 0
+        if go > gb then out.gs, out.gv = other.gs, other.gv
+        elseif go == gb and (other.gv or 0) > (out.gv or 0) then out.gv = other.gv end
+        if (other.xt or 0) > (out.xt or 0) then out.xp, out.xm, out.xr, out.xt = other.xp, other.xm, other.xr, other.xt end
+    end
+    if other.pd == "1" then out.pd = "1" end
+    return out
+end
+
+-- GF-031-B (R13-7): an entry of an older copy that I do not hold any more
+-- was taken off on purpose: moved to my history, or closed long enough ago
+-- that maintain() would have moved it (W: 7 days after its close; J: the
+-- order closed and past its keep time, or gone for 30 days). It does not
+-- come back.
+local function droppedOnPurpose(g, e, t)
+    local o = ns.db and type(ns.db.orders) == "table" and ns.db.orders or nil
+    local key = ns.Data and ns.Data.player and ns.Data.player().guid
+    local h = o and type(o.history) == "table" and key and o.history[key]
+    if type(h) == "table" then
+        for _, x in ipairs(h) do if type(x) == "table" and x.id == e.id then return true end end
+    end
+    if g == "W" then
+        return (e.st == "x" or e.st == "d") and t - (e.sa or t) >= Orders.KEEP_CLOSED
+    end
+    local v = Orders.all()[e.id]
+    if v then return (v.state == "deal" or v.state == "cancel") and Orders.keepUntil(v) <= t end
+    return t - (e.sa or t) >= 30 * Orders.DAY
+end
+
+-- Review 3-3: another computer of mine wrote a copy of my W or J that differs
+-- from ours (an older one; GF-031-B: or a newer one from before this login,
+-- Ledger guardOwn). Merge it: every id from both (GF-031-B R13-7: not one I
+-- took off on purpose), each entry field by field (mergeEntry); then write
+-- it as ours again. Returns true when ours changed.
 function Orders.mergeSelf(g, v)
     if g ~= "W" and g ~= "J" then return false end
     local incoming = Orders.decodeList(v)
     if not incoming then return false end
     local me = S().selfAuthor()
     local mine = listOf(me, g)
-    local byId = {}
-    for _, e in ipairs(mine) do byId[e.id] = e end
+    local at = {}
+    for i, e in ipairs(mine) do at[e.id] = i end
+    local t = now()
     local changed = false
     for _, e in ipairs(incoming) do
-        local m = byId[e.id]
-        if not m or (e.sa or 0) > (m.sa or 0) then
-            if m then for i, x in ipairs(mine) do if x.id == e.id then mine[i] = e end end
-            else mine[#mine + 1] = e end
-            byId[e.id] = e
+        local i = at[e.id]
+        if i then
+            local merged = Orders.mergeEntry(g, mine[i], e)
+            if Orders.encodeEntry(merged) ~= Orders.encodeEntry(mine[i]) then mine[i] = merged; changed = true end
+        elseif not (g == "W" and not Orders.ownsId(me, e.id)) and not droppedOnPurpose(g, e, t) then
+            mine[#mine + 1] = e
+            at[e.id] = #mine
             changed = true
         end
     end
     if changed then led:put(g, Orders.encodeList(mine)) end
     return changed
+end
+
+-- GF-031-B (GF-REVIEW-13 R13-10): a game order's id names its customer:
+-- "g" .. Share.hash(author) .. "." (newId, 0.11.0 and later; the first
+-- 0.11.0 build, never released, wrote the author id itself: still taken).
+-- A "g" id that names another author holding records here is not a's
+-- order: not used, so a copy with the same id cannot take the order over.
+-- An id naming nobody known is left as it is (nothing to take over; older
+-- test data). Other ids (web "w", checked with M) are not checked here.
+local owners = { version = -1 }
+local function ownerOf(p)
+    if owners.version ~= led.version then
+        local by = {}
+        for _, x in ipairs(led:authors()) do by[S().hash(x)] = x; by[x] = x end
+        owners = { version = led.version, by = by }
+    end
+    return owners.by[p]
+end
+function Orders.ownsId(a, id)
+    if type(id) ~= "string" or id:sub(1, 1) ~= "g" then return true end
+    local p = id:match("^g([^%.]*)%.")
+    if not p then return true end
+    if type(a) == "string" and (p == S().hash(a) or p == a) then return true end
+    return ownerOf(p) == nil
+end
+
+-- GF-031-B (GF-REVIEW-13 R13-12): the two times of a crafter's J that decide
+-- an order against the customer are used only when they can be true: the
+-- accept (ac) that makes the earliest crafter of a guild order, and the
+-- delivery (dt) and close (sa) of the crafter's 14-day close. Not before the
+-- order was made (cr, CR_SLACK for clocks; a web order's cr comes from the
+-- website: FUTURE) and not after the time of the record they came in
+-- (+ FUTURE, as the ledger allows; a test build's own shift on top). An
+-- accept at 0 or a 14-day close dated before the order or ahead is left
+-- out; honest data always fits. Orders.view gets the records' times (recT).
+Orders.CR_SLACK = 60
+function Orders.timeLow(w)
+    local lo = (w and w.cr) or 0
+    if w and w.src ~= nil and w.src ~= "g" then return lo - ns.Ledger.FUTURE end
+    return lo - Orders.CR_SLACK
+end
+function Orders.timeHigh(recT, a, shift)
+    local t = recT and a and recT[a]
+    if not t then return math.huge end
+    return t + ns.Ledger.FUTURE + math.max(0, shift or 0)
 end
 
 ---------------------------------------------------------------------------
@@ -408,7 +509,9 @@ function Orders.guidLess(x, y)
 end
 local function authorLess(x, y) return Orders.guidLess(S().guidOf(x), S().guidOf(y)) end
 
-function Orders.view(w, jobs, cust, web)
+-- recT (GF-031-B R13-12): { [crafter] = the time of their J record, shift },
+-- given by Orders.all(); nil = times not checked (a pure merge, as before).
+function Orders.view(w, jobs, cust, web, recT)
     local v = {
         id = w.id, customer = cust, src = w.src or "g", created = w.cr or 0, recipe = w.rc, item = w.it,
         skill = w.sk, qty = math.max(1, w.q or 1), mats = Orders.decodeMats(w.m), fee = w.fe or 0,
@@ -439,8 +542,11 @@ function Orders.view(w, jobs, cust, web)
         else
             local after = dropped and (lockedJob.sa or 0) or nil
             local best
+            local lo = recT and Orders.timeLow(w) or -math.huge
             for a, j in pairs(jobs) do
-                if (j.st == "a" or j.st == "d" or j.st == "m" or j.st == "c") and j.ac and (not after or j.ac > after) then
+                -- GF-031-B (R13-12): an accept that cannot be true does not count.
+                if (j.st == "a" or j.st == "d" or j.st == "m" or j.st == "c") and j.ac and (not after or j.ac > after)
+                    and j.ac >= lo and j.ac <= Orders.timeHigh(recT, a, recT and recT.shift) then
                     if not best or j.ac < best.ac or (j.ac == best.ac and authorLess(a, best.a)) then best = { a = a, ac = j.ac } end
                 end
             end
@@ -491,8 +597,10 @@ function Orders.view(w, jobs, cust, web)
     end
     -- v1.4a: valid only when closedAt - deliveredAt >= 14 days and the last
     -- return (returnedAt) is not after the delivery.
+    -- GF-031-B (R13-12): delivered not before the order, closed not after its record.
     if job and job.st == "c" and job.dt and (job.sa or 0) - job.dt >= Orders.CRAFTER_CLOSE
-        and not (returnedAt > job.dt) then
+        and not (returnedAt > job.dt)
+        and not (recT and (job.dt < Orders.timeLow(w) or (job.sa or 0) > Orders.timeHigh(recT, crafter, recT.shift))) then
         closes[#closes + 1] = { close = "deal", by = "crafter", how = "timeout", at = job.sa or 0 }
     end
     if #closes > 0 then
@@ -531,13 +639,16 @@ end
 -- orders) change.
 function Orders.all()
     if cache.version == led.version and cache.testVersion == Orders.testVersion and cache.views then return cache.views end
-    local jobsBy = {}
+    local jobsBy, recT = {}, {}
     for _, a in ipairs(led:authors()) do
+        local rec = led:get(a, "J")
+        recT[a] = rec and rec.t
         for _, j in ipairs(listOf(a, "J")) do
             jobsBy[j.id] = jobsBy[j.id] or {}
             jobsBy[j.id][a] = j
         end
     end
+    recT.shift = now() - S().serverNow() -- GF-031-B (R13-12): a test build's clock shift
     local views = {}
     for _, a in ipairs(led:authors()) do
         -- GF-006-C: M = the website's copy of a web order. The customer's own
@@ -547,14 +658,17 @@ function Orders.all()
         for _, m in ipairs(listOf(a, "M")) do web[m.id] = m end
         local seen = {}
         for _, w in ipairs(listOf(a, "W")) do
-            seen[w.id] = true
-            views[w.id] = Orders.view(w, jobsBy[w.id], a, web[w.id])
+            -- GF-031-B (R13-10): only an order whose id is this customer's.
+            if Orders.ownsId(a, w.id) then
+                seen[w.id] = true
+                views[w.id] = Orders.view(w, jobsBy[w.id], a, web[w.id], recT)
+            end
         end
         for id, m in pairs(web) do
             if not seen[id] then
                 local base = ns.copy(m)
                 if base.st == "x" then base.st, base.sa = "o", base.cr end
-                views[id] = Orders.view(base, jobsBy[id], a, m)
+                views[id] = Orders.view(base, jobsBy[id], a, m, recT)
             end
         end
     end
@@ -1525,7 +1639,8 @@ function Orders.craftingFor(a)
     local wrec, jrec = led:get(a, "W"), led:get(a, "J")
     for _, e in ipairs(wrec and Orders.decodeList(wrec.v) or {}) do
         -- GF-UI-B: a test order is never in the ledger; never uploaded either way.
-        if validId(e.id) and not Orders.isTestId(e.id) then
+        -- GF-031-B (R13-10): not an order whose id is someone else's.
+        if validId(e.id) and not Orders.isTestId(e.id) and Orders.ownsId(a, e.id) then
             local closed = e.st == "d" or e.st == "x"
             entries[#entries + 1] = { id = e.id, w = e, closed = closed, at = closed and (e.sa or 0) or (e.cr or 0) }
         end
