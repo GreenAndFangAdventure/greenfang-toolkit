@@ -242,6 +242,13 @@ UI.SEARCH_W, UI.KIND_W, UI.SCOPE_W, UI.GROUP_W = 150, 96, 130, 170
 UI.FILTER_X = { searchLabel = 22, search = 66, kindLabel = 232, kind = 276, scopeLabel = 388, scope = 432,
     groupLabel = 578, group = 634 }
 UI.GROUP_X = UI.FILTER_X.groupLabel -- (old name) 收集組's label
+-- GF-FIX-I (owner 2026-12-07): 類別 after 收集組 on 調貨看板; on 我的刊登
+-- (no 範圍, no 收集組) it takes 範圍's place.
+UI.CLASS_W = 130
+UI.FILTER_X.classLabel, UI.FILTER_X.class = 822, 866
+UI.FILTER_X.mineClassLabel, UI.FILTER_X.mineClass = UI.FILTER_X.scopeLabel, UI.FILTER_X.scope
+UI.OTHER_CLASS = -1 -- items whose class is not known (yet): 其他
+UI.UNKNOWN_AGAIN = 2 -- seconds: a list with a class not loaded yet is built again after this
 UI.KIND_ITEMS = {
     guild = { { value = "all", text = "全部" }, { value = "need", text = "徵求" }, { value = "offer", text = "供應" },
         { value = "stock", text = "黑箱" } },
@@ -261,6 +268,7 @@ UI.filterStats = { built = 0, hits = 0, base = 0 }
 
 local panel, tabs, statePanel, autoBox, manualBox, postButton, header, detailHeader
 local groupLabel, groupButton
+local classLabel, classButton
 local rows, detailRows = {}, {}
 local detail = {}
 local state = { tab = "guild", offset = 0, selected = nil, items = {}, base = {}, group = nil,
@@ -691,7 +699,13 @@ function UI.kindPass(e, kind)
     return e.direction == kind
 end
 -- Does a row pass the filters f = { search, kind, scope, group } on tab?
+local unknownSeen = false -- a row's class not loaded yet (UI.filteredItems builds again later)
 function UI.rowPass(d, f, tab, rule)
+    if f.classes then
+        local c, unknown = UI.classOf(d.itemID)
+        if unknown then unknownSeen = true end
+        if not f.classes[c] then return false end
+    end
     if tab == "mine" then
         local l = d.listing
         if f.kind ~= "all" and (not l or l.direction ~= f.kind) then return false end
@@ -724,21 +738,26 @@ function UI.filterRows(base, f, tab, rule)
 end
 function UI.filtersOn()
     local f = state.filter
-    return f.search ~= "" or f.kind ~= "all" or (state.tab ~= "mine" and (f.scope ~= "all" or state.group ~= nil))
+    return f.search ~= "" or f.kind ~= "all" or f.classes ~= nil
+        or (state.tab ~= "mine" and (f.scope ~= "all" or state.group ~= nil))
 end
 -- The filtered rows of the page, kept until the rows or a filter change.
 local filtered = {}
 function UI.filteredItems()
     local f = state.filter
     local rule = state.tab ~= "mine" and UI.groupRule() or nil
-    local key = table.concat({ state.tab, f.search, f.kind, state.tab == "mine" and "all" or f.scope, tostring(rule and rule.collectionID) }, "\2")
-    if filtered.base == state.base and filtered.key == key then
+    local key = table.concat({ state.tab, f.search, f.kind, state.tab == "mine" and "all" or f.scope, tostring(rule and rule.collectionID),
+        UI.classKey(f.classes) }, "\2")
+    if filtered.base == state.base and filtered.key == key
+        and (not filtered.at or ns.now() - filtered.at < UI.UNKNOWN_AGAIN) then
         UI.filterStats.hits = UI.filterStats.hits + 1
         return filtered.out
     end
     UI.filterStats.built = UI.filterStats.built + 1
+    unknownSeen = false
     local out = UI.filtersOn() and UI.filterRows(state.base, f, state.tab, rule) or state.base
     filtered.base, filtered.key, filtered.out = state.base, key, out
+    filtered.at = unknownSeen and ns.now() or nil
     return out
 end
 
@@ -901,17 +920,100 @@ function UI.previewState(kind)
 end
 
 ---------------------------------------------------------------------------
--- 收集組 (spec v2.0 附錄 A §7.2): only the active rules; 全部 = no filter.
+-- 類別 (GF-FIX-I, owner 2026-12-07): the item classes (classID, no
+-- subclasses) of the tab's rows, several at once as in 刊登; nothing chosen =
+-- 全部. An item not loaded yet is 其他 and looked at again after UI.UNKNOWN_AGAIN.
+---------------------------------------------------------------------------
+
+-- classID (or UI.OTHER_CLASS), and true when the item is not loaded yet.
+function UI.classOf(itemID)
+    local K = ns.BankStock
+    local c = itemID and K and K.classOf(itemID) or nil
+    return c or UI.OTHER_CLASS, c == nil
+end
+local classMemo = {}
+function UI.classOptions()
+    local base = state.base or {}
+    if classMemo.base == base and classMemo.list and (not classMemo.at or ns.now() - classMemo.at < UI.UNKNOWN_AGAIN) then
+        return classMemo.list
+    end
+    local L = ns.SupplyListings
+    local seen, out, unknown = {}, {}, false
+    for _, d in ipairs(base) do
+        local c, u = UI.classOf(d.itemID)
+        if u then unknown = true end
+        if not seen[c] then
+            seen[c] = true
+            out[#out + 1] = { value = c, text = c == UI.OTHER_CLASS and "其他" or (L and L.className(c)) or "其他" }
+        end
+    end
+    -- By classID, 其他 last.
+    table.sort(out, function(a, b)
+        if (a.value == UI.OTHER_CLASS) ~= (b.value == UI.OTHER_CLASS) then return b.value == UI.OTHER_CLASS end
+        return a.value < b.value
+    end)
+    classMemo.base, classMemo.list, classMemo.at = base, out, unknown and ns.now() or nil
+    return out
+end
+-- The chosen classes as a cache key ("*" = 全部).
+function UI.classKey(set)
+    if not set then return "*" end
+    local list = {}
+    for c in pairs(set) do list[#list + 1] = c end
+    table.sort(list)
+    return "c" .. table.concat(list, ",")
+end
+local function copySet(set)
+    if not set then return nil end
+    local o = {}
+    for k, v in pairs(set) do if v then o[k] = true end end
+    return o
+end
+-- set: { [classID] = true } or nil (全部). Returns true when it changed.
+function UI.setClasses(set)
+    set = copySet(set)
+    if UI.classKey(set) == UI.classKey(state.filter.classes) then return false end
+    state.filter.classes = set
+    if classButton then classButton.selected = copySet(set); classButton.refreshText() end
+    UI.applyFilters()
+    return true
+end
+-- The 類別 button's text: 全部 / 未選 / the one class / N 類.
+function UI.classSummary(b)
+    if b.selected == nil then return "全部" end
+    local on = {}
+    for _, o in ipairs(b.currentOptions()) do if b.isOn(o.value) then on[#on + 1] = o end end
+    if #on == 0 then return "未選" end
+    if #on == 1 then return on[1].text end
+    return #on .. " 類"
+end
+-- A tab change: chosen classes the new tab's rows do not have are dropped
+-- (all dropped = 全部). Called with the new tab's rows in state.base.
+function UI.pruneClasses()
+    local set = state.filter.classes
+    if not set or next(set) == nil then return end
+    local have = {}
+    for _, o in ipairs(UI.classOptions()) do have[o.value] = true end
+    local keep, n = {}, 0
+    for c in pairs(set) do if have[c] then keep[c] = true; n = n + 1 end end
+    if n == 0 then keep = nil end
+    state.filter.classes = keep
+    if classButton then classButton.selected = copySet(keep); classButton.refreshText() end
+end
+
+---------------------------------------------------------------------------
+-- 收集組 (spec v2.0 附錄 A §7.2): the guild's enabled rules, 自動集料 on or off
+-- (GF-FIX-I); 全部 = no filter.
 ---------------------------------------------------------------------------
 
 function UI.groupOptions()
     local list = { { value = nil, text = "全部" } }
-    for _, r in ipairs(Supply.activeRules()) do list[#list + 1] = { value = r.collectionID, text = r.title } end
+    for _, r in ipairs(Supply.boardRules()) do list[#list + 1] = { value = r.collectionID, text = r.title } end
     return list
 end
 function UI.groupRule()
     if not state.group then return nil end
-    for _, r in ipairs(Supply.activeRules()) do if r.collectionID == state.group then return r end end
+    for _, r in ipairs(Supply.boardRules()) do if r.collectionID == state.group then return r end end
     return nil
 end
 function UI.setGroup(id)
@@ -931,7 +1033,14 @@ local function drawFilters()
     local board = state.tab ~= "mine"
     showIf(groupLabel, board); showIf(groupButton, board)
     showIf(UI.scopeLabel, board); showIf(UI.scopeDrop, board)
-    W.setEnabled(groupButton, #Supply.activeRules() > 0)
+    W.setEnabled(groupButton, #Supply.boardRules() > 0)
+    if classButton then
+        local FX = UI.FILTER_X
+        classLabel:ClearAllPoints(); classButton:ClearAllPoints()
+        classLabel:SetPoint("TOPLEFT", classButton.gfParent, "TOPLEFT", board and FX.classLabel or FX.mineClassLabel, UI.FILTER_Y - 6)
+        classButton:SetPoint("TOPLEFT", classButton.gfParent, "TOPLEFT", board and FX.class or FX.mineClass, UI.FILTER_Y)
+        classButton.refreshText()
+    end
     if UI.kindDrop then
         UI.kindDrop.setItems(UI.KIND_ITEMS[board and "guild" or "mine"])
         UI.kindDrop.setValue(state.filter.kind)
@@ -972,6 +1081,8 @@ function UI.clearFilters()
     state.filter.search, state.filter.kind, state.filter.scope = "", "all", "all"
     state.group = nil
     if groupButton then groupButton.value = nil end
+    state.filter.classes = nil
+    if classButton then classButton.selected = nil; classButton.refreshText() end
     if UI.searchBox then UI.searchBox:SetText(""); UI.searchBox.gfText = "" end
 end
 
@@ -1511,6 +1622,8 @@ function UI.refresh()
     state.failed = not okList
     if not okList and Supply.note then pcall(Supply.note, "調貨所列表讀取失敗：" .. tostring(list)) end
     state.base = (okList and not state.preview) and list or {}
+    -- GF-FIX-I: 類別 picks the new tab does not have are dropped.
+    if state.classTab ~= state.tab then state.classTab = state.tab; UI.pruneClasses() end
     UI.applyFilters()
 end
 
@@ -1881,6 +1994,14 @@ local function build(p)
     groupButton = ns.choiceButton(p, UI.GROUP_W, FX.group, FY, UI.groupOptions,
         function(value) UI.setGroup(value) end, "全部")
     UI.groupLabel, UI.groupButton, UI.autoBox, UI.manualBox = groupLabel, groupButton, autoBox, manualBox
+    -- GF-FIX-I: 類別 (multi-select; drawFilters places it per tab).
+    classLabel = label(p, "類別", ns.FIELD_FONT)
+    classLabel:SetPoint("TOPLEFT", p, "TOPLEFT", FX.classLabel, FY - 6)
+    classButton = ns.multiChoiceButton(p, UI.CLASS_W, FX.class, FY, UI.classOptions,
+        function() UI.setClasses(classButton.selected) end, UI.classSummary)
+    classButton.gfParent = p
+    classButton.refreshText()
+    UI.classLabel, UI.classButton = classLabel, classButton
     -- The list's column header: a faint bar, gold names; the quantity right-aligned.
     header = CreateFrame("Frame", nil, p)
     header:SetPoint("TOPLEFT", p, "TOPLEFT", UI.LIST_X, UI.HEAD_Y)

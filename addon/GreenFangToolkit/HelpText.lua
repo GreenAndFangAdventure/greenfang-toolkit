@@ -103,7 +103,8 @@ H.TEXT = {
     supply_search = { "搜尋", "打物品名或職工名，只列出符合的。" },
     supply_kind = { "種類", "只看徵求、供應或臨時黑箱存貨。" },
     supply_scope = { "範圍", "只看你缺的、你可能有多的，或和你有關的。" },
-    supply_group = { "收集組", "只看某一組收集規則（例如某個任務線）要的物品。" },
+    supply_group = { "收集組", "只看某一組收集規則（例如某個任務線）要的物品。關掉「自動集料」也能用；按鈕灰的時候是公會還沒有啟用的收集規則。" },
+    supply_class = { "類別", "只看某些種類的物品，可以複選。" },
     supply_detail_contact = { "聯絡", "密語這一位；臨時黑箱那一列會先讓你選要找哪位保管人。" },
     supply_detail_ask = { "申領", "向臨時黑箱的保管人申請這個物品（和臨時黑箱頁的「申領」一樣），按鈕灰的時候滑鼠移上去會寫原因。送出後到「臨時黑箱」的「申領」看進度，還沒交付前可以按「取消」。" },
     supply_list = { "物品清單", "每一列寫出誰徵求、誰供應、臨時黑箱有幾個可申領、交易條件；點一列會在工具箱右邊開「細項」小視窗，列出每一位和「聯絡」，你自己的刊登可以在那裡修改、續期或結束；臨時黑箱那一列下面會寫出保管人寫的備註、可申領幾個、誰保管。" },
@@ -397,6 +398,7 @@ H.register("supply", {
     { key = "supply_kind", get = function() return { ns.SupplyUI.kindLabel, ns.SupplyUI.kindDrop } end },
     { key = "supply_scope", get = function() return { ns.SupplyUI.scopeLabel, ns.SupplyUI.scopeDrop } end },
     { key = "supply_group", get = function() return { ns.SupplyUI.groupLabel, ns.SupplyUI.groupButton } end },
+    { key = "supply_class", get = function() return { ns.SupplyUI.classLabel, ns.SupplyUI.classButton } end },
     { key = "supply_list", area = function()
         local U = ns.SupplyUI
         return panel(U.ID), U.LIST_X, U.HEAD_Y, U.listWidth(), U.HEAD_Y - U.TOP + U.ROWS * U.ROW_H
