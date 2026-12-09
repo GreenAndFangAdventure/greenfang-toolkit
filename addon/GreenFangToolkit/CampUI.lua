@@ -69,6 +69,26 @@ local panel
 local w = {}
 U.wide = false
 
+-- GF-035-F: the name of a fire only people outside the guild report is in
+-- the map pin's colour; every other row keeps the font's own colour (taken
+-- back only after a row was coloured, so with the switch off nothing is set).
+function U.xgColor(row, f)
+    local fs = row.text
+    if not (fs and fs.SetTextColor) then return end
+    if f and f.outside then
+        if not row.xgColored then
+            row.xgColored = true
+            if fs.GetTextColor then row.xgWas = { fs:GetTextColor() } end
+        end
+        local c = ns.CampMap and ns.CampMap.XG_LABEL_COLOR or { 0.55, 0.82, 1 }
+        fs:SetTextColor(c[1], c[2], c[3])
+    elseif row.xgColored then
+        row.xgColored = false
+        local c = row.xgWas or { 1, 1, 1 }
+        fs:SetTextColor(c[1] or 1, c[2] or 1, c[3] or 1)
+    end
+end
+
 function U.isShown() return panel ~= nil and panel.IsVisible ~= nil and panel:IsVisible() and true or false end
 
 -- The 我的營火 lines (plain text; also read by tests).
@@ -174,6 +194,7 @@ function U.refresh()
         if r then
             row.fire = r.fire
             row.text:SetText(r.name)
+            U.xgColor(row, r.fire) -- GF-035-F
             row.where:SetText(r.map)
             row.time:SetText(r.time)
             if row.time.SetTextColor then row.time:SetTextColor(1, 1, 1) end
@@ -265,6 +286,7 @@ local function rowTip(row)
     GameTooltip:AddLine(C.fireTimeText(f), 1, 1, 1) -- GF-007-E: and why, in the column's words
     GameTooltip:AddLine(C.fireTimeWhy(f), 0.8, 0.8, 0.8, true)
     if #f.objects > 0 then GameTooltip:AddLine("這個營地有：" .. C.objectNames(f.objects), 1, 1, 1, true) end
+    if ns.CampMap and ns.CampMap.xgTip then ns.CampMap.xgTip(f) end -- GF-035-F
     GameTooltip:Show()
 end
 
