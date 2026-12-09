@@ -80,3 +80,4 @@ RaidPlan.lua
 RaidPlanUI.lua
 CrossGuild.lua
 CrossGuildUI.lua
+RecipeListData.lua
