@@ -5309,6 +5309,8 @@ assert(loadfile(ROOT .. "/tests/addon/gf035f_tests.lua"))()({ test = test, eq = 
 
 assert(loadfile(ROOT .. "/tests/addon/gf035d_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow, ADDON_DIR = ADDON_DIR }) -- GF-035-D
 
+assert(loadfile(ROOT .. "/tests/addon/gf035e_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow, ADDON_DIR = ADDON_DIR }) -- GF-035-E
+
 local passed = 0
 for _, t in ipairs(tests) do
     local okRun, err = pcall(t.fn)
