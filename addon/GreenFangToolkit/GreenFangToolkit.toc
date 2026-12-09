@@ -78,3 +78,5 @@ Raid.lua
 RaidUI.lua
 RaidPlan.lua
 RaidPlanUI.lua
+CrossGuild.lua
+CrossGuildUI.lua

@@ -35,6 +35,8 @@ TOC_FILES[#TOC_FILES + 1] = "Raid.lua" -- GF-028-B (appended, like the TOC)
 TOC_FILES[#TOC_FILES + 1] = "RaidUI.lua"
 TOC_FILES[#TOC_FILES + 1] = "RaidPlan.lua" -- GF-028-C
 TOC_FILES[#TOC_FILES + 1] = "RaidPlanUI.lua"
+TOC_FILES[#TOC_FILES + 1] = "CrossGuild.lua" -- GF-035-A (appended, like the TOC)
+TOC_FILES[#TOC_FILES + 1] = "CrossGuildUI.lua"
 wow.TOC_FILES = TOC_FILES
 
 ---------------------------------------------------------------------------

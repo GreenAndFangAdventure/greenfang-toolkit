@@ -156,6 +156,7 @@ local function handleSlash(msg)
     elseif cmd == "probe" and rest:lower():match("^share") then Comm.probeShare() -- GF-001-D15
     elseif cmd == "probe" and ns.Probe then ns.Probe.command(rest) -- GF-PROBE
     elseif (cmd == "raid" or cmd == "團隊") and ns.RaidPlanUI then ns.RaidPlanUI.open() -- GF-028-C
+    elseif cmd == "xg" and ns.CrossGuildUI then ns.CrossGuildUI.open() -- GF-035-A 跨公會（測試中）
     elseif ns.Framework.get(cmd) then
         ns.Framework.open(cmd)
     else
@@ -206,6 +207,8 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
         if ns.RaidPlan then ns.RaidPlan.ledger:register() end
         Delivery.install()
         UI.loadSettings()
+        -- GF-035-A: the cross-guild layer; nothing at all while its switch is off.
+        if ns.CrossGuild then pcall(ns.CrossGuild.onLoad) end
         return
     end
     if not ns.db then return end
@@ -235,6 +238,7 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
         ns.after(ORDERS_DELAY + 30, maintain)
         collectSoon(5)
         selfSoon(5)
+        if ns.CrossGuild then pcall(ns.CrossGuild.onLogin) end -- GF-035-A
         ns.after(GUILD_WAIT + 1, function()
             if not loginSelfRecorded then recordSelfNow(true) end
         end)
@@ -256,6 +260,9 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
         -- GF-001-D15: every result is counted for 同步與診斷 (Comm.noteRx).
         local result
         if arg1 == Share.PREFIX then result = Share.onMessage(arg1, arg2, arg3, arg4)
+        -- GF-035-A: GFTKX only while the cross-guild switch is on (otherwise as before).
+        elseif ns.CrossGuild and arg1 == ns.CrossGuild.PREFIX and ns.CrossGuild.isOn() then
+            result = ns.CrossGuild.onMessage(arg1, arg2, arg3, arg4)
         else
             local took, r = Ledger.dispatch(arg1, arg2, arg3, arg4)
             if took then result = r
