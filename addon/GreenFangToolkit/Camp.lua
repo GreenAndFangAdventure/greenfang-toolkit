@@ -432,6 +432,7 @@ function C.placed(how, tier)
     C.atMine = C.atFire
     C.arrivedAt = C.atFire and gameTime() or nil
     C.publish()
+    C.xgChanged() -- GF-035-F
     C.changed()
     C.confirmLoop()
     return m
@@ -456,6 +457,7 @@ function C.satDown()
     m.x, m.y, m.seenAt = x or m.x, y or m.y, now
     setMine(m)
     C.publish()
+    C.xgChanged() -- GF-035-F
     C.confirmLoop()
     return m
 end
@@ -469,6 +471,7 @@ function C.confirm()
     local objs, fresh = C.benefitObjects(C.arrivedAt)
     if objs and fresh then m.objects = objs end
     C.publish()
+    C.xgChanged() -- GF-035-F
     return true
 end
 
@@ -484,6 +487,7 @@ function C.nearbyGone()
     if out then
         setMine(nil)
         C.withdraw()
+        C.xgChanged() -- GF-035-F: out to everyone outside too
         C.changed()
         return "out"
     end
@@ -546,6 +550,7 @@ end
 function C.setShare(on)
     if on then C.settings().share = nil else C.settings().share = false end
     if on then C.publish() else C.withdraw() end
+    C.xgChanged() -- GF-035-F
     C.changed()
 end
 
@@ -607,7 +612,7 @@ end
 -- Latest end first.
 function C.fires()
     local fires = {}
-    for _, d in ipairs(C.reports()) do
+    for _, d in ipairs(C.allReports()) do
         local f
         for _, g in ipairs(fires) do
             if g.mapID == d.mapID then
@@ -621,6 +626,7 @@ function C.fires()
         end
         f.authors[d.a] = true
         f.names[#f.names + 1] = d.name
+        if d.xg then f.xg = f.xg or d.xg; f.xgN = (f.xgN or 0) + 1 end -- GF-035-F
         if d.endAt > f.endAt then f.endAt = d.endAt end
         f.estimate = math.max(f.estimate or 0, d.endAt)
         if #d.objects > #f.objects then f.objects = d.objects end
@@ -628,6 +634,7 @@ function C.fires()
     end
     for _, f in ipairs(fires) do
         f.name = f.names[1] .. (#f.names > 1 and string.format(" 等 %d 人", #f.names) or "")
+        if f.xgN then f.outside = f.xgN == #f.names end -- GF-035-F: only people outside report it
     end
     table.sort(fires, function(p, q) if p.endAt ~= q.endAt then return p.endAt > q.endAt end return p.a < q.a end)
     return fires
@@ -737,8 +744,11 @@ do
     reg("UNIT_AURA", true)
     reg("UNIT_SPELLCAST_SUCCEEDED", true)
     reg("PLAYER_REGEN_ENABLED")
+    reg("PLAYER_LOGIN") -- GF-035-F: ns.CrossGuild loads after this file
     f:SetScript("OnEvent", function(_, event, unit, ...)
-        if event == "UNIT_AURA" then
+        if event == "PLAYER_LOGIN" then
+            pcall(C.xgRegister)
+        elseif event == "UNIT_AURA" then
             if unit ~= "player" or ns.inCombat() then return end
             ns.coalesce("camp-aura", 1, function() pcall(C.checkAuras) end)
         elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
@@ -777,7 +787,7 @@ function C.nextTick()
     local now, soonest = C.now(), nil
     local m = C.mine()
     if m then soonest = m.endAt end
-    for _, d in ipairs(C.reports()) do if not soonest or d.endAt < soonest then soonest = d.endAt end end
+    for _, d in ipairs(C.allReports()) do if not soonest or d.endAt < soonest then soonest = d.endAt end end
     if not soonest then return C.TICK end
     return math.max(1, math.min(C.TICK, soonest - now + 1))
 end
@@ -808,7 +818,7 @@ function C.diagText()
     return string.format("分享我的營火位置：%s%s｜在地圖上顯示會友營火：%s｜這次登入送出 %d 筆、收到 %d 筆、丟掉過期 %d 筆、撤回 %d 次｜我的營火：%s｜在營火旁：%s｜上次記到營火是靠：%s｜會友的營火現在 %d 個",
         C.shareOn() and "開" or "關", C.agreed() and "（已同意送出位置）" or "（還沒同意送出位置）",
         C.mapOn() and "開" or "關", st.sent, st.received, st.expired, st.withdrawn, mine, C.atFire and "是" or "否",
-        C.lastHow and C.HOW_TEXT[C.lastHow] or "這次登入還沒有", #C.fires())
+        C.lastHow and C.HOW_TEXT[C.lastHow] or "這次登入還沒有", #C.fires()) .. C.xgDiag()
 end
 
 function C.resetSession()
@@ -817,4 +827,165 @@ function C.resetSession()
     for k in pairs(kitSpells) do kitSpells[k] = nil end
     seenWelcoming = false
     C.lastHow, C.confirmShown, C.atFire, C.arrivedAt, C.nearbySeen, C.atMine = nil, false, false, nil, false, false
+    C.xgLast = nil
 end
+
+---------------------------------------------------------------------------
+-- GF-035-F 跨公會營火 (docs/contracts/cross-guild.md §6.4, §14; X0 kind "F").
+-- Only while the cross-guild switch is on (ns.CrossGuild.active()); off,
+-- C.allReports is C.reports and nothing here sends or shows anything.
+--   Out: my placed fire, when 「營火也給公會外」 (cfg camp, the core's gate)
+--   and 「分享我的營火位置」 are on: map, position rounded to about 10 yards,
+--   tier, camp objects, placing time and end (server time). One item (the
+--   core caps strangers at 1). Nothing about who sits there; no name (the
+--   server gives the sender). The fire out, sharing off or camp off: the
+--   core sends an empty snapshot (= withdrawn). Not sent in an instance.
+--   In: only from the placer (a snapshot is the sender's own; F is never
+--   relayed); a time that does not fit (end after placing + 14 minutes,
+--   placing over 10 minutes ahead, already out) drops the item whole; kept
+--   at most C.BASE from receipt, so a fire whose withdrawal never came is
+--   gone within 14 minutes. Blacklisted people are filtered (XG.items with
+--   the filter). Merged with the members' fires by C.fires (C.SAME_YARDS).
+--   The placer's name only while he is in my party or raid.
+---------------------------------------------------------------------------
+
+C.XG_KIND = "F"
+C.XG_STEP_YARDS = 10           -- the position goes out rounded to this
+C.XG_NAME = "公會外的人"        -- a placer outside, not in my group
+C.XG_ID = "xg:"                -- prefix of an outside report's author (never a guild key)
+
+local function XGc()
+    local XG = ns.CrossGuild
+    if type(XG) == "table" and type(XG.active) == "function" and XG.active() then return XG end
+    return nil
+end
+C.xgActive = function() return XGc() ~= nil end
+
+-- A 0..1000 position rounded to C.XG_STEP_YARDS on mapID (the map's size
+-- from C.yards; without it 1 % counts as 10 yards).
+function C.xgCoarse(mapID, x, y)
+    local function round(v, span)
+        local step = (span and span > 0) and (C.XG_STEP_YARDS * 1000 / span) or C.XG_STEP_YARDS
+        if step < 1 then step = 1 end
+        local r = math.floor(math.floor(v / step + 0.5) * step + 0.5)
+        return math.max(0, math.min(1000, r))
+    end
+    return round(x, C.yards(mapID, 0, 0, 1000, 0)), round(y, C.yards(mapID, 0, 0, 0, 1000))
+end
+
+-- My item for outside, or nil (no fire of mine, no position, sharing off).
+function C.xgItem()
+    local m = C.mine()
+    if not (m and m.mapID and m.x and m.y and m.placedAt and C.shareOn()) then return nil end
+    local XG = ns.CrossGuild
+    local x, y = C.xgCoarse(m.mapID, m.x, m.y)
+    local codes = {}
+    for _, o in ipairs(m.objects or {}) do if type(o) == "table" and o.code then codes[#codes + 1] = o end end
+    local f = { b36(m.mapID), b36(x), b36(y), b36(math.floor(m.placedAt)), b36(math.floor(m.endAt)),
+        tostring(math.max(0, math.min(3, m.tier or 0))), D.encode(codes) }
+    for i, v in ipairs(f) do f[i] = XG.esc(v) end
+    return table.concat(f, ";")
+end
+
+-- An item from outside: "1" (one fire per placer), the record, kept until.
+function C.xgParse(s)
+    local XG = ns.CrossGuild
+    if type(s) ~= "string" or #s > 120 then return nil end
+    local f = {}
+    for v in (s .. ";"):gmatch("([^;]*);") do f[#f + 1] = XG.unesc(v) end
+    if #f < 7 then return nil end -- more fields: newer versions, ignored
+    local mapID, x, y, p, e = unb36(f[1]), unb36(f[2]), unb36(f[3]), unb36(f[4]), unb36(f[5])
+    local tier = tonumber(f[6])
+    if not (mapID and mapID > 0 and mapID < 100000 and x and y and p and e and tier) then return nil end
+    if x < 0 or x > 1000 or y < 0 or y > 1000 or tier < 0 or tier > 3 or tier % 1 ~= 0 then return nil end
+    local now = C.now()
+    -- D-029: a time that does not fit drops the whole item; nothing is corrected.
+    if p < ns.Share.EPOCH or p > now + XG.FUTURE or e <= p or e > p + C.BASE or e <= now then return nil end
+    local objs = D.decode(f[7])
+    local codes = {}
+    for _, o in ipairs(objs) do codes[#codes + 1] = o.code end
+    local rec = { m = mapID, x = x, y = y, p = p, e = e, t = tier, o = table.concat(codes) }
+    return "1", rec, ns.now() + math.min(e - now, C.BASE)
+end
+
+-- Is the author key in my party or raid? (the name is shown only then)
+function C.xgInGroup(key)
+    local XG = ns.CrossGuild
+    if not (XG and XG.keyForUnit) then return false end
+    local raid = ns.call(IsInRaid) == true
+    local n = ns.num((ns.call(GetNumGroupMembers))) or 0
+    for i = 1, math.min(n, 40) do
+        local okCall, k = pcall(XG.keyForUnit, (raid and "raid" or "party") .. i)
+        if okCall and k and k == key then return true end
+    end
+    return false
+end
+
+-- The outside fires as reports (C.reports' shape, plus .xg); {} while off.
+function C.xgReports()
+    local XG = XGc()
+    local out = {}
+    if not XG then return out end
+    local now = C.now()
+    for _, it in ipairs(XG.items(C.XG_KIND, { filter = true })) do
+        local r = it.rec
+        if type(r) == "table" and not it.relayed and type(r.e) == "number" and r.e > now then
+            out[#out + 1] = {
+                a = C.XG_ID .. it.author, mapID = r.m, x = r.x, y = r.y, placedAt = r.p, seenAt = it.at,
+                endAt = r.e, tier = r.t or 0, how = "c", objects = D.decode(r.o),
+                name = C.xgInGroup(it.author) and it.short or C.XG_NAME,
+                xg = { author = it.author, label = it.label, color = it.color },
+            }
+        end
+    end
+    table.sort(out, function(p, q) return p.a < q.a end)
+    return out
+end
+
+-- The members' reports, then the outside ones (C.fires merges them).
+function C.allReports()
+    local list = C.reports()
+    if not XGc() then return list end
+    for _, d in ipairs(C.xgReports()) do list[#list + 1] = d end
+    return list
+end
+
+-- My fire changed: a new snapshot outside when what goes out changed.
+C.xgLast = nil
+function C.xgChanged()
+    local XG = XGc()
+    if not (XG and XG.kinds and XG.kinds[C.XG_KIND]) then return false end
+    local item = C.xgItem() or ""
+    if item == C.xgLast then return false end
+    C.xgLast = item
+    return XG.changed(C.XG_KIND)
+end
+
+function C.xgDiag()
+    if not XGc() then return "" end
+    local n = 0
+    for _, f in ipairs(C.fires()) do if f.outside then n = n + 1 end end
+    return string.format("｜營火也給公會外：%s｜公會外的營火現在 %d 個",
+        ns.CrossGuild.get("camp") and "開" or "關", n)
+end
+
+-- Register kind F with the core (PLAYER_LOGIN: CrossGuild.lua loads after this file).
+C.xgRegistered = false
+function C.xgRegister()
+    local XG = ns.CrossGuild
+    if C.xgRegistered or type(XG) ~= "table" or type(XG.register) ~= "function" then return false end
+    C.xgRegistered = true
+    XG.register(C.XG_KIND, {
+        prio = "camp", interval = 60, minGap = 15, noInstance = true, keep = C.BASE,
+        snapshot = function()
+            local item = C.xgItem()
+            C.xgLast = item or ""
+            return item and { item } or {}
+        end,
+        parse = function(s) return C.xgParse(s) end,
+        onData = function() ns.coalesce("camp-share", 1, function() C.sweep(); C.changed() end) end,
+    })
+    XG.on("cfg", function() ns.coalesce("camp-share", 1, function() C.changed() end) end)
+    return true
+end
+if ns.CrossGuild then pcall(C.xgRegister) end
