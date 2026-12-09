@@ -358,6 +358,7 @@ function UI.listingTipLines(e, withName)
         if m.note and m.note ~= "" then out[#out + 1] = (withName and "　" or "") .. "備註：" .. m.note end
     end
     if e.auto and not withName then out[#out + 1] = "來源：" .. sourceText(e) end
+    if e.xg then out[#out + 1] = (withName and "　" or "") .. "來源：" .. (e.xg.label or "") end -- GF-035-C
     return out
 end
 function UI.condText(e)
@@ -662,6 +663,7 @@ function UI.baseFor(tab)
         local st = L.STATUS_TEXT[l.status] or ""
         local tip = { L.categoryText(l.category), "交易條件：" .. L.termsText(l.terms, l.price) }
         if (l.note or "") ~= "" then tip[#tip + 1] = "備註：" .. l.note end
+        if L.xgOn and L.xgOn() then tip[#tip + 1] = "範圍：" .. L.SCOPE_TEXT[L.scopeOf(l)] end -- GF-035-C
         local teach = UI.teachText(l.itemID) -- GF-009-10
         if teach then table.insert(tip, 1, teach) end
         local fresh = l.status == "active" and ("剩 " .. days .. " 天") or ""
@@ -821,6 +823,8 @@ end
 function UI.guildEntries()
     local list = Supply.entries()
     for _, e in ipairs(UI.stockEntries()) do list[#list + 1] = e end
+    -- GF-035-C: listings from outside the guild (none while cross-guild is off).
+    if L.xgEntries then for _, e in ipairs(L.xgEntries()) do list[#list + 1] = e end end
     return list
 end
 
@@ -1155,6 +1159,28 @@ function UI.setRowNote(r, text, x, w, top, icon)
     return total
 end
 
+-- GF-035-C: a person row's lines under it. An outside listing (e.xg) gets
+-- the cross-guild source tag (CrossGuildUI.sourceTag: 其他公會（自稱…）,
+-- 沒有公會, 黑名單, 轉述) on the first line, the note under it; every other
+-- row exactly as before (UI.setRowNote).
+function UI.personNote(r, e, noteText, noteIcon)
+    if not (e and e.xg and ns.CrossGuildUI) then
+        if r.xgTag then r.xgTag.set(nil); r.xgTag:Hide() end
+        return UI.setRowNote(r, noteText, UI.NOTE_X, UI.NOTE_W, -UI.MAIN_H, noteIcon)
+    end
+    if not r.xgTag then r.xgTag = ns.CrossGuildUI.sourceTag(r) end
+    r.xgTag:ClearAllPoints()
+    r.xgTag:SetPoint("TOPLEFT", r, "TOPLEFT", UI.NOTE_X, -UI.MAIN_H)
+    if r.xgTag.SetWidth then r.xgTag:SetWidth(UI.NOTE_W) end
+    r.xgTag.set(e.xg.author, e.xg.by)
+    r.xgTag:Show()
+    local h = UI.setRowNote(r, noteText, UI.NOTE_X, UI.NOTE_W, -UI.MAIN_H - UI.NOTE_LINE_H, noteIcon)
+    local total = math.max(h, UI.MAIN_H + UI.NOTE_LINE_H + 6)
+    r:SetHeight(total)
+    r.gfHeight = total
+    return total
+end
+
 local function newDetailRow(i)
     local r = CreateFrame("Frame", nil, UI.detailPop)
     r:SetSize(UI.DETAIL_W, UI.MAIN_H)
@@ -1233,6 +1259,37 @@ local function listingButtons(l)
     shown(detail.edit, on); shown(detail.renew, on); shown(detail.finish, on)
     shown(detail.delete, l ~= nil and l.status ~= "active")
     detail.edit.listing, detail.renew.listing, detail.finish.listing, detail.delete.listing = l, l, l, l
+    UI.scopeButton(on and l or nil) -- GF-035-C
+end
+
+-- GF-035-C: 改成不限定／改成只在公會內 right of 結束, only while cross-guild
+-- is on and I am in a guild (without a guild every listing is 不限定). Made
+-- the first time it is needed (never while the switch stays off).
+UI.SCOPE_TO = { g = "改成不限定", x = "改成只在公會內" }
+UI.SCOPE_BUTTON_W = 130
+function UI.scopeButton(l)
+    local want = l ~= nil and L.xgOn() and not L.noGuild()
+    if not want then
+        if detail.scope then detail.scope:Hide(); detail.scope.listing = nil end
+        return
+    end
+    if not detail.scope then
+        local b = Th.button(UI.detailPop, UI.SCOPE_TO.g, UI.SCOPE_BUTTON_W, ns.BUTTON_H)
+        b:SetPoint("LEFT", detail.finish, "RIGHT", 8, 0)
+        b:SetScript("OnClick", function(self) UI.toggleScope(self.listing) end)
+        b.tip = "不限定＝公會外裝了工具箱的人也看得到；改回只在公會內就從公會外撤回"
+        withTip(b)
+        detail.scope = b
+    end
+    detail.scope.listing = l
+    detail.scope:SetText(UI.SCOPE_TO[L.scopeOf(l)])
+    detail.scope:Show()
+end
+function UI.toggleScope(l)
+    if not l then return false end
+    local okSet, why = L.setScope(l.id, L.scopeOf(l) == "x" and "g" or "x")
+    UI.refresh()
+    return okSet, why
 end
 
 -- A row has something for the right side: my listing (its buttons) or matches.
@@ -1287,7 +1344,8 @@ function UI.drawDetail()
         local left = l.expiresAt - ns.Share.serverNow()
         local days = left > 0 and math.max(1, math.ceil(left / 86400)) or 0
         detail.sub:SetText(string.format("%s %d｜%s｜%s%s", L.DIRECTION_TEXT[l.direction], l.quantity, L.categoryText(l.category),
-            L.STATUS_TEXT[l.status] or "", l.status == "active" and ("，剩 " .. days .. " 天") or ""))
+            L.STATUS_TEXT[l.status] or "", l.status == "active" and ("，剩 " .. days .. " 天") or "")
+            .. ((L.xgOn and L.xgOn()) and ("｜" .. L.SCOPE_TEXT[L.scopeOf(l)]) or "")) -- GF-035-C
         listingButtons(l)
         if detailHeader then detailHeader:Hide() end
         hideDetailRows(1)
@@ -1346,7 +1404,7 @@ function UI.drawDetail()
             if e.own and not e.stock then nc = ns.COLOR.disabled end -- GF-009-16: my own line
             r.name:SetTextColor(nc[1], nc[2], nc[3])
             local noteText, noteIcon = UI.detailNoteText(e) -- GF-009-17: 黑箱 notes too
-            local h = UI.setRowNote(r, noteText, UI.NOTE_X, UI.NOTE_W, -UI.MAIN_H, noteIcon)
+            local h = UI.personNote(r, e, noteText, noteIcon) -- GF-035-C: + the source tag for outside rows
             if y - h < bottom and used > 0 then
                 r:Hide() -- does not fit: the wheel brings it up
                 break
@@ -1605,6 +1663,24 @@ end
 -- The page
 ---------------------------------------------------------------------------
 
+-- GF-035-C: the cross-guild filter (CrossGuildUI.filterBar: 同公會／其他公會／
+-- 沒有公會／顯示黑名單) on the 刊登 row, right of 刊登, on 調貨看板 only and
+-- only while the switch is on. Made the first time it is needed.
+UI.XG_BAR_X = UI.POST_X + UI.POST_W + 16
+function UI.drawXG()
+    local on = L.xgOn and L.xgOn()
+    if on and not UI.xgBar and ns.CrossGuildUI and panel then
+        UI.xgBar = ns.CrossGuildUI.filterBar(panel, UI.XG_BAR_X, UI.TOOL_Y, function() UI.refresh() end)
+    end
+    if not UI.xgBar then return end
+    if on and state.tab ~= "mine" then
+        UI.xgBar.refresh()
+        UI.xgBar:Show()
+    else
+        UI.xgBar:Hide()
+    end
+end
+
 function UI.refresh()
     if not panel then return end
     if ns.inCombat() then UI.pending = true; return end
@@ -1613,6 +1689,7 @@ function UI.refresh()
     manualBox.setOn(Supply.manualOn())
     W.setEnabled(postButton, Supply.manualOn())
     drawFilters()
+    UI.drawXG() -- GF-035-C
     drawHeader()
     -- GF-UI-F: a failed read shows 暫時無法讀取 instead of breaking the page;
     -- a screenshot preview (UI.previewState) shows its state with no rows.
@@ -2569,6 +2646,7 @@ function UI.openForm(listing, force)
     f.note:SetText(listing and listing.note or "")
     -- GF-009-14 B: a new listing 面議; an old one keeps its terms (or none: 未標示).
     UI.setFormTerms(listing and listing.terms or (not listing and L.DEFAULT_TERMS) or nil, listing and listing.price or nil)
+    UI.formScope(listing) -- GF-035-C
     W.setEnabled(f.pick, listing == nil)
     W.setEnabled(f.find, listing == nil)
     for _, b in ipairs(f.dirs.buttons) do W.setEnabled(b, listing == nil) end
@@ -2624,7 +2702,7 @@ function UI.submitForm()
     if priceWhy then formMessage(priceWhy); return nil, priceWhy end
     local fields = { direction = formState.direction, itemID = formState.itemID, bagInfo = formState.bagInfo,
         category = formState.category, quantity = tonumber(form.qty:GetText()), days = formState.days,
-        note = form.note:GetText(), terms = formState.terms, price = price }
+        note = form.note:GetText(), terms = formState.terms, price = price, scope = formState.scope }
     local l, why, dup
     if formState.editing then l, why = L.update(formState.editing.id, fields)
     else l, why, dup = L.create(fields) end
@@ -2643,6 +2721,36 @@ function UI.submitForm()
 end
 
 function UI.form() return form end
+
+-- GF-035-C: 範圍 (只在公會內／不限定) on the 方向 row, right of 徵求／供應,
+-- only while cross-guild is on (made the first time; hidden when off). A
+-- new listing starts from the setting (XG.defaultScope("L")); an edited
+-- one shows its own. Without a guild only 不限定.
+UI.FORM_SCOPE_X, UI.FORM_SCOPE_Y = 290, -48
+function UI.formScope(listing)
+    if not form then return end
+    local on = L.xgOn and L.xgOn()
+    if not on then
+        formState.scope = nil
+        if form.scope then form.scopeLabel:Hide(); for _, b in ipairs(form.scope.buttons) do b:Hide() end end
+        return
+    end
+    if not form.scope then
+        form.scopeLabel = label(form, "範圍", ns.FIELD_FONT)
+        form.scopeLabel:SetPoint("TOPLEFT", form, "TOPLEFT", UI.FORM_SCOPE_X, UI.FORM_SCOPE_Y - 6)
+        form.scope = Th.tabStrip(form, { { key = "g", text = L.SCOPE_TEXT.g }, { key = "x", text = L.SCOPE_TEXT.x } },
+            UI.FORM_SCOPE_X + 50, UI.FORM_SCOPE_Y, function(key) formState.scope = key end)
+        form.scope.buttons[2].tip = "公會外裝了工具箱的人也看得到（物品、數量、交易條件、備註）"
+        withTip(form.scope.buttons[2])
+    end
+    form.scopeLabel:Show()
+    for _, b in ipairs(form.scope.buttons) do b:Show() end
+    local scope = listing and L.scopeOf(listing) or L.scopeFor(nil)
+    if L.noGuild() then scope = "x" end
+    formState.scope = scope
+    form.scope.select(scope)
+    W.setEnabled(form.scope.buttons[1], not L.noGuild())
+end
 
 -- GF-009-14 B: the form's 交易條件 and price (gold / silver / copper, per item).
 UI.PRICE_HINT = { offer = "我的開價", need = "我願意付" }
@@ -3103,9 +3211,17 @@ regen:SetScript("OnEvent", function(_, event, name)
     ns.after(0, function() if UI.pending then UI.refreshSoon() end end)
 end)
 
-ns.Framework.register({
+-- GF-026-A: without a guild the page shows its one sentence (noGuild).
+-- GF-035-C (D-030 補充: 沒公會的人看得到所有「不限定」的單): while cross-guild
+-- is on, the page opens without a guild too (outside listings, my own in
+-- db.xg.own.L). Off, def.noGuild reads "supply" as before.
+UI.NO_GUILD = "supply"
+function UI.noGuildKey()
+    if L.xgOn and L.xgOn() then return nil end
+    return UI.NO_GUILD
+end
+UI.def = setmetatable({
     id = UI.ID,
-    noGuild = "supply", -- GF-026-A
     flow = "supply", -- GF-UI-AB: 流程 in the sub-tab row (FlowText.lua)
     title = "調貨所", -- GF-026-A3: the theme's name (Themes.lua) replaces it
     short = "調貨",
@@ -3113,7 +3229,8 @@ ns.Framework.register({
     order = 16,
     create = build,
     show = UI.refresh,
-})
+}, { __index = function(_, k) if k == "noGuild" then return UI.noGuildKey() end end })
+ns.Framework.register(UI.def)
 
 -- 0.16.0 (spec v2.0 §5.1, §7.1): 職工檔案「個人需求」opens this page on 我的刊登
 -- (the same records; nothing is copied into the personnel file).
