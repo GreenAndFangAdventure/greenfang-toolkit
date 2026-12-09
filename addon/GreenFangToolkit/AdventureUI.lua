@@ -326,6 +326,8 @@ function UI.peopleLines(v)
     names(v.waitlist, "候補")
     names(v.pending, "待同意")
     names(v.invited, "邀請中")
+    -- GF-035-D (D-032 第 4 點): the people from outside the guild the leader took (xn).
+    if v.external and #v.external > 0 then lines[#lines + 1] = "公會外：" .. table.concat(v.external, "、") end
     return lines
 end
 
@@ -355,6 +357,10 @@ function UI.detailText(v)
         if math.floor((v.tags or 0) / A().TAGS[k]) % 2 == 1 then parts[#parts + 1] = tex("tag_" .. k, 18) .. " " .. UI.TAG_NAME[k] end
     end
     if v.mode == "c" then parts[#parts + 1] = tex("consent", 18) .. " 團長同意" end
+    -- GF-035-D: 不限定 (and how many from outside) only while 跨公會 is on.
+    if v.xg and not v.outside and A().xgOn() then
+        parts[#parts + 1] = tex("any", 18) .. " 不限定" .. (v.external and ("（公會外 " .. #v.external .. "）") or "")
+    end
     local text = table.concat(parts, "   ")
     if v.note and v.note ~= "" then text = text .. (text ~= "" and "   " or "") .. "|cffd0d0d0" .. v.note .. "|r" end
     return text
@@ -654,6 +660,8 @@ function UI.pageRows()
     local L = ns.NativeLFG
     local lfgRes = L and L.results or nil
     local workers = A().workers()
+    -- GF-035-D: with 跨公會 on the outside rows change on their own (no cache).
+    if A().xgOn() then return UI.buildPageRows(tickets, matched, mine) end
     local f = UI.filter
     local key = table.concat({ UI.tab, zoneKey(), f.kind, tostring(f.room), f.search }, "\2")
     local pc = pageCache
@@ -685,6 +693,7 @@ function UI.buildPageRows(tickets, matched, mine)
         out[#out + 1] = { header = tex("adventure", 20) .. " 冒險單" }
         for _, r in ipairs(list) do out[#out + 1] = r end
     end
+    if not ended and A().xgOn() then UI.xgAddRows(out) end -- GF-035-D
     if ended then return out end
     local shown = {}
     for _, r in ipairs(matched) do
@@ -713,6 +722,41 @@ function UI.buildPageRows(tickets, matched, mine)
             for _, r in ipairs(pass) do out[#out + 1] = { lfg = r } end
         end
     end
+    return out
+end
+
+-- GF-035-D (X2, contract §6.2): with 跨公會 on, after the guild's tickets:
+-- my tickets without a guild, the outside signups on my 不限定 tickets, and the
+-- tickets from outside (the filter row, the black list, the source tag).
+UI.XG_HEAD = { own = " 我的冒險單（不限定）", signups = " 公會外報名", tickets = " 公會外的冒險單" }
+function UI.xgAddRows(out)
+    local Adv = A()
+    local X = ns.CrossGuild
+    if not (X and Adv.xgOn()) then return out end
+    local function section(key, rows)
+        if #rows == 0 then return end
+        out[#out + 1] = { header = tex("adventure", 20) .. UI.XG_HEAD[key], xgHead = key }
+        for _, r in ipairs(rows) do out[#out + 1] = r end
+    end
+    local own = {}
+    if ns.guildState() == "none" then
+        for _, it in ipairs(Adv.xgOwnViews()) do
+            local v = it.view
+            if not v.closed and zonePass({ UI.zoneOf(v) }) and UI.ticketPass(v) then own[#own + 1] = { xgOwn = v } end
+        end
+    end
+    section("own", own)
+    local signups = {}
+    for _, it in ipairs(Adv.xgMine()) do
+        for _, s in ipairs(Adv.xgSignupsFor(it.e.id)) do signups[#signups + 1] = { xgSignup = s, xgTicket = nil, ticket = it.view } end
+    end
+    section("signups", signups)
+    local tickets = {}
+    for _, it in ipairs(X.items("T", { filter = true })) do
+        local v = Adv.xgView(it)
+        if zonePass({ UI.zoneOf(v) }) and UI.ticketPass(v) then tickets[#tickets + 1] = { xgTicket = it, xgView = v } end
+    end
+    section("tickets", tickets)
     return out
 end
 
@@ -918,6 +962,15 @@ function UI.leaderMenu(v)
     end
     items[#items + 1] = { text = tex(v.mode == "c" and "direct" or "consent") .. " " .. (v.mode == "c" and "直接錄取" or "團長同意"),
         fn = function() Adv.leader(v.id, "mode", v.mode == "c" and "a" or "c"); UI.refresh() end }
+    -- GF-035-D (contract §11): 不限定 <-> 只在公會內, and a name taken from outside out again.
+    if Adv.xgOn() and ns.guildState() == "guild" then
+        items[#items + 1] = { text = tex("any") .. " " .. (v.xg and "改成只在公會內" or "改成不限定"),
+            fn = function() Adv.xgSetScope(v.id, v.xg and "g" or "x"); UI.refresh() end }
+    end
+    for _, name in ipairs(v.external or {}) do
+        items[#items + 1] = { text = tex("no") .. " 公會外 " .. name,
+            fn = function() Adv.xgRemoveExternalName(v.id, name); UI.refresh() end }
+    end
     return items
 end
 
@@ -1513,12 +1566,113 @@ function UI.setDelete(row, name, action, fn)
     row.delete:Show()
 end
 
+-- GF-035-D: a cross-guild row. The source tag (X0's label) and the colour of
+-- its name; the buttons: 報名／取消報名 and 黑名單 (outside tickets), 收／候補／
+-- 不收 and 黑名單 (outside signups on my ticket), 移除 (my ticket without a guild).
+UI.XG_DECISION = { k = "團長已收", w = "候補", r = "團長不收", x = "已撤回" }
+UI.XG_ANSWER = { k = "收", w = "候補", r = "不收" }
+local function colorCode(name)
+    local c = ns.COLOR[name] or ns.COLOR.white
+    return string.format("|cff%02x%02x%02x", math.floor(c[1] * 255), math.floor(c[2] * 255), math.floor(c[3] * 255))
+end
+UI.xgColorCode = colorCode
+function UI.xgNeedText(need)
+    if need and need.any then return need.any > 0 and ("缺 " .. tex("any", 20) .. " " .. need.any) or "" end
+    return UI.needText(need)
+end
+function UI.xgStatus(my)
+    if not my then return nil end
+    if my.st == "x" then return my.d == "x" and "已撤回" or "撤回中" end
+    return my.d and UI.XG_DECISION[my.d] or "已申請，等團長回覆"
+end
+function UI.xgApply(it)
+    local _, token = ns.call(UnitClass, "player")
+    local main = A().myRoles(token)
+    local w = A().myWorker()
+    return A().xgApply(it.author, it.id, (w and not w.closed and w.main) or main)
+end
+function UI.fillXg(row, data)
+    local Adv, X = A(), ns.CrossGuild
+    row.off:Hide(); row.cls:Hide()
+    grey(row, false)
+    local function blackButton(author)
+        return { icon = "no", tip = "黑名單", action = "xgBlack",
+            fn = function() ns.CrossGuildUI.askBlack(author, function() UI.refresh() end) end }
+    end
+    if data.xgOwn then
+        local v = data.xgOwn
+        row.xg = v
+        UI.setDest(row.dest, v, true)
+        row.name:SetText(UI.destText(v))
+        row.time:SetText(UI.rowTimeText(v, nil, row.measureTime))
+        row.roles:SetText(UI.roleText(v))
+        local ext = v.external and ("   " .. tex("any", 18) .. " 公會外：" .. table.concat(v.external, "、")) or ""
+        row.detail:SetText(UI.detailText(v) .. ext)
+        row.who:SetText(ns.shortName(X.myKey() or "")); ns.setTextColor(row.who, "white")
+        setButtons(row, {})
+        UI.setDelete(row, "移除", "xgCancel", function() Adv.xgCancelOwn(v.id); UI.refresh() end)
+        return
+    end
+    if data.xgSignup then
+        local it, v = data.xgSignup, data.ticket
+        local r = it.rec or {}
+        row.xg = it
+        UI.setDest(row.dest, v, true)
+        row.name:SetText(UI.destText(v))
+        local slots = {}
+        local set = Adv.decodeIds(r.sx)
+        for _, sl in ipairs(v.slots or {}) do if not set or set[sl.id] then slots[#slots + 1] = sl end end
+        row.time:SetText(UI.slotsText(slots))
+        row.roles:SetText(UI.rolesName(r.role))
+        row.who:SetText(it.short); ns.setTextColor(row.who, it.color)
+        row.detail:SetText(colorCode(it.color) .. it.label .. "|r" .. (r.d and ("   " .. UI.XG_DECISION[r.d]) or ""))
+        local list = {}
+        for _, d in ipairs({ "k", "w", "r" }) do
+            if r.d ~= d then
+                list[#list + 1] = { icon = d == "k" and "yes" or d == "w" and "wait" or "no", tip = UI.XG_ANSWER[d],
+                    action = "xg-" .. d, fn = function() Adv.xgDecide(it.id, it.author, d); UI.refresh() end }
+            end
+        end
+        list[#list + 1] = blackButton(it.author)
+        setButtons(row, list)
+        return
+    end
+    local it, v = data.xgTicket, data.xgView
+    row.xg = it
+    UI.setDest(row.dest, v, true)
+    row.name:SetText(UI.destText(v))
+    row.time:SetText(UI.rowTimeText(v, nil, row.measureTime))
+    row.roles:SetText(UI.xgNeedText(v.need))
+    row.who:SetText(it.short); ns.setTextColor(row.who, it.color)
+    local my = Adv.xgMySignup(it.author, it.id)
+    local parts = { colorCode(it.color) .. it.label .. "|r" }
+    if (v.ext or 0) > 0 then parts[#parts + 1] = tex("any", 18) .. " 公會外 " .. v.ext end
+    local status = UI.xgStatus(my)
+    if status then parts[#parts + 1] = colorCode("gold") .. status .. "|r" end
+    local d = UI.detailText(v)
+    if d ~= "" then parts[#parts + 1] = d end
+    row.detail:SetText(table.concat(parts, "   "))
+    local list = {}
+    if it.relayed then
+        -- contract §8: a relayed copy is not the leader's word (T is never relayed; kept safe).
+    elseif my and my.st == "a" then
+        list[#list + 1] = { icon = "no", tip = "撤回", action = "xgWithdraw",
+            fn = function() Adv.xgWithdraw(it.author, it.id); UI.refresh() end }
+    else
+        list[#list + 1] = { icon = "apply", tip = "申請", action = "xgApply",
+            fn = function() UI.xgApply(it); UI.refresh() end }
+    end
+    list[#list + 1] = blackButton(it.author)
+    setButtons(row, list)
+end
+
 local function fillRow(row, data, i)
     -- GF-UI-A §1.8: one zebra for every page (Core's ns.stripe, GF-UI-B).
     -- GF-UI-G: the warm row pair of the theme (#272822 / #2E2D25).
     ns.Theme.stripe(row.bg, i)
     local parts = { row.att, row.dest, row.name, row.time, row.roles, row.cls, row.who, row.detail }
     row.view, row.mine, row.lfg, row.worker, row.why, row.workerTip = nil, nil, nil, nil, nil, nil
+    row.xg = nil -- GF-035-D
     row.delete:Hide(); row.deleteFn = nil
     row.invite:Hide(); row.who:SetWidth(UI.COL.whoW) -- GF-021-B2
     for _, s in ipairs(row.slots) do s:Hide() end
@@ -1540,6 +1694,7 @@ local function fillRow(row, data, i)
     grey(row, false)
     row.detail:SetText("")
     if data.attention then setIcon(row.att, "attention") else row.att:Hide() end
+    if data.xgTicket or data.xgSignup or data.xgOwn then return UI.fillXg(row, data) end -- GF-035-D
     if data.myWorker then
         -- My own worker ticket (GF-002-F): visible, editable, removable.
         -- GF-002-I (R-17.10): once over: grey, 已結案, 重開 (same contents, new slots).
@@ -1820,6 +1975,11 @@ function UI.refresh()
     if UI.tab == "ended" then UI.clearButton:Show() else UI.clearButton:Hide() end
     if #A().pendingInvites() > 0 then UI.nextInvite:Show() else UI.nextInvite:Hide() end
     if ns.NativeLFG and ns.NativeLFG.canSearch() then UI.lfgButton:Show() else UI.lfgButton:Hide() end
+    if UI.xgBar then -- GF-035-D
+        if A().xgOn() then
+            UI.xgBar:Show(); UI.xgBar.refresh(); UI.xgHint:Show(); UI.xgHint.refresh()
+        else UI.xgBar:Hide(); UI.xgHint:Hide() end
+    end
     -- GF-UI-P: 進行中 follows the last shown button (no gap where 尋求組隊 is hidden).
     local after = UI.lfgButton:IsShown() and UI.lfgButton or UI.calendarButton
     if UI.activeTab.gfAfter ~= after then
@@ -1829,6 +1989,7 @@ function UI.refresh()
     end
 end
 
+UI.XG_BAR_X = 130 -- right of 清除 (shown on 已結束 only)
 local function build(p)
     -- GF-002-D: icon + name; GF-002-F: 16 px text, 20 px icons in the buttons.
     UI.newButton = ns.OrdersUI.textButton(p, tex("adventure", 20) .. " ＋冒險單")
@@ -1898,6 +2059,18 @@ local function build(p)
     -- GF-028-C: 團隊組成規劃 without a ticket (the leader's menu on a raid ticket opens it too).
     UI.planButton = ns.OrdersUI.textButton(p, "團隊規劃", function() ns.RaidPlanUI.open() end)
     UI.planButton:SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", -40, 10)
+    -- GF-035-D: 跨公會's filter row (同公會／其他公會／沒有公會／黑名單) and its channel
+    -- hint, at the bottom; shown only while the switch is on (UI.refresh).
+    local XGUI = ns.CrossGuildUI
+    if XGUI then
+        UI.xgBar = XGUI.filterBar(p, 0, 0, function() UI.refresh() end)
+        UI.xgBar:ClearAllPoints()
+        UI.xgBar:SetPoint("BOTTOMLEFT", p, "BOTTOMLEFT", UI.XG_BAR_X, 12)
+        UI.xgBar:Hide()
+        UI.xgHint = XGUI.channelHint(p)
+        UI.xgHint:SetPoint("LEFT", UI.xgBar, "RIGHT", 8, 0)
+        UI.xgHint:Hide()
+    end
     scroll = ns.createFrame("ScrollFrame", nil, p, "UIPanelScrollFrameTemplate")
     scroll:SetPoint("TOPLEFT", 20, UI.LIST_Y)
     scroll:SetPoint("BOTTOMRIGHT", -40, 52)
@@ -1917,17 +2090,19 @@ local function build(p)
     panel = p
 end
 
-ns.Framework.register({
+-- GF-035-D: without a guild the page stays closed (its one sentence) unless
+-- 跨公會 is on; then it opens for the outside tickets (D-030 補充, D-031).
+function UI.noGuildKey() if A().xgOn() then return nil end return "adventure" end
+ns.Framework.register(setmetatable({
     id = "adventure",
     title = "冒險",
     order = 14,
     available = function() return ns.guildState() ~= "loading" end, -- GF-026-A
-    noGuild = "adventure",
     create = build,
-    show = function() UI.focusId = nil; A().markSeen(); UI.refresh() end,
+    show = function() UI.focusId = nil; pcall(A().xgSetup); A().markSeen(); UI.refresh() end,
     -- GF-014 / GF-016: 業務通知 opens this page, then focus(id) finds the row.
     focus = function(id) return UI.focus(id) end,
-})
+}, { __index = function(_, k) if k == "noGuild" then return UI.noGuildKey() end end }))
 
 ---------------------------------------------------------------------------
 -- Times (R-4.2). GF-002-G: one 開始 control: 現在, any quarter today or
@@ -2522,6 +2697,7 @@ function UI.draftFrom(v)
     d.size = v.size or 5
     d.tags, d.note, d.mode = v.tags or 0, v.note or "", v.mode or "a"
     d.zone = v.zone -- GF-002-J (R-17.20)
+    d.xg = v.xg -- GF-035-D: the scope the form starts at (only read with 跨公會 on)
     d.leaderRole = v.leaderRole or d.leaderRole
     d.slots = {}
     for _, sl in ipairs(v.slots or {}) do d.slots[#d.slots + 1] = UI.draftSlot(sl) end
@@ -2540,7 +2716,8 @@ end
 
 -- GF-UI-A §2.5 item 2 / §3 item 16: no sentences: the field that is missing turns red with a ✗;
 -- the two without a field get a mark and a number ("✗ 20/20", "✗ 結束").
-UI.SUBMIT_FIELD = { ["no-destination"] = "活動", ["bad-time"] = "時段", ["too-far"] = "時段" }
+UI.SUBMIT_FIELD = { ["no-destination"] = "活動", ["bad-time"] = "時段", ["too-far"] = "時段",
+    ["xg-note"] = "備註" } -- GF-035-D: a 不限定 ticket's note may not go outside (contract §10.3)
 UI.SUBMIT_ERROR = { ["too-many"] = A().MAX_TICKETS .. "/" .. A().MAX_TICKETS, closed = "結束" }
 function UI.markField(f, name)
     for fname, fs in pairs(f.fieldStrings or {}) do
@@ -2598,6 +2775,8 @@ end
 -- their values (grey while they are the defaults). Every control is made once;
 -- folding only shows / hides and moves them (no new frames, events or timers).
 UI.TICKET_MAIN = { "活動", "職責", "時段", "備註" }
+UI.XG_SCOPE_TEXT = "不限定（給公會外）"
+UI.XG_CHECK_X = 300 -- after 上架到尋求組隊, on the same row
 UI.TICKET_MORE = { "人數", "錄取", "標籤" }
 UI.TICKET_FIELDS = { "活動", "職責", "時段", "備註", "人數", "錄取", "標籤" }
 UI.TICKET_W = 820
@@ -2719,6 +2898,7 @@ local function layoutTicket(f, lines, extra)
     y = y - STEP
     f.rowY[9] = y
     at(f.lfgCheck, X, y - 1)
+    if f.xgCheck then at(f.xgCheck, X + UI.XG_CHECK_X, y - 1) end -- GF-035-D
     at(f.go, f.width - 24 - f.go.gfWidth, y)
     local h = -y + ns.BUTTON_H + 20
     f:SetHeight(h)
@@ -2766,6 +2946,21 @@ local function drawTicket()
     local canLfg = L and L.canList() and UI.hasNow(draft) and draft.dungeon ~= nil and not draft.editId
     if canLfg then f.lfgCheck:Show(); f.lfgCheck.label:Show(); f.lfgCheck.set(draft.lfg == true)
     else f.lfgCheck:Hide(); f.lfgCheck.label:Hide() end
+    UI.drawScope(f)
+end
+-- GF-035-D (contract §1, D-030 補充): the scope of this ticket; a new one starts
+-- at the setting (XG.defaultScope), an edited one at what it is now.
+function UI.drawScope(f)
+    if not (f and f.xgCheck and draft) then return end
+    if not A().xgOn() then f.xgCheck:Hide(); f.xgCheck.label:Hide(); return end
+    local noGuild = ns.guildState() == "none"
+    if draft.scope == nil then
+        draft.scope = draft.editId and (draft.xg and "x" or "g") or ns.CrossGuild.defaultScope("T")
+    end
+    if noGuild then draft.scope = "x" end
+    f.xgCheck:Show(); f.xgCheck.label:Show()
+    f.xgCheck.set(draft.scope == "x")
+    ns.setTextColor(f.xgCheck.label, noGuild and "disabled" or "white")
 end
 UI.drawTicket = drawTicket
 
@@ -2905,6 +3100,12 @@ function UI.openTicket(v, mode)
         -- GF-002-G: also list in the game's group finder (現在 + a dungeon only).
         f.lfgCheck = ns.checkBox(f, ns.GameIcons.markup("lfg", 18) .. " 上架到尋求組隊", X, y[3], function(on) draft.lfg = on end)
         f.lfgCheck.tip = "尋求組隊"
+        -- GF-035-D: 不限定 (給公會外), only while 跨公會 is on; without a guild always on.
+        f.xgCheck = ns.checkBox(f, tex("any", 18) .. " " .. UI.XG_SCOPE_TEXT, X, y[3], function(on)
+            if ns.guildState() == "none" then draft.scope = "x"; f.xgCheck.set(true)
+            else draft.scope = on and "x" or "g" end
+        end)
+        f.xgCheck:Hide(); f.xgCheck.label:Hide()
         f.go = O.textButton(f, tex("yes", 20) .. " 開單", function() UI.submitTicket() end, 120)
         f.result = ns.freeText(f:CreateFontString(nil, "ARTWORK", ns.LABEL_FONT))
         f.result:SetPoint("RIGHT", f.go, "LEFT", -12, 0)
@@ -2924,6 +3125,7 @@ function UI.openTicket(v, mode)
     return draft
 end
 function UI.draft() return draft end
+function UI.ticketForm() return popup end -- GF-035-D (tests)
 
 ---------------------------------------------------------------------------
 -- 選擇目的地 (GF-002-F): its own window; the ticket / worker window steps
