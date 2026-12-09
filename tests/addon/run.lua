@@ -5297,6 +5297,7 @@ assert(loadfile(ROOT .. "/tests/addon/gf031b_tests.lua"))()({ test = test, eq = 
 -- GF-035-A: the cross-guild transport core X0 (tests/addon/gf035a_tests.lua).
 assert(loadfile(ROOT .. "/tests/addon/gf035a_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
     ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint, allKeys = allKeys })
+assert(loadfile(ROOT .. "/tests/addon/gf035e_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow, ADDON_DIR = ADDON_DIR }) -- GF-035-E
 
 local passed = 0
 for _, t in ipairs(tests) do

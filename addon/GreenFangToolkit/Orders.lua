@@ -794,6 +794,9 @@ end
 -- Returns the id or nil, reason.
 -- GF-UI-B: an order to myself is a test order (only in the test mode).
 function Orders.place(o)
+    -- GF-035-E: an order to a crafter outside the guild, or any order without a
+    -- guild, lives in db.xg (never in the guild's ledger).
+    if o.xgTo or (o.scope == "x" and ns.guildState() == "none") then return Orders.xgPlace(o) end
     local me = S().selfAuthor()
     if not me then return nil, "no-author" end
     if o.crafter == me then return Orders.placeTest(o) end
@@ -814,9 +817,14 @@ function Orders.place(o)
         m = Orders.encodeMats(o.mats), fq = o.feeQuoted, qt = o.quote, st = "o", sa = t,
     }
     Orders.priceFields(e, o)
+    -- GF-035-E (contract §3): 不限定 = the string field xg on W (older
+    -- versions keep it as an unknown key). Only an order to the whole guild:
+    -- an order to a named member never leaves the guild.
+    if o.scope == "x" and e.cf == "*" and Orders.xgOn() then e.xg = "1" end
     list[#list + 1] = e
     local r = saveList("W", list)
     if not saved(r) then return nil, r == "full" and "full" or r end
+    if e.xg then Orders.xgChanged() end
     return e.id
 end
 
@@ -824,6 +832,7 @@ end
 -- "got" (n more received), "paid", "lock" (crafter).
 function Orders.customer(id, action, arg)
     if Orders.isTestId(id) then return Orders.testCustomer(id, action, arg) end
+    if Orders.xgOwnEntry(id) then return Orders.xgCustomer(id, action, arg) end -- GF-035-E
     local list = myList("W")
     local e = findIn(list, id)
     if not e then
@@ -835,6 +844,18 @@ function Orders.customer(id, action, arg)
     end
     if e.st == "x" or e.st == "d" then return false, "closed" end
     local t = now()
+    local okA, whyA = Orders.applyCustomer(e, action, arg, t)
+    if not okA then return false, whyA end
+    -- GF-FIX-E (review L-25): like crafter(): a list that did not fit was not saved.
+    local r = saveList("W", list)
+    if not saved(r) then return false, r == "full" and "full" or r end
+    if e.xg == "1" and Orders.xgChanged then Orders.xgChanged() end -- GF-035-E: an order also outside the guild
+    return true
+end
+
+-- The customer's action on one W entry e (pure; GF-035-E: the cross-guild
+-- orders use the same one).
+function Orders.applyCustomer(e, action, arg, t)
     if action == "cancel" then e.st, e.sa = "x", t
     elseif action == "deal" then e.st, e.sa, e.ch = "d", t, arg or "manual"
     elseif action == "return" then e.st, e.sa, e.rt = "r", t, t; e.gt = nil -- GF-030-B (R13-18): counted again
@@ -846,9 +867,6 @@ function Orders.customer(id, action, arg)
         local ok, why = Orders.applyAnswer(e, arg, action == "agree", t)
         if not ok then return false, why end
     else return false, "action" end
-    -- GF-FIX-E (review L-25): like crafter(): a list that did not fit was not saved.
-    local r = saveList("W", list)
-    if not saved(r) then return false, r == "full" and "full" or r end
     return true
 end
 
@@ -919,6 +937,7 @@ end
 -- "delivered" (how), "mailed", "gave" (n), "close" (R-6.5), "paid".
 function Orders.crafter(v, action, arg)
     if v.test or Orders.isTestId(v.id) then return Orders.testCrafter(v, action, arg) end
+    if v.xgAuthor then return Orders.xgCrafter(v, action, arg) end -- GF-035-E: an order from outside the guild
     -- Review 3-4 / R-6.6: nothing changes after the order closed.
     local current = Orders.get(v.id)
     -- GF-006-I: 已收款 still works after 成交 (paid later by mail or in person); never on a cancelled order.
@@ -935,6 +954,16 @@ function Orders.crafter(v, action, arg)
         e = { id = v.id, cu = v.customer }
         list[#list + 1] = e
     end
+    local okA, whyA = Orders.applyCrafter(e, action, arg, current, t)
+    if not okA then return false, whyA end
+    local r = saveList("J", list)
+    if not saved(r) then return false, r == "full" and "full" or r end
+    return true
+end
+
+-- The crafter's action on one J entry e (pure; current = the order's view
+-- now). GF-035-E: the cross-guild orders use the same one.
+function Orders.applyCrafter(e, action, arg, current, t)
     if action == "accept" then e.st, e.ac, e.sa = "a", t, t
     elseif action == "decline" then e.st, e.sa = "n", t
     elseif action == "release" then e.st, e.sa = "b", t
@@ -958,13 +987,12 @@ function Orders.crafter(v, action, arg)
         if not e.xt then return false, "none" end
         Orders.applyWithdraw(e)
     else return false, "action" end
-    local r = saveList("J", list)
-    if not saved(r) then return false, r == "full" and "full" or r end
     return true
 end
 
 -- What the viewer may press (R-6.2). me: my author.
 function Orders.buttons(v, me)
+    if v.xg then return Orders.xgButtons(v, me) end -- GF-035-E
     local out = {}
     local function add(b) out[#out + 1] = b end
     -- GF-006-I: an order handed over and not paid yet: the crafter's 已收款, also after 成交.
@@ -1019,6 +1047,7 @@ function Orders.press(v, button)
     elseif button == "close" then return Orders.crafter(v, "close")
     elseif button == "paid" then return Orders.crafter(v, "paid") -- GF-006-I 已收款
     elseif button == "unpaid" then return Orders.crafter(v, "unpaid") -- GF-019-B 改回未付款
+    elseif button == "xgwatch" then return Orders.xgWatch(v.xgAuthor) -- GF-035-E 等他上線時通知我
     end
     return false, me and "button" or "no-author"
 end
@@ -1076,7 +1105,8 @@ function Orders.maintain()
         local v = views[e.id]
         -- GF-030-B (R13-13): never on a closed order; (R13-19) seen twice.
         if v and v.guild and v.crafter and e.lk ~= v.crafter and v.state ~= "waiting"
-            and v.state ~= "deal" and v.state ~= "cancel" and ns.ordersStarted then
+            and v.state ~= "deal" and v.state ~= "cancel" and ns.ordersStarted
+            and not (e.xg == "1" and Orders.xgTakenOutside(e.id)) then -- GF-035-E: never lock it away from an outside crafter
             seenNow[e.id] = v.crafter
             if lockSeen[e.id] == v.crafter then
                 e.lk, e.lt = v.crafter, t
@@ -1116,7 +1146,7 @@ function Orders.maintain()
     views = Orders.all()
     for key in pairs(o.seen) do
         local id = key:match("^(.-)|")
-        if not (id and views[id]) then o.seen[key] = nil end
+        if not (id and (views[id] or Orders.xgKnows(id))) then o.seen[key] = nil end -- GF-035-E: xgKnows
     end
     for id, at in pairs(o.unsure) do
         if not views[id] or ns.now() - (at or 0) > 600 then o.unsure[id] = nil end
@@ -1134,6 +1164,7 @@ function Orders.maintain()
     -- GF-014-05: the time reminders (逾期, 可結案) are seen here, on the existing
     -- once-a-minute maintenance (Init.lua), not on a timer of their own.
     Orders.notifySoon()
+    if Orders.xgOn() then pcall(Orders.xgMaintain) end -- GF-035-E
 end
 
 -- Local data: GreenFangToolkitDB.orders (history, seen, trades, unsure).
@@ -1483,6 +1514,7 @@ function Orders.rowsFor(me, myGuid, withOthers)
         if x.view.created ~= y.view.created then return x.view.created > y.view.created end
         return x.view.id < y.view.id
     end
+    if Orders.xgOn() then Orders.xgAddRows(me, myGuid, t, seen, days, received, placed) end -- GF-035-E
     table.sort(received, order)
     table.sort(placed, order)
     if withOthers then table.sort(others, order) end
@@ -2129,7 +2161,7 @@ function Orders.notifyScan()
     Orders.notifyStats.pushed = Orders.notifyStats.pushed + pushed
     -- Events of orders that left the ledger are forgotten (their keys start with the id).
     for _, module in ipairs({ "order_new", "order_status", "order_guild", "order_remind" }) do
-        Nt.forget(module, function(k) local id = k:match("^(.-)|"); return id ~= nil and views[id] ~= nil end)
+        Nt.forget(module, function(k) local id = k:match("^(.-)|"); return id ~= nil and (views[id] ~= nil or Orders.xgKnows(id)) end)
     end
     return pushed
 end
@@ -2137,3 +2169,842 @@ function Orders.notifySoon() ns.coalesce("orders-notify", 0, Orders.notifyScan) 
 -- Notify.lua loads after this file: it takes ns.notifyHooks over at its load.
 ns.notifyHooks = ns.notifyHooks or {}
 table.insert(ns.notifyHooks, function() if Orders.notifyPending then Orders.notifyScan() end end)
+
+---------------------------------------------------------------------------
+-- GF-035-E 跨公會委託與指定工匠 (contract docs/contracts/cross-guild.md v0.2:
+-- §6.3, §3 xg, §4 O / J, §8 轉述, §11, §14). Built on the X0 core
+-- (CrossGuild.lua, docs/research/GF-035-A_x0-notes.md §2).
+--
+-- Nothing here runs while the cross-guild switch is off (XG.active()): no
+-- rows, no snapshot, no prompt; the guild's orders are as in 0.16.53.
+--
+--   O (snapshot, channel): my 不限定 orders, newest first, at most 5 for
+--     strangers (the core cuts): a guild order marked xg = "1" on my W, and
+--     my orders kept in db.xg.own.O (to a named crafter outside the guild,
+--     or every order when I have no guild). Fields (contract §6.3): id, cr,
+--     rc, it, sk, q, pr (only 公開金額), m (who brings which material), cf
+--     (the named outside crafter's key), st / sa / rt / gt (the customer's
+--     half of the state), tk / ts (who has it, which of his J I hold). Never:
+--     payment records, notes, web text, quotes, orders named to a member.
+--   J (@customer, channel): an outside crafter's half of one order:
+--     <order id> ~ <J entry (Orders.encodeEntry, without cu and xr)> ~ <version>.
+--     Kept by the customer in db.xg.got.J[crafter].items[order id].
+--   Both halves are merged with Orders.view (the same pure function as the
+--   guild's W / J); the buttons, undo and history are the guild's ones.
+--
+-- Stores (db.xg, the core keeps their limits): own.O = my outside orders
+-- { [id] = W entry (+ local pa = waiting since, dl = delivered at) };
+-- own.J = my J halves of outside orders { ["<customer key>|<id>"] =
+-- { j = J entry, cu = customer key, at, jv = version sent, sent = time } };
+-- pend = { [id] = { at, to = crafter key } } named orders not delivered yet.
+---------------------------------------------------------------------------
+
+local function XGc() return ns.CrossGuild end
+function Orders.xgOn()
+    local XG = XGc()
+    return XG ~= nil and XG.active() == true
+end
+Orders.XG_PEND = 5 * 86400       -- contract §6.3: a named order not delivered in 5 days is void
+Orders.XG_J_KEEP = 30 * 86400    -- an outside J half kept since its last word (the order's end drops it sooner)
+Orders.XG_RESEND = 60            -- an unanswered J goes again when the customer is heard, this far apart
+Orders.XG_ACCEPT_SLACK = 600     -- a first accept cannot be dated earlier than its arrival minus this
+Orders.xgVersion = 0
+local xgMem = { watch = {}, knows = {}, jver = 0, dealt = {}, setupFor = nil, loop = 0 }
+function Orders.xgMemory() return xgMem end
+
+local function xgBump()
+    Orders.xgVersion = Orders.xgVersion + 1
+    if Orders.onChanged then pcall(Orders.onChanged) end
+    ns.coalesce("orders-xg-notify", 0, function() Orders.xgNotifyScan() end)
+end
+Orders.xgBump = xgBump
+
+function Orders.xgChanged()
+    local XG = XGc()
+    if not (XG and Orders.xgOn()) then return false end
+    XG.changed("O")
+    xgBump()
+    return true
+end
+
+-- Who I am as a customer on my own rows: my guild author, else my cross-guild key.
+function Orders.xgMe()
+    local me = S().selfAuthor()
+    if me then return me end
+    local XG = XGc()
+    if XG and Orders.xgOn() then return XG.myKey() end
+    return nil
+end
+function Orders.xgMyKey()
+    local XG = XGc()
+    return XG and XG.myKey() or nil
+end
+
+local function xgStore()
+    local XG = XGc()
+    return XG and XG.store(false) or nil
+end
+local function ownO()
+    local x = xgStore()
+    return x and type(x.own) == "table" and type(x.own.O) == "table" and x.own.O or nil
+end
+local function ownJ()
+    local x = xgStore()
+    return x and type(x.own) == "table" and type(x.own.J) == "table" and x.own.J or nil
+end
+function Orders.xgOwnEntry(id)
+    local o = ownO()
+    local e = o and o[id]
+    return type(e) == "table" and e or nil
+end
+
+---------------------------------------------------------------------------
+-- The O item (contract §6.3; X0 notes §2.1: XG.esc on every value)
+---------------------------------------------------------------------------
+
+Orders.XG_ITEM_KEYS = { "id", "cr", "rc", "it", "sk", "q", "pr", "m", "cf", "st", "sa", "rt", "gt", "tk", "ts" }
+local ITEM_NUM = { cr = true, rc = true, it = true, sk = true, q = true, pr = true, sa = true, rt = true, gt = true, ts = true }
+local ITEM_ST = { o = true, x = true, d = true, r = true, p = true }
+
+function Orders.xgEncodeItem(f)
+    local XG = XGc()
+    local out = {}
+    for _, k in ipairs(Orders.XG_ITEM_KEYS) do
+        local v = f[k]
+        if v ~= nil and v ~= "" then
+            if ITEM_NUM[k] then
+                if type(v) == "number" and v >= 0 then out[#out + 1] = k .. "=" .. b36(math.floor(v)) end
+            else
+                out[#out + 1] = k .. "=" .. XG.esc(v)
+            end
+        end
+    end
+    return table.concat(out, ";")
+end
+
+function Orders.xgDecodeItem(s)
+    local XG = XGc()
+    local f = {}
+    for _, part in ipairs(XG.split(str(s), ";")) do
+        local k, v = part:match("^(%w+)=(.*)$")
+        if k then
+            if ITEM_NUM[k] then
+                local n = unb36(v)
+                if n == nil then return nil end
+                f[k] = n
+            else
+                f[k] = XG.unesc(v)
+            end
+        end
+    end
+    return f
+end
+
+-- The newest J half each outside crafter sent for each of my orders:
+-- { [order id] = { [crafter key] = J entry } }.
+local function outsideJobs()
+    local x = xgStore()
+    local by = {}
+    local got = x and x.got and x.got.J
+    if type(got) ~= "table" then return by end
+    local t = ns.now()
+    for crafter, e in pairs(got) do
+        for id, it in pairs(type(e) == "table" and type(e.items) == "table" and e.items or {}) do
+            if type(it) == "table" and type(it.r) == "table" and (it.k or 0) > t then
+                by[id] = by[id] or {}
+                by[id][crafter] = it.r
+            end
+        end
+    end
+    return by
+end
+Orders.xgOutsideJobs = outsideJobs
+
+-- An xg view carries: xg = true; xgCustomerKey / xgCrafterKey (the
+-- cross-guild keys of both sides, for X5's 評分); xgAuthor (the customer's
+-- key on an order from outside: I am its crafter or could be); xgRelayed /
+-- xgBy (轉述); xgTo / xgPending (my order to a named outside crafter).
+local function isOutside(a) return a ~= nil and a ~= "*" and S().memberFor(a) == nil end
+
+-- My orders that reach outside the guild: { [id] = view }.
+function Orders.xgPlacedViews()
+    local out = {}
+    if not Orders.xgOn() then return out end
+    local XG = XGc()
+    local myKey = XG.myKey()
+    local me = Orders.xgMe()
+    local outside = outsideJobs()
+    local x = xgStore()
+    local pend = x and x.pend or {}
+    for id, e in pairs(ownO() or {}) do
+        if type(e) == "table" then
+            local ext = outside[id] or {}
+            local jobs = {}
+            if e.cf and e.cf ~= "*" then jobs[e.cf] = ext[e.cf] else for a, j in pairs(ext) do jobs[a] = j end end
+            local v = Orders.view(e, jobs, me)
+            v.xg, v.xgOwn = true, true
+            v.xgTo = (e.cf and e.cf ~= "*") and e.cf or nil
+            v.xgPending = v.xgTo ~= nil and e.dl == nil and v.state == "waiting" and (pend[id] ~= nil or e.pa ~= nil)
+            v.xgVoid = e.xv == "1" or nil
+            v.xgCustomerKey, v.xgCrafterKey = myKey, v.crafter
+            out[id] = v
+        end
+    end
+    local self = S().selfAuthor()
+    if self then
+        local mine = {}
+        for _, e in ipairs(listOf(self, "W")) do
+            if e.xg == "1" and (e.cf == nil or e.cf == "*") and Orders.ownsId(self, e.id) then mine[e.id] = e end
+        end
+        if next(mine) then
+            local all = Orders.all()
+            local jobsBy
+            for id, e in pairs(mine) do
+                local base = all[id]
+                local v
+                if outside[id] then
+                    if not jobsBy then
+                        jobsBy = {}
+                        for _, a in ipairs(led:authors()) do
+                            for _, j in ipairs(listOf(a, "J")) do
+                                if mine[j.id] then jobsBy[j.id] = jobsBy[j.id] or {}; jobsBy[j.id][a] = j end
+                            end
+                        end
+                    end
+                    local jobs = {}
+                    for a, j in pairs(jobsBy[id] or {}) do jobs[a] = j end
+                    for a, j in pairs(outside[id]) do if not jobs[a] then jobs[a] = j end end
+                    v = Orders.view(e, jobs, self)
+                elseif base then
+                    v = ns.copy(base)
+                end
+                if v then
+                    v.xg = true
+                    v.xgCustomerKey = myKey
+                    v.xgCrafterKey = isOutside(v.crafter) and v.crafter or nil
+                    out[id] = v
+                end
+            end
+        end
+    end
+    return out
+end
+
+-- My guild order (xg) is held by a crafter outside the guild (the lock is never written for him).
+function Orders.xgTakenOutside(id)
+    if not Orders.xgOn() then return false end
+    local v = Orders.xgPlacedViews()[id]
+    return v ~= nil and v.xgCrafterKey ~= nil
+end
+
+-- Orders from outside I can see as a crafter: named to me, or 不指定 and I
+-- know the recipe (Orders.canMake), or one I already answered. Relayed ones
+-- are listed too (they cannot be taken, contract §8).
+function Orders.xgCrafterViews()
+    local out = {}
+    if not Orders.xgOn() then return out end
+    local XG = XGc()
+    local myKey = XG.myKey()
+    if not myKey then return out end
+    local myGuid = ns.Data and ns.Data.player().guid
+    local mj = ownJ() or {}
+    for _, it in ipairs(XG.items("O", { filter = true })) do
+        local f, author = it.rec, it.author
+        if type(f) == "table" and f.id and not XG.isMe(author) then
+            local wrap = mj[author .. "|" .. f.id]
+            local named = f.cf ~= nil and f.cf ~= ""
+            local takenByOther = f.tk ~= nil and f.tk ~= "" and f.tk ~= myKey
+            if not takenByOther and (not named or f.cf == myKey) then
+                local w = { id = f.id, src = "g", cr = f.cr, rc = f.rc, it = f.it, sk = f.sk, q = f.q,
+                    pr = f.pr, fe = f.pr, pp = f.pr and "1" or nil, m = f.m, cf = named and f.cf or "*",
+                    st = f.st or "o", sa = f.sa, rt = f.rt, gt = f.gt }
+                local jobs = {}
+                if type(wrap) == "table" and type(wrap.j) == "table" then jobs[myKey] = wrap.j end
+                local v = Orders.view(w, jobs, author)
+                if named or jobs[myKey] or Orders.canMake(v, myGuid) then
+                    v.xg, v.xgAuthor = true, author
+                    v.xgRelayed, v.xgBy = it.relayed == true, it.by
+                    v.xgCustomerKey, v.xgCrafterKey = author, v.crafter
+                    v.xgLabel, v.xgColor = it.label, it.color
+                    out[#out + 1] = v
+                end
+            end
+        end
+    end
+    return out
+end
+
+-- Every cross-guild order I am a side of (or could take), for X5's 評分 and
+-- the notices: a list of views.
+function Orders.xgViews()
+    local list = {}
+    for _, v in pairs(Orders.xgPlacedViews()) do list[#list + 1] = v end
+    for _, v in ipairs(Orders.xgCrafterViews()) do list[#list + 1] = v end
+    return list
+end
+
+function Orders.xgKnows(id)
+    return id ~= nil and xgMem.knows[id] == true
+end
+
+---------------------------------------------------------------------------
+-- My snapshot (contract §6.3; core: XG.register snapshot)
+---------------------------------------------------------------------------
+
+local function closedRecently(v, t)
+    return (v.state == "deal" or v.state == "cancel") and t - (v.closedAt or v.since or 0) < Orders.KEEP_CLOSED
+end
+
+function Orders.xgItemOf(e, v)
+    local f = { id = e.id, cr = e.cr, rc = e.rc, it = e.it, sk = e.sk, q = e.q, m = e.m, st = e.st, sa = e.sa,
+        rt = e.rt, gt = e.gt }
+    if e.m == "" then f.m = nil end
+    if e.pp == "1" then f.pr = e.pr or e.fe end -- 出價 only when 公開金額
+    if e.cf and e.cf ~= "*" then f.cf = e.cf end
+    if v and v.crafter then
+        if isOutside(v.crafter) then
+            f.tk = v.crafter
+            local job = outsideJobs()[e.id]
+            job = job and job[v.crafter]
+            f.ts = job and job.jv or nil
+        else
+            f.tk = "*" -- someone in the guild took it (no name leaves)
+        end
+    end
+    return f
+end
+
+function Orders.xgSnapshot()
+    if not Orders.xgOn() then return {} end
+    local t = now()
+    local views = Orders.xgPlacedViews()
+    local outside = outsideJobs()
+    local list = {}
+    local function consider(e)
+        local v = views[e.id]
+        if not v then return end
+        local named = e.cf and e.cf ~= "*"
+        if named and not e.dl then return end -- not delivered yet (pend)
+        local open = v.state ~= "deal" and v.state ~= "cancel"
+        if open or (closedRecently(v, t) and (named or outside[e.id])) then
+            list[#list + 1] = { open = open, cr = e.cr or 0, id = e.id, s = Orders.xgEncodeItem(Orders.xgItemOf(e, v)) }
+        end
+    end
+    for _, e in pairs(ownO() or {}) do if type(e) == "table" then consider(e) end end
+    local self = S().selfAuthor()
+    if self then
+        for _, e in ipairs(listOf(self, "W")) do
+            if e.xg == "1" and (e.cf == nil or e.cf == "*") then consider(e) end
+        end
+    end
+    table.sort(list, function(a, b)
+        if a.open ~= b.open then return a.open end
+        if a.cr ~= b.cr then return a.cr > b.cr end
+        return a.id > b.id
+    end)
+    local out = {}
+    for i, x in ipairs(list) do out[i] = x.s end
+    return out
+end
+
+-- An O item from outside (core parse): nil drops it (contract §4 D-029, §5.4).
+local function xgValidId(id) return type(id) == "string" and #id <= 64 and id:match("^[0-9a-z.]+$") ~= nil end
+function Orders.xgParse(s, msg)
+    local f = Orders.xgDecodeItem(s)
+    if not f or not xgValidId(f.id) then return nil end
+    local lead = f.id:sub(1, 1)
+    if lead ~= "x" and lead ~= "g" then return nil end
+    -- §5.4: an order number "x<hash(author)>." names its customer.
+    if lead == "x" and f.id:match("^x([^%.]*)%.") ~= S().hash(msg.author) then return nil end
+    if not (f.rc and f.rc > 0 and f.sk and f.cr) then return nil end
+    f.q = f.q or 1
+    if f.q < 1 or f.q > 200 then return nil end
+    local high = S().serverNow() + (XGc().FUTURE or 600)
+    if f.cr > high or (f.sa and f.sa > high) or (f.rt and f.rt > high) then return nil end
+    if f.st and not ITEM_ST[f.st] then return nil end
+    if f.m and (#f.m > 200 or not f.m:match("^[%d%*%+]*$")) then return nil end
+    if f.cf and (f.cf == "" or #f.cf > 120) then f.cf = nil end
+    if f.tk and #f.tk > 120 then f.tk = nil end
+    return f.id, f
+end
+
+---------------------------------------------------------------------------
+-- J: the outside crafter's half (contract §4, §6.3)
+---------------------------------------------------------------------------
+
+local J_KEYS = { id = true, st = true, ac = true, sa = true, dt = true, ch = true, gv = true, gs = true, pd = true,
+    xp = true, xm = true, xt = true }
+local J_ST = { a = true, n = true, b = true, d = true, m = true, c = true }
+
+-- The J entry as it goes out: no cu (my local note of the customer), no xr (留言).
+function Orders.xgJText(j)
+    local c = {}
+    for k, v in pairs(j) do if J_KEYS[k] then c[k] = v end end
+    return Orders.encodeEntry(c)
+end
+
+local function sendJ(wrap)
+    local XG = XGc()
+    if not (XG and Orders.xgOn() and type(wrap) == "table" and wrap.cu and wrap.j) then return false end
+    local ver = math.max(S().serverNow(), xgMem.jver + 1, (wrap.jv or 0) + 1)
+    xgMem.jver = ver
+    local okSend = XG.send("J", { XG.esc(wrap.j.id), XG.esc(Orders.xgJText(wrap.j)), b36(ver) },
+        { to = wrap.cu, dedupe = "J:" .. wrap.cu .. "|" .. wrap.j.id })
+    if okSend then wrap.jv, wrap.sent = ver, ns.now() end
+    return okSend
+end
+Orders.xgSendJ = sendJ
+
+-- A J came for one of my orders (core onMessage; the @ is checked there).
+function Orders.xgOnJ(msg)
+    local XG = XGc()
+    if not msg.to then return false, "no-to" end
+    if msg.class == "g" then return false, "same-guild" end -- my guild's crafters use the ledger
+    if XG.isBlack(msg.author) then return false, "black" end
+    local id = XG.unesc(msg.fields[1] or "")
+    local j = Orders.decodeEntry(XG.unesc(msg.fields[2] or ""))
+    local ver = unb36(msg.fields[3] or "")
+    if not (xgValidId(id) and j and j.id == id and ver) then return false, "malformed" end
+    for k in pairs(j) do if not J_KEYS[k] then j[k] = nil end end
+    if j.st and not J_ST[j.st] then return false, "malformed" end
+    local t = S().serverNow()
+    local high = t + (XG.FUTURE or 600)
+    for _, k in ipairs({ "ac", "sa", "dt", "xt", "gs" }) do if j[k] and j[k] > high then return false, "future" end end
+    -- Mine? (and named to him, contract §6.3: only the named crafter sends J)
+    local e = Orders.xgOwnEntry(id)
+    if not e then
+        local self = S().selfAuthor()
+        for _, w in ipairs(self and listOf(self, "W") or {}) do
+            if w.id == id and w.xg == "1" and (w.cf == nil or w.cf == "*") then e = w; break end
+        end
+    end
+    if not e then return false, "unknown" end
+    if e.cf and e.cf ~= "*" and e.cf ~= msg.author then return false, "not-named" end
+    if e.cf and e.cf ~= "*" and not e.dl then Orders.xgDeliver(id) end -- he answered: it reached him
+    local x = XG.store(true)
+    x.got.J = type(x.got.J) == "table" and x.got.J or {}
+    local byA = x.got.J[msg.author]
+    if type(byA) ~= "table" then byA = { v = 0, at = 0, items = {} }; x.got.J[msg.author] = byA end
+    byA.items = type(byA.items) == "table" and byA.items or {}
+    local old = byA.items[id] and byA.items[id].r
+    if old and (old.jv or 0) >= ver then return false, "old" end
+    -- An accept cannot be dated before it arrived (minus the clock slack): the
+    -- earliest accept wins a 不指定 order (Orders.view), so an old date would jump the queue.
+    if old and old.ac and j.ac then j.ac = old.ac
+    elseif j.ac then j.ac = math.max(j.ac, t - Orders.XG_ACCEPT_SLACK) end
+    j.jv = ver
+    byA.items[id] = { r = j, k = ns.now() + Orders.XG_J_KEEP }
+    byA.at, byA.v = ns.now(), math.max(byA.v or 0, ver)
+    XG.changed("O") -- tk / ts: the crafter sees what I hold
+    xgBump()
+    return true, "ok"
+end
+
+---------------------------------------------------------------------------
+-- Placing, my customer actions, delivery of a named order (contract §6.3, §11)
+---------------------------------------------------------------------------
+
+local xgSeq = 0
+function Orders.xgNewId()
+    local XG = XGc()
+    local own = ownO() or {}
+    local id
+    repeat
+        xgSeq = xgSeq + 1
+        id = "x" .. S().hash(XG.myKey()) .. "." .. b36(S().serverNow()) .. "." .. b36(xgSeq)
+    until not own[id]
+    return id
+end
+
+-- o as Orders.place, plus xgTo = the named crafter's key (outside the guild).
+function Orders.xgPlace(o)
+    local XG = XGc()
+    if not (XG and Orders.xgOn()) then return nil, "off" end
+    local myKey = XG.myKey()
+    if not myKey then return nil, "no-author" end
+    if not o.recipe then return nil, "no-recipe" end
+    local to = o.xgTo
+    if to then
+        if XG.isMe(to) then return nil, "self" end
+        if XG.sameGuild(to) then return nil, "same-guild" end
+        if XG.isBlack(to) then return nil, "black" end
+    end
+    local x = XG.store(true)
+    x.own.O = type(x.own.O) == "table" and x.own.O or {}
+    local open = 0
+    for _, v in pairs(Orders.xgPlacedViews()) do
+        if v.xgOwn and v.state ~= "deal" and v.state ~= "cancel" then open = open + 1 end
+    end
+    if open >= Orders.MAX_OPEN then return nil, "too-many" end
+    local t = now()
+    local e = {
+        id = Orders.xgNewId(), src = "g", ver = Orders.ORDER_VERSION, cr = t, rc = o.recipe, it = o.item,
+        sk = o.skill, q = math.max(1, math.floor(o.qty or 1)), cf = to or "*",
+        m = Orders.encodeMats(o.mats), fq = o.feeQuoted, qt = o.quote, st = "o", sa = t,
+    }
+    if e.m == "" then e.m = nil end
+    Orders.priceFields(e, o)
+    x.own.O[e.id] = e
+    if to then
+        e.pa = t
+        x.pend[e.id] = { at = t, to = to }
+        if XG.online(to) then Orders.xgDeliver(e.id) end
+    end
+    Orders.xgChanged()
+    return e.id
+end
+
+-- A named order goes out (its crafter was heard): into my O snapshot.
+function Orders.xgDeliver(id)
+    local e = Orders.xgOwnEntry(id)
+    local x = xgStore()
+    if x and x.pend then x.pend[id] = nil end
+    if not e or e.dl then return false end
+    if e.st == "x" or e.st == "d" then return false end
+    e.dl = ns.now()
+    Orders.xgChanged()
+    return true
+end
+
+function Orders.xgCustomer(id, action, arg)
+    local e = Orders.xgOwnEntry(id)
+    if not e then return false, "unknown" end
+    if e.st == "x" or e.st == "d" then return false, "closed" end
+    local okA, why = Orders.applyCustomer(e, action, arg, now())
+    if not okA then return false, why end
+    if action == "cancel" then
+        local x = xgStore()
+        if x and x.pend then x.pend[id] = nil end
+    end
+    Orders.xgChanged()
+    return true
+end
+
+-- Change a guild order between 只在公會內 and 不限定 (contract §11: back to
+-- 只在公會內 = withdrawn outside).
+function Orders.xgSetScope(id, scope)
+    local self = S().selfAuthor()
+    if not self then return false, "no-author" end
+    local list = myList("W")
+    local e = findIn(list, id)
+    if not e or (e.cf and e.cf ~= "*") then return false, "unknown" end
+    if e.st == "x" or e.st == "d" then return false, "closed" end
+    local want = (scope == "x" and Orders.xgOn()) and "1" or nil
+    if e.xg == want then return true end
+    e.xg = want
+    local r = saveList("W", list)
+    if not saved(r) then return false, r end
+    local XG = XGc()
+    if XG and XG.active() then XG.changed("O") end
+    xgBump()
+    return true
+end
+
+---------------------------------------------------------------------------
+-- The crafter's side of an order from outside
+---------------------------------------------------------------------------
+
+local function findCrafterView(author, id)
+    for _, v in ipairs(Orders.xgCrafterViews()) do
+        if v.xgAuthor == author and v.id == id then return v end
+    end
+    return nil
+end
+
+function Orders.xgCrafter(v, action, arg)
+    local XG = XGc()
+    if not (XG and Orders.xgOn()) then return false, "off" end
+    if v.xgRelayed then return false, "relayed" end -- contract §8: 轉述的委託不能接單
+    local myKey = XG.myKey()
+    local author = v.xgAuthor
+    local current = findCrafterView(author, v.id) or v
+    if current.xgRelayed then return false, "relayed" end
+    local payLater = (action == "paid" or action == "unpaid") and current.state == "deal"
+    if (current.state == "deal" or current.state == "cancel") and not payLater then return false, "closed" end
+    -- Only the named crafter (contract §6.3), or anyone on a 不指定 order.
+    if not current.guild and current.crafter ~= myKey then return false, "not-named" end
+    local x = XG.store(true)
+    x.own.J = type(x.own.J) == "table" and x.own.J or {}
+    local key = author .. "|" .. v.id
+    local wrap = x.own.J[key]
+    local e = type(wrap) == "table" and type(wrap.j) == "table" and ns.copy(wrap.j) or nil
+    if action == "unpaid" and not (e and e.pd) then return false, "none" end
+    e = e or { id = v.id }
+    local okA, why = Orders.applyCrafter(e, action, arg, current, now())
+    if not okA then return false, why end
+    e.xr = nil -- 留言 stays here (contract §6.3)
+    wrap = type(wrap) == "table" and wrap or {}
+    wrap.j, wrap.cu, wrap.at = e, author, ns.now()
+    x.own.J[key] = wrap
+    sendJ(wrap)
+    xgBump()
+    return true
+end
+
+-- What may be pressed on an xg row: 轉述 = only 「等他上線時通知我」 (contract
+-- §8); otherwise the guild's own buttons (Orders.buttons), as the side I am.
+function Orders.xgButtons(v, me)
+    if v.xgRelayed then
+        if xgMem.watch[v.xgAuthor] then return {} end
+        return { "xgwatch" }
+    end
+    if v.xgAuthor then me = Orders.xgMyKey() end
+    local plain = setmetatable({ xg = false }, { __index = v })
+    return Orders.buttons(plain, me)
+end
+
+-- 等他上線時通知我 (session only): a notice when the author is heard.
+function Orders.xgWatch(author)
+    if not author then return false end
+    xgMem.watch[author] = true
+    xgBump()
+    return true
+end
+function Orders.xgWatching(author) return author ~= nil and xgMem.watch[author] == true end
+
+---------------------------------------------------------------------------
+-- Rows on the 委託 page (Orders.rowsFor)
+---------------------------------------------------------------------------
+
+function Orders.xgAddRows(me, myGuid, t, seen, days, received, placed)
+    local at = {}
+    for i, row in ipairs(placed) do at[row.view.id] = i end
+    for id, v in pairs(Orders.xgPlacedViews()) do
+        local att = Orders.attention(v, v.customer, myGuid, t, days)
+        if att and not att.decide and seen[att.key] then att = nil end
+        local row = { view = v, attention = att }
+        if at[id] then placed[at[id]] = row else placed[#placed + 1] = row end
+    end
+    local myKey = Orders.xgMyKey()
+    for _, v in ipairs(Orders.xgCrafterViews()) do
+        local att = nil
+        if not v.xgRelayed then
+            att = Orders.attention(v, myKey, myGuid, t, days)
+            if att and not att.decide and seen[att.key] then att = nil end
+        end
+        -- Closed ones stay as long as the customer still sends them.
+        received[#received + 1] = { view = v, attention = att }
+    end
+end
+
+---------------------------------------------------------------------------
+-- Notices (GF-014-04 style; Notify.lua): 「有人要做 X」 for a 不指定 order I
+-- can make, 「X 指定你做 Y」, and the other side's steps (Orders.notifyEvents).
+---------------------------------------------------------------------------
+
+Orders.NOTIFY_TEXT.xgWant = "有人要做 %s"
+Orders.NOTIFY_TEXT.xgOnline = "%s 上線了，可以接他的委託"
+Orders.NOTIFY_TEXT.xgVoid = "指定給 %s 的委託 %s 5 天沒送到，已作廢"
+
+function Orders.xgNotifyText(v, ev)
+    if ev.code == "guild" then return string.format(Orders.NOTIFY_TEXT.xgWant, Orders.notifyItemName(v)) end
+    if Orders.NOTIFY_NO_NAME[ev.code] then return Orders.notifyText(v, ev) end
+    local fmt = Orders.NOTIFY_TEXT[ev.code] or "%s 更新了委託 %s"
+    local XG = XGc()
+    local who = ev.who
+    local name
+    if who and isOutside(who) and XG then name = XG.short(who) else name = nameOf(who, ev.code) end
+    return string.format(fmt, name, Orders.notifyItemName(v))
+end
+
+local function pushEvent(Nt, v, ev)
+    if not Nt.once(ev.module, ev.key, ev.at) then return 0 end
+    if not Nt.fresh(ev.module, ev.at) then return 0 end
+    local r = Nt.push({ module = ev.module, key = (NOTIFY_KEY[ev.module] or "order|") .. v.id,
+        text = Orders.xgNotifyText(v, ev), target = { page = "orders", id = v.id }, overflow = true })
+    return (r == "stored" or r == "merged" or r == "quiet" or r == "queued") and 1 or 0
+end
+
+function Orders.xgNotifyScan()
+    if not Orders.xgOn() then xgMem.knows = {}; return 0 end
+    local Nt = N()
+    if not Nt then return 0 end
+    if ns.inCombat() then Orders.xgNotifyPending = true; return 0 end
+    Orders.xgNotifyPending = false
+    local myGuid = ns.Data.player().guid
+    local t, days = now(), Orders.staleDays()
+    local knows, pushed = {}, 0
+    for id, v in pairs(Orders.xgPlacedViews()) do
+        knows[id] = true
+        Orders.trackPay(v, t)
+        for _, ev in ipairs(Orders.notifyEvents(v, v.customer, myGuid, t, days)) do pushed = pushed + pushEvent(Nt, v, ev) end
+    end
+    local myKey = Orders.xgMyKey()
+    for _, v in ipairs(Orders.xgCrafterViews()) do
+        knows[v.id] = true
+        if not v.xgRelayed then
+            for _, ev in ipairs(Orders.notifyEvents(v, myKey, myGuid, t, days)) do pushed = pushed + pushEvent(Nt, v, ev) end
+        end
+    end
+    xgMem.knows = knows
+    return pushed
+end
+table.insert(ns.notifyHooks, function() if Orders.xgNotifyPending then Orders.xgNotifyScan() end end)
+
+---------------------------------------------------------------------------
+-- Heard someone (core "seen"): deliver my named orders to him, send him my
+-- J halves he has not confirmed, 「等他上線時通知我」.
+---------------------------------------------------------------------------
+
+function Orders.xgOnSeen(key)
+    if not Orders.xgOn() or not key then return end
+    local x = xgStore()
+    if not x then return end
+    for id, p in pairs(x.pend or {}) do
+        if type(p) == "table" and p.to == key then Orders.xgDeliver(id) end
+    end
+    local XG = XGc()
+    local mj = ownJ()
+    if mj then
+        local nowT = ns.now()
+        local myKey = XG.myKey()
+        local items
+        for _, wrap in pairs(mj) do
+            if type(wrap) == "table" and wrap.cu == key and type(wrap.j) == "table" then
+                if not items then
+                    items = {}
+                    for _, it in ipairs(XG.items("O")) do
+                        if it.author == key and not it.relayed and type(it.rec) == "table" then items[it.rec.id] = it.rec end
+                    end
+                end
+                local f = items[wrap.j.id]
+                local acked = f and f.tk == myKey and (f.ts or 0) >= (wrap.jv or 0)
+                local lost = f and f.tk and f.tk ~= "" and f.tk ~= myKey
+                if not acked and not lost and nowT - (wrap.sent or 0) >= Orders.XG_RESEND then sendJ(wrap) end
+            end
+        end
+    end
+    if xgMem.watch[key] then
+        xgMem.watch[key] = nil
+        local Nt = N()
+        if Nt then
+            Nt.push({ module = "order_status", key = "xgwatch|" .. key,
+                text = string.format(Orders.NOTIFY_TEXT.xgOnline, XG.short(key)), target = { page = "orders" }, overflow = true })
+        end
+        xgBump()
+    end
+end
+
+---------------------------------------------------------------------------
+-- Every minute (Orders.maintain in a guild; the loop below without one):
+-- a named order not delivered in 5 days is void; closed rows go to history
+-- after KEEP_CLOSED; old J halves go.
+---------------------------------------------------------------------------
+
+-- X5: Orders.xgOnDeal(fn) — fn(view) for each cross-guild 成交 seen (once a session per order).
+Orders.xgDealHooks = {}
+function Orders.xgOnDeal(fn) table.insert(Orders.xgDealHooks, fn) end
+
+function Orders.xgMaintain()
+    if not Orders.xgOn() then return end
+    local x = xgStore()
+    if not x then return end
+    local t = now()
+    local changed = false
+    local views = Orders.xgPlacedViews()
+    local XG = XGc()
+    for _, v in ipairs(Orders.xgViews()) do Orders.trackPay(v, t) end
+    for id, e in pairs(ownO() or {}) do
+        if type(e) ~= "table" then
+            x.own.O[id] = nil
+        else
+            local v = views[id]
+            if e.cf and e.cf ~= "*" and not e.dl and e.st ~= "x" and e.st ~= "d"
+                and t - (e.pa or e.cr or t) >= Orders.XG_PEND then
+                e.st, e.sa, e.xv = "x", t, "1" -- 作廢 (xv: local, why it closed)
+                x.pend[id] = nil
+                changed = true
+                local Nt = N()
+                if Nt and v then
+                    Nt.push({ module = "order_status", key = "xgvoid|" .. id,
+                        text = string.format(Orders.NOTIFY_TEXT.xgVoid, XG.short(e.cf), Orders.notifyItemName(v)),
+                        target = { page = "orders", id = id }, overflow = true })
+                end
+            elseif v and (v.state == "deal" or v.state == "cancel") and Orders.keepUntil(v) <= t then
+                Orders.toHistory(v)
+                x.own.O[id] = nil
+                if x.got and type(x.got.J) == "table" then
+                    for _, byA in pairs(x.got.J) do if type(byA) == "table" and type(byA.items) == "table" then byA.items[id] = nil end end
+                end
+                changed = true
+            end
+        end
+    end
+    -- My J halves: gone with the order (closed and kept long enough), or unheard for 30 days.
+    local mj = ownJ()
+    if mj then
+        local cviews = {}
+        for _, v in ipairs(Orders.xgCrafterViews()) do cviews[v.xgAuthor .. "|" .. v.id] = v end
+        local nowT = ns.now()
+        for key, wrap in pairs(mj) do
+            local v = cviews[key]
+            if type(wrap) ~= "table" then
+                mj[key] = nil
+            elseif v and (v.state == "deal" or v.state == "cancel") and Orders.keepUntil(v) <= t then
+                Orders.toHistory(v)
+                mj[key] = nil
+            elseif not v and nowT - (wrap.at or 0) >= Orders.XG_J_KEEP then
+                mj[key] = nil
+            end
+        end
+    end
+    -- Deals for X5 (評分): each 成交 once per session.
+    for _, v in ipairs(Orders.xgViews()) do
+        if v.state == "deal" and not xgMem.dealt[v.id] then
+            xgMem.dealt[v.id] = true
+            for _, fn in ipairs(Orders.xgDealHooks) do pcall(fn, v) end
+        end
+    end
+    if changed then Orders.xgChanged() else xgBump() end
+end
+
+local function xgLoop(gen)
+    ns.after(60, function()
+        if gen ~= xgMem.loop or not Orders.xgOn() then return end
+        -- In a guild Orders.maintain (Init.lua) already runs it every minute.
+        if ns.guildState() ~= "guild" then pcall(Orders.xgMaintain) end
+        xgLoop(gen)
+    end)
+end
+
+---------------------------------------------------------------------------
+-- X6 (配方頁) 入口 and the registration with the core (CrossGuild.lua loads
+-- after this file: registered on the first frame, or when first needed)
+---------------------------------------------------------------------------
+
+-- o = { rc = recipe, it = item, sk = skill, cf = crafter (outside key, a
+-- guild author, or nil), scope = "g" | "x" | nil, fee = his quoted fee or
+-- nil, feeMats = true when that fee includes the materials }.
+-- Opens the existing order window with these values. Returns the draft.
+function Orders.openNew(o)
+    if type(o) ~= "table" or not o.rc or not ns.OrdersUI then return nil end
+    local outside = o.cf ~= nil and isOutside(o.cf) and Orders.xgOn()
+    return ns.OrdersUI.openOrder({ recipe = o.rc, item = o.it, skill = o.sk, crafter = (not outside) and o.cf or nil,
+        scope = o.scope, xgTo = outside and o.cf or nil, fee = o.fee, feeMats = o.feeMats })
+end
+
+function Orders.xgSetup()
+    local XG = XGc()
+    if not XG or xgMem.setupFor == XG then return false end
+    xgMem.setupFor = XG
+    XG.register("O", {
+        relay = true,
+        snapshot = function() return Orders.xgSnapshot() end,
+        parse = function(s, msg) return Orders.xgParse(s, msg) end,
+        onData = function() xgBump() end,
+    })
+    XG.register("J", { onMessage = function(msg) return Orders.xgOnJ(msg) end })
+    XG.on("seen", function(key) Orders.xgOnSeen(key) end)
+    XG.on("cfg", function() xgBump() end)
+    XG.on("state", function(state)
+        if state == "ok" then
+            xgMem.loop = xgMem.loop + 1
+            xgLoop(xgMem.loop)
+            XG.changed("O")
+        elseif state == "off" then
+            xgMem.loop = xgMem.loop + 1
+        end
+    end)
+    return true
+end
+ns.after(0, function() Orders.xgSetup() end)
