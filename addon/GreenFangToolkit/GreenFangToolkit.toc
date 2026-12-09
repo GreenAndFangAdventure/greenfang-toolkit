@@ -78,3 +78,4 @@ Raid.lua
 RaidUI.lua
 RaidPlan.lua
 RaidPlanUI.lua
+RecipeListData.lua
