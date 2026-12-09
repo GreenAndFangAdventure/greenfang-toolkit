@@ -887,6 +887,27 @@ return function(T)
         eq(XG.noteCheck("|cffff0000紅|r字"), "cffff0000紅r字", "no escapes")
     end))
 
+    -- PM19 (X1 notes §3.7): normalize touches ASCII only. %s and lower() went
+    -- by the C locale and broke UTF-8 bytes (「加」 E5 8A A0), so 加line passed.
+    test("GF-035-A notes: normalize is ASCII only; Chinese and English mixed, blocked and not", done(function()
+        local ns = login()
+        local XG = ns.CrossGuild
+        for _, t in ipairs({ "加", "某", "加某", "收鐵礦", "價格好談", "黑名單", "跨公會" }) do
+            eq(XG.normalize(t), t, "Chinese bytes kept: " .. t)
+        end
+        eq(XG.normalize("加 LINE\t買\n便宜"), "加line買便宜", "ASCII spaces gone, A-Z lowered")
+        eq(XG.normalize("ＡＢｃ　加"), "abc加", "full width folded")
+        eq(XG.normalize("\195\128\160x"), "\195\128\160x", "other bytes untouched")
+        for _, bad in ipairs({ "加line買便宜", "加LINE買便宜", "加 Line 找我", "加ｌｉｎｅ", "便宜 WTS Gold",
+            "收 QQ 群", "加微信 VX123", "Power Level 包到滿", "ＤＩＳＣＯＲＤ 見" }) do
+            eq((XG.noteCheck(bad)), nil, "blocked: " .. bad)
+        end
+        for _, fine in ipairs({ "加購材料再找我", "Line 天賦的來", "收 Mount 材料", "晚上 OK 白天不行",
+            "加油 ICC 25 人", "某某公會團長" }) do
+            eq(XG.noteCheck(fine), fine, "passes: " .. fine)
+        end
+    end))
+
     ---------------------------------------------------------------------------
     -- Q, U, H (§2.7, §7.4)
     ---------------------------------------------------------------------------

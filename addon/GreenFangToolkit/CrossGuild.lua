@@ -525,11 +525,15 @@ local URL_WORDS = { "http", "www", "://", ".com", ".net", ".org", ".tw", ".cn", 
 local BAD_WORDS = { "賣金", "卖金", "收金", "金幣", "金币", "g幣", "代練", "代练", "代打", "代刷", "代儲", "代储",
     "代農", "工作室", "微信", "wechat", "qq", "vx", "加賴", "加line", "wtsgold", "wtbgold", "goldsell",
     "cheapgold", "powerlevel" }
+-- ASCII only (PM19 from X1): %s and lower() follow the C locale, which can
+-- take a UTF-8 byte (「加」's 0xA0 as a space, 0x8A lowered) and break the
+-- text. Only these bytes are dropped, only A-Z is lowered, by byte value.
+local function lowerByte(c) return string.char(c:byte() + 32) end
 local function normalize(s)
     s = s:gsub("\239\188([\129-\191])", function(c) return string.char(c:byte() - 0x60) end)
     s = s:gsub("\239\189([\128-\158])", function(c) return string.char(c:byte() - 0x20) end)
-    s = s:gsub("\227\128\128", ""):gsub("%s", "")
-    return s:lower()
+    s = s:gsub("\227\128\128", ""):gsub("[ \t\r\n\v\f]", "")
+    return (s:gsub("[A-Z]", lowerByte))
 end
 XG.normalize = normalize
 function XG.noteCheck(text)
