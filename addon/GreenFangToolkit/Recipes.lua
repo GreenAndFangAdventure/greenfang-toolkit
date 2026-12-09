@@ -182,6 +182,8 @@ function Recipes.scan()
     end
     local value = Share.encodeValue(g, ids)
     local r = Share.ownRecord(g, value)
+    -- GF-035-H: a new recipe goes to the cross-guild channel within a second (only while that is on).
+    if r == "stored" and ns.XgRecipes then ns.XgRecipes.mineChanged() end
     -- GF-006-B (R-8.5): remember the reagent lists of our own recipes.
     -- GF-FIX-C (review low-16): once per list and session; a scan that
     -- found the same list does not start another pass over it.
@@ -1132,6 +1134,12 @@ function Recipes.pressOrder(row)
     local data = row and row.data
     local action = Recipes.rowAction(data)
     if action == "order" then
+        -- GF-035-H: an outside crafter picked, or nobody in the guild makes it: an order across guilds.
+        local XR = ns.XgRecipes
+        if XR and XR.enabled() and data.xg then
+            local xm = Recipes.pickedOutside(data)
+            if xm or not Recipes.hasGuildCrafter(data) then return XR.order(data, xm) end
+        end
         local pick = ns.OrdersUI.pendingCrafter or Recipes.pickedCrafter(data)
         ns.OrdersUI.pendingCrafter, ns.OrdersUI.pendingMark = nil, nil
         return ns.OrdersUI.openOrder({ recipe = data.id, skill = data.skill, crafters = data.crafters, crafter = pick })
@@ -1155,6 +1163,16 @@ end
 -- when the page is filtered to one member).
 function Recipes.pageSkills(index)
     local skills = Recipes.professionsInIndex(index)
+    -- GF-035-H: and the professions only crafters outside the guild have (switch on, not 只看公會).
+    if not current.guid and ns.XgRecipes and ns.XgRecipes.enabled() then
+        local extra = ns.XgRecipes.skills()
+        if #extra > 0 then
+            local all = {}
+            for _, s in ipairs(skills) do all[s] = true end
+            for _, s in ipairs(extra) do all[s] = true end
+            skills = Recipes.professionsInIndex(all)
+        end
+    end
     if not current.guid then return skills end
     local mine = {}
     for _, s in ipairs(skills) do
@@ -1378,6 +1396,10 @@ function Recipes.refresh()
     end
     local opts = { online = current.online, who = Recipes.whoFilter(), active = current.active, fee = current.fee }
     local rows = Recipes.rowsFor(index, chosen, current.query, current.guid, opts)
+    -- GF-035-H: the crafters outside the guild (switch on; 只看公會／全部／只看外面).
+    local XR = ns.XgRecipes
+    if XR then rows = XR.mergeRows(rows, chosen, current.query, opts, current.guid) end
+    Recipes.syncScope()
     shownRows = rows
     content:SetHeight(math.max(1, #rows * ROW_HEIGHT))
     Recipes.layoutRows()
@@ -1491,6 +1513,30 @@ local detail -- the pane
 local sel = { matOffset = 0, crafterOffset = 0 }
 Recipes.selection = sel
 
+-- GF-035-H: what sel.pick holds for a crafter: the GUID of a member; for a
+-- crafter outside the guild (no GUID) 「x:」 and the author key.
+local function pickId(m)
+    if not m then return nil end
+    return m.guid or (m.key and ("x:" .. m.key)) or nil
+end
+Recipes.pickId = pickId
+
+-- The outside crafter picked for this row, or nil.
+function Recipes.pickedOutside(data)
+    if not (data and sel.pick and Recipes.isSelected(data)) then return nil end
+    for _, m in ipairs(data.crafters or {}) do
+        if m.outside and pickId(m) == sel.pick then return m end
+    end
+    return nil
+end
+-- Someone in the guild (not me) makes it.
+function Recipes.hasGuildCrafter(data)
+    for _, m in ipairs((data and data.crafters) or {}) do
+        if not m.outside and not m.self then return true end
+    end
+    return false
+end
+
 function Recipes.isSelected(data)
     return data ~= nil and sel.id ~= nil and sel.id == data.id and sel.skill == data.skill
 end
@@ -1499,7 +1545,12 @@ function Recipes.select(data)
     if not data then
         sel.id, sel.skill, sel.data, sel.pick = nil, nil, nil, nil
     else
-        if not Recipes.isSelected(data) then sel.pick, sel.matOffset, sel.crafterOffset = nil, 0, 0 end
+        if not Recipes.isSelected(data) then
+            sel.pick, sel.matOffset, sel.crafterOffset = nil, 0, 0
+            -- GF-035-H: who outside can make it (Y; at most once in 30 s).
+            local XR = ns.XgRecipes
+            if XR and XR.enabled() and XR.scope() ~= "g" then XR.ask(data.id) end
+        end
         sel.id, sel.skill, sel.data = data.id, data.skill, data
     end
     Recipes.layoutRows()
@@ -1534,7 +1585,7 @@ function Recipes.syncDetail()
             sel.data = found
             if sel.pick then
                 local still = false
-                for _, m in ipairs(found.crafters) do if m.guid == sel.pick then still = true; break end end
+                for _, m in ipairs(found.crafters) do if pickId(m) == sel.pick then still = true; break end end
                 if not still then sel.pick = nil end
             end
         end
@@ -1720,9 +1771,14 @@ function Recipes.crafterTip(row)
     GameTooltip:AddLine(ns.shortName(m.name), 1, 1, 1)
     GameTooltip:AddLine(row.fee:GetText() or "", 1, 0.82, 0)
     -- GF-006-K: 「成交 N 單（M 人）｜推薦 K」 (never used to sort the crafters).
-    local rec = ns.Recommend and m.guid and ns.Recommend.statText(m.guid) or nil
+    local rec = ns.Recommend and (m.guid or m.key) and ns.Recommend.statText(m.guid or m.key) or nil
     if rec then GameTooltip:AddLine(rec, 0.85, 0.85, 0.85) end
-    GameTooltip:AddLine(Recipes.DETAIL_TEXT.pickHint .. (m.online and not m.self and "；右鍵：密語" or ""), 0.85, 0.85, 0.85, true)
+    -- GF-035-H: where an outside crafter's list is from (X0's label: guild, 自稱, 轉述).
+    if m.outside and ns.CrossGuild then
+        local t = ns.CrossGuild.label(m.key, m.relayed and m.byKey or nil)
+        GameTooltip:AddLine(t, 0.85, 0.85, 0.85, true)
+    end
+    GameTooltip:AddLine(Recipes.DETAIL_TEXT.pickHint .. (m.online and not m.self and not m.outside and "；右鍵：密語" or ""), 0.85, 0.85, 0.85, true)
     GameTooltip:Show()
 end
 
@@ -1730,12 +1786,14 @@ end
 function Recipes.pickCrafter(m, button, owner)
     if not (m and sel.data) then return nil end
     if button == "RightButton" then
-        if m.online and not m.self then
+        if m.online and not m.self and not m.outside then
             return ns.showMenu(owner, { { text = "密語 " .. ns.shortName(m.name), fn = function() Recipes.whisper(sel.data, m) end } }) and "menu" or nil
         end
         return nil
     end
-    sel.pick = sel.pick ~= m.guid and m.guid or nil
+    sel.pick = sel.pick ~= pickId(m) and pickId(m) or nil
+    -- GF-035-H: opening an outside crafter asks him for his whole list (G).
+    if sel.pick and m.outside and ns.XgRecipes then ns.XgRecipes.open(m.key, sel.data.skill) end
     Recipes.fillDetail()
     return sel.pick
 end
@@ -1747,6 +1805,93 @@ function Recipes.orderFromDetail()
     return Recipes.pressOrder({ data = sel.data })
 end
 
+---------------------------------------------------------------------------
+-- GF-035-H (docs/contracts/cross-guild.md §7.6): the detail pane while the
+-- cross-guild switch is on. Made the first time it is on; while it is off
+-- none of these widgets exist and the pane is as in 0.16.53.
+---------------------------------------------------------------------------
+
+Recipes.XG_TEXT = { pick = "指定", all = "發給所有會做的人（不指定）",
+    pickTip = "指定他下單", allTip = "不指定工匠：公會和公會外會做的人都看得到這張單" }
+Recipes.XG_PICK_W = 44
+
+-- 「指定」 on a crafter line: pick him and order (an outside crafter: an order across guilds).
+function Recipes.orderFrom(m)
+    if not (m and sel.data) then return nil end
+    sel.pick = pickId(m)
+    if m.outside and ns.XgRecipes then return ns.XgRecipes.order(sel.data, m) end
+    return Recipes.pressOrder({ data = sel.data })
+end
+
+-- 「發給所有會做的人（不指定）」.
+function Recipes.orderAll()
+    if not (sel.data and ns.XgRecipes) then return nil end
+    sel.pick = nil
+    return ns.XgRecipes.order(sel.data, nil)
+end
+
+function Recipes.syncCrossDetail(f, on)
+    if on and not f.xAll then
+        local TX = Recipes.XG_TEXT
+        local RH, X = Recipes.DETAIL_ROW_H, 10
+        local ROW_W = Recipes.DETAIL_W - 20 - 14
+        for _, r in ipairs(f.crafters) do
+            local row = r
+            r.xPick = ns.OrdersUI.textButton(r, TX.pick, function() Recipes.orderFrom(row.member) end,
+                nil, Recipes.XG_PICK_W)
+            r.xPick:SetPoint("RIGHT", r, "RIGHT", 0, 0)
+            r.xPick:HookScript("OnEnter", function(self) ns.OrdersUI.hint(self, { TX.pick, TX.pickTip }) end)
+            r.xPick:HookScript("OnLeave", function() GameTooltip:Hide() end)
+            r.xPick:Hide()
+        end
+        f.xAll = ns.OrdersUI.textButton(f, TX.all, function() Recipes.orderAll() end, ROW_W)
+        f.xAll:SetPoint("TOPLEFT", f, "TOPLEFT", X, -324 - (Recipes.DETAIL_CRAFTERS - 1) * RH)
+        f.xAll:HookScript("OnEnter", function(self) ns.OrdersUI.hint(self, { TX.all, TX.allTip }) end)
+        f.xAll:HookScript("OnLeave", function() GameTooltip:Hide() end)
+    end
+    if not f.xAll then return end
+    local ROW_W = Recipes.DETAIL_W - 20 - 14
+    for _, r in ipairs(f.crafters) do
+        r.fee:SetWidth(on and (ROW_W - 150 - Recipes.XG_PICK_W - 4) or (ROW_W - 150))
+        if not on and r.xPick then r.xPick:Hide() end
+    end
+    if on and sel.data then f.xAll:Show() else f.xAll:Hide() end
+end
+
+-- One outside crafter's line: hammer (taking orders), name, fee and where the
+-- list is from (在線／最後聽到／轉述).
+function Recipes.fillOutsideRow(row, m, data)
+    local XR = ns.XgRecipes
+    if XR.isActive(m, data.skill) then ns.OrdersUI.setIcon(row.hammer, "hammer") else row.hammer:Hide() end
+    row.name:SetText(m.name .. (m.online and (" " .. ns.OrdersUI.tex("online", 16)) or ""))
+    if m.relayed then ns.setTextColor(row.name, "disabled")
+    elseif m.online then row.name:SetTextColor(0.4, 1, 0.4)
+    else row.name:SetTextColor(0.8, 0.8, 0.8) end
+    row.fee:SetText(XR.memberLine(m, data.skill, data.id))
+    if sel.pick == pickId(m) then row.selFill:Show() else row.selFill:Hide() end
+    row:Show()
+end
+
+-- The 只看公會／全部／只看外面 choice at the right end of the list's header
+-- line (made the first time the switch is on; hidden while it is off).
+function Recipes.syncScope()
+    local XR = ns.XgRecipes
+    local on = XR and XR.enabled()
+    if on and not Recipes.scopeChoice and panel then
+        Recipes.scopeChoice = ns.choiceButton(panel, 100, 20 + Recipes.ROW_WIDTH - 104, -113,
+            function() return XR.SCOPES end, function(v) XR.setScope(v); Recipes.refresh() end)
+    end
+    local b = Recipes.scopeChoice
+    if not b then return end
+    if on then
+        b.value = XR.scope()
+        b.refreshText()
+        b:Show()
+    else
+        b:Hide()
+    end
+end
+
 function Recipes.fillDetail()
     local f = detail
     if not f then return end
@@ -1755,6 +1900,7 @@ function Recipes.fillDetail()
         for _, w in ipairs(f.parts) do w:Hide() end
         for _, r in ipairs(f.mats) do r:Hide() end
         for _, r in ipairs(f.crafters) do r:Hide() end
+        if f.xAll then f.xAll:Hide() end -- GF-035-H
         f.matEmpty:Hide()
         f.hint:Show()
         return
@@ -1811,11 +1957,19 @@ function Recipes.fillDetail()
     local people = data.crafters or {}
     f.whoHead:SetText(string.format(TX.who, #people))
     local c = Recipes.DETAIL_CRAFTERS
+    -- GF-035-H (switch on only): the last crafter line holds 「發給所有會做的人（不指定）」,
+    -- and every crafter line a 「指定」 button (order from him).
+    local xon = ns.XgRecipes and ns.XgRecipes.enabled() and true or false
+    Recipes.syncCrossDetail(f, xon)
+    if xon then c = c - 1; f.crafters[Recipes.DETAIL_CRAFTERS]:Hide() end
     sel.crafterOffset = math.max(0, math.min(sel.crafterOffset or 0, math.max(0, #people - c)))
     for k = 1, c do
         local row, m = f.crafters[k], people[sel.crafterOffset + k]
         row.member = m
-        if m then
+        if row.xPick then if m and xon then row.xPick:Show() else row.xPick:Hide() end end
+        if m and m.outside then
+            Recipes.fillOutsideRow(row, m, data)
+        elseif m then
             local active = ns.Orders and ns.Orders.isActive(m.guid, data.skill)
             if active then ns.OrdersUI.setIcon(row.hammer, "hammer") else row.hammer:Hide() end
             row.name:SetText(ns.shortName(m.name) .. (m.online and (" " .. ns.OrdersUI.tex("online", 16)) or ""))
@@ -1823,7 +1977,7 @@ function Recipes.fillDetail()
             local fee, withMats = nil, nil
             if ns.Orders then fee, withMats = ns.Orders.feeFor(m.guid, data.skill, data.id) end
             row.fee:SetText(ns.OrdersUI.feeText(fee, withMats == true))
-            if sel.pick == m.guid then row.selFill:Show() else row.selFill:Hide() end
+            if sel.pick == pickId(m) then row.selFill:Show() else row.selFill:Hide() end
             row:Show()
         else
             row:Hide()
@@ -1831,7 +1985,7 @@ function Recipes.fillDetail()
     end
     f.crafterBar.sync(sel.crafterOffset, #people, c)
     local picked
-    for _, m in ipairs(people) do if m.guid == sel.pick then picked = m; break end end
+    for _, m in ipairs(people) do if pickId(m) == sel.pick then picked = m; break end end
     f.pickLine:SetText(picked and string.format(TX.picked, ns.shortName(picked.name)) or TX.pickHint)
     -- Buttons.
     local action = Recipes.rowAction(data)
