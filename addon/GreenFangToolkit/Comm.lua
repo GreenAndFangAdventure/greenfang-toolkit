@@ -261,6 +261,7 @@ local function fullName(sender)
     if realm == "" then return sender end
     return sender .. "-" .. realm
 end
+Comm.fullName = fullName -- GF-035-A: the cross-guild author key is keyName(fullName(sender))
 
 local rosterMember -- below
 
@@ -404,12 +405,13 @@ local BUCKET = {
     prefix = "other", channel = "other", malformed = "other", ["unknown-type"] = "other",
     ["unknown-author"] = "other", timeout = "other", ["third-party"] = "other",
     ["no-time"] = "other", invalid = "other", probe = "probe",
+    xg = "xg", -- GF-035-A: the cross-guild layer (GFTKX), counted apart, never 「不在名冊」
 }
 Comm.RX_BUCKET = BUCKET
 
 local rx
 function Comm.resetRx()
-    rx = { total = 0, self = 0, ok = 0, roster = 0, guild = 0, version = 0, other = 0, probe = 0, heard = {} }
+    rx = { total = 0, self = 0, ok = 0, roster = 0, guild = 0, version = 0, other = 0, probe = 0, xg = 0, heard = {} }
     return rx
 end
 Comm.resetRx()
@@ -477,6 +479,8 @@ function Comm.rxText()
     local last = Comm.lastSend
     return string.format("收訊（這次登入）：工具箱訊息 %d 則，自己回音 %d｜已收下 %d、寄件人不在名冊 %d、自己不在公會 %d、版本不同 %d、其他 %d｜聽到的線上會友 %d 位",
         rx.total, rx.self, rx.ok + rx.probe, rx.roster, rx.guild, rx.version, rx.other, online)
+        -- GF-035-A: only once something came on the cross-guild prefix.
+        .. (rx.xg > 0 and string.format("｜跨公會 %d 則", rx.xg) or "")
         .. "\n" .. string.format("檢查：前綴註冊 %s｜最後送出 %s｜公會狀態 %s｜名冊 %d 人（有 GUID %d）",
         Comm.prefixText(), last and Comm.sendResultText(last.r) or "還沒送過",
         STATE_TEXT[(ns.guildState())] or "不明", n, withGuid)
