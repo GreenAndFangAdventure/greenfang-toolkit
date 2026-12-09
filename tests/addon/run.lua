@@ -5298,6 +5298,10 @@ assert(loadfile(ROOT .. "/tests/addon/gf031b_tests.lua"))()({ test = test, eq = 
 assert(loadfile(ROOT .. "/tests/addon/gf035a_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
     ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint, allKeys = allKeys })
 
+-- GF-035-B: the fixed recipe list RecipeList, cross-guild §7.1 (tests/addon/gf035b_tests.lua).
+assert(loadfile(ROOT .. "/tests/addon/gf035b_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow,
+    ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint })
+
 local passed = 0
 for _, t in ipairs(tests) do
     local okRun, err = pcall(t.fn)
