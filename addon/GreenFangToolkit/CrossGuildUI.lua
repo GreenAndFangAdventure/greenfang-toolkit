@@ -277,3 +277,41 @@ function XGUI.refreshBlack()
     local m = XG.mem().lastBlack
     if m and ns.now() - m.at <= XG.UNDO then black.undo:Show() else black.undo:Hide() end
 end
+
+---------------------------------------------------------------------------
+-- 事務設定 (contract §14.7): the 事務設定 button opens 同步與診斷 (Diag.lua).
+-- Its button rows are full, so one section is added at the end of its
+-- scrolling text (nothing above it moves): its title is 「跨公會（測試中）」 and
+-- a 「跨公會」 button sits at the right of that title row (GF-UI-B: button
+-- names 2-4 characters, 30 px). As Probe.lua adds 探測, Diag.lua is unchanged.
+---------------------------------------------------------------------------
+
+XGUI.SETTINGS_LABEL = "跨公會（測試中）"
+XGUI.DIAG_BUTTON_LABEL = "跨公會"
+XGUI.DIAG_BUTTON_H = 30
+-- Diag.layout: title row 22 px, then the text; 12 px between sections. The
+-- button's top goes 8 px into that gap, so its bottom meets the text's top.
+XGUI.DIAG_BUTTON_UP = XGUI.DIAG_BUTTON_H - 22
+if ns.Diag and ns.Diag.sections and ns.Diag.open and ns.Diag.heads then
+    local Diag = ns.Diag
+    local sections = Diag.sections()
+    sections[#sections + 1] = { title = XGUI.SETTINGS_LABEL, text = function() return XG.diagText() end }
+    XGUI.DIAG_SECTION = #sections
+    local open = Diag.open
+    function Diag.open(...)
+        local w = open(...)
+        local head = w and Diag.heads()[XGUI.DIAG_SECTION]
+        if head and w.content and not XGUI.diagButton then
+            local width = ns.labelWidth(XGUI.DIAG_BUTTON_LABEL) + 28
+            local b = ns.Theme.button(w.content, XGUI.DIAG_BUTTON_LABEL, width, XGUI.DIAG_BUTTON_H)
+            -- the title sits at the content's left edge; the button ends at the text width
+            b:SetPoint("TOPLEFT", head, "TOPLEFT", (Diag.BODY_W or 570) - width, XGUI.DIAG_BUTTON_UP)
+            b:SetScript("OnClick", function() XGUI.open() end)
+            XGUI.diagButton = b
+        end
+        return w
+    end
+    local function redraw() if Diag.isShown() then pcall(Diag.refresh) end end
+    XG.on("cfg", redraw)
+    XG.on("state", redraw)
+end
