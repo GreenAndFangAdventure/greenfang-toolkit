@@ -1771,7 +1771,11 @@ function Recipes.crafterTip(row)
     GameTooltip:AddLine(ns.shortName(m.name), 1, 1, 1)
     GameTooltip:AddLine(row.fee:GetText() or "", 1, 0.82, 0)
     -- GF-006-K: 「成交 N 單（M 人）｜推薦 K」 (never used to sort the crafters).
-    local rec = ns.Recommend and (m.guid or m.key) and ns.Recommend.statText(m.guid or m.key) or nil
+    -- 0.16.54: an outside crafter (author key, no guid) uses X5's statTextKey.
+    local R = ns.Recommend
+    local rec
+    if R and m.guid then rec = R.statText(m.guid)
+    elseif R and m.key and R.statTextKey then rec = R.statTextKey(m.key) end
     if rec then GameTooltip:AddLine(rec, 0.85, 0.85, 0.85) end
     -- GF-035-H: where an outside crafter's list is from (X0's label: guild, 自稱, 轉述).
     if m.outside and ns.CrossGuild then

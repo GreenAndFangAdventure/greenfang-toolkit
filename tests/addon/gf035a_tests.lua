@@ -151,9 +151,11 @@ return function(T)
         end
     end))
 
-    test("GF-035-A the TOC loads CrossGuild.lua and CrossGuildUI.lua last", function()
+    -- 0.16.54: later cross-guild files (RecipeListData, XgRecipes) are appended
+    -- after these two; what matters is that both come after every old module.
+    test("GF-035-A the TOC loads CrossGuild.lua then CrossGuildUI.lua after the old modules", function()
         local list = table.concat(wow.TOC_FILES, ",")
-        ok(list:find("RaidPlanUI.lua,CrossGuild.lua,CrossGuildUI.lua$"), "appended")
+        ok(list:find("RaidPlanUI.lua,CrossGuild.lua,CrossGuildUI.lua", 1, true), "appended after RaidPlanUI")
     end)
 
     ---------------------------------------------------------------------------

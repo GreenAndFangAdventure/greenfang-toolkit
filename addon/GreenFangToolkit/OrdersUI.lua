@@ -779,8 +779,11 @@ local function fillRow(row, data, i)
     local list = isOther and {} or O().buttons(v, me)
     if not isOther and UI.showsCraft(v, me) and #list < #row.buttons then list[#list + 1] = "craft" end
     -- GF-006-K: 推薦 on my 成交 row (after 已收款; ns.Recommend says when).
-    local rec = (not isOther) and not v.xg and ns.Recommend and ns.Recommend.rowButton(v) or nil -- GF-035-E: X5 decides for xg
+    -- 0.16.54: cross-guild rows too (X5's rowButton answers v.xg from db.xg),
+    -- and X5's 不推薦 beside it when there is room (after 推薦, which matters more).
+    local rec = (not isOther) and ns.Recommend and ns.Recommend.rowButton(v) or nil
     if rec and #list < #row.buttons then list[#list + 1] = "recommend" end
+    if rec and rec.neg and #list < #row.buttons then list[#list + 1] = "neg" end
     UI.fillCrafterLink(row.crafterLink, isOther and v or nil, me)
     for j, b in ipairs(row.buttons) do
         local name = list[j]
@@ -792,6 +795,8 @@ local function fillRow(row, data, i)
             UI.fillCraftButton(b, v)
         elseif name == "recommend" then
             UI.fillRecommendButton(b, v, rec) -- GF-006-K
+        elseif name == "neg" then
+            UI.fillNegButton(b, v, rec.neg) -- 0.16.54 (GF-035-G)
         elseif name then
             local spec = UI.BUTTON[name]
             local key = v.id .. "|" .. name
@@ -865,6 +870,33 @@ function UI.fillRecommendButton(b, v, rec)
     if b.onClick ~= recommendClick then b:SetScript("OnClick", recommendClick); b.onClick = recommendClick end
     if b.SetEnabled then b:SetEnabled(rec.enabled) end
     b.action = "recommend"
+    b:Show()
+end
+
+-- 0.16.54 (GF-035-G) 「不推薦」／「已不推薦」 beside 推薦 (neg = rec.neg from
+-- Recommend.rowButton): same 5-second swirl and 復原 as 推薦.
+UI.ICON.neg = "Interface\\RaidFrame\\ReadyCheck-NotReady"
+local function negClick(self)
+    local id = self.recId
+    if not id then return end
+    self.lastPress = ns.Recommend.toggleNeg(id)
+    UI.refresh()
+end
+function UI.fillNegButton(b, v, neg)
+    local R = ns.Recommend
+    local label = neg.pendingAt and R.BUTTON.undo or R.BUTTON_NEG[neg.name]
+    if neg.pendingAt then setIcon(b.tex, "undo") else setIcon(b.tex, "neg") end
+    if b.tex.SetDesaturated then b.tex:SetDesaturated(not neg.enabled) end
+    b.tip = label
+    b.tipLines = neg.enabled and R.HINT[neg.name] or { label, R.WHY[neg.why] or "" }
+    UI.setSwirl(b, neg.pendingAt)
+    setLabel(b, label)
+    if b.label and b.label.SetFontObject then b.label:SetFontObject(neg.enabled and ns.LABEL_FONT or ns.DISABLED_FONT) end
+    b.badge:Hide()
+    b.recId = v.id
+    if b.onClick ~= negClick then b:SetScript("OnClick", negClick); b.onClick = negClick end
+    if b.SetEnabled then b:SetEnabled(neg.enabled) end
+    b.action = "neg"
     b:Show()
 end
 

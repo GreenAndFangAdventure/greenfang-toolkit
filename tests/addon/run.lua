@@ -5315,6 +5315,9 @@ assert(loadfile(ROOT .. "/tests/addon/gf035g_tests.lua"))()({ test = test, eq = 
 
 assert(loadfile(ROOT .. "/tests/addon/gf035h_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow, ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint }) -- GF-035-H: cross-guild artisan recipes X6
 
+-- 0.16.54 integration (claude-pm PM20): where the cross-guild lines meet (tests/addon/int01654_tests.lua).
+assert(loadfile(ROOT .. "/tests/addon/int01654_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow, ADDON_DIR = ADDON_DIR })
+
 local passed = 0
 for _, t in ipairs(tests) do
     local okRun, err = pcall(t.fn)

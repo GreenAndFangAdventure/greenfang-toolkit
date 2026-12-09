@@ -216,10 +216,10 @@ return function(T)
         for i, c in ipairs(Share.codecs) do if c.name == "LISTING-SCOPE" then mineCodec = i end end
         ok(mineCodec, "the LX codec is registered")
         local saved = table.remove(Share.codecs, mineCodec)
-        local res = Share.offer("Player-9999-0000AAAA", "LX", math.floor(Share.serverNow()), Share.hash("1"), "1", true)
+        local res = Share.offer("Player-1234-0000AAAA", "LX", math.floor(Share.serverNow()), Share.hash("1"), "1", true)
         table.insert(Share.codecs, mineCodec, saved)
         eq(res, "invalid", "an older client drops LX")
-        eq(Share.offer("Player-9999-0000AAAA", "LX", math.floor(Share.serverNow()), Share.hash("1"), "1", true), "new",
+        eq(Share.offer("Player-1234-0000AAAA", "LX", math.floor(Share.serverNow()), Share.hash("1"), "1", true), "new",
             "this client keeps it")
     end))
 
