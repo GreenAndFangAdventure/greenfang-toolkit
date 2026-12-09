@@ -5313,6 +5313,8 @@ assert(loadfile(ROOT .. "/tests/addon/gf035e_tests.lua"))()({ test = test, eq = 
 
 assert(loadfile(ROOT .. "/tests/addon/gf035g_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow, ADDON_DIR = ADDON_DIR }) -- GF-035-G X5
 
+assert(loadfile(ROOT .. "/tests/addon/gf035h_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow, ADDON_DIR = ADDON_DIR, deepEq = deepEq, realPrint = realPrint }) -- GF-035-H: cross-guild artisan recipes X6
+
 local passed = 0
 for _, t in ipairs(tests) do
     local okRun, err = pcall(t.fn)
