@@ -649,10 +649,24 @@ local CU = ns.CampUI
 H.TEXT.camp_friends = { "會友的營火", "有裝工具箱的會友自己放的營火（只是坐在火邊的不算），一列一個營火；名字或地圖太長被截掉時，滑鼠移上去看完整的。藍色的是公會外的人分享的（要打開跨公會和「營火也給公會外」才看得到），名字只在同隊時顯示。" }
 H.TEXT.camp_time = { "剩餘時間", "放營火的會友估計還剩多久（營火以約 14 分鐘估計，寧可估短），每分鐘自己往下算；時間到了，或放營火的會友看到營火熄了，就消失。" }
 H.TEXT.camp_mapsw = { "地圖上的營火", "勾起來，世界地圖上會標出會友的營火，標記下面的小字就是剩餘時間。" }
+-- 0.16.56 (GF-038-A): 位面 on the camp page's top row.
+H.TEXT.camp_layer = { "顯示位面", "打開後，看得到放營火的人（或同隊時遊戲說看得到）時，營火的時間後面加「同位面」；判斷不了就不寫。同隊時，遊戲說隊友在別的位面才寫「不同位面」，其他寫「位面不明」。" }
+H.TEXT.camp_probe = { "位面探測", "兩位會友在 2 分鐘內各按一次，看你們在不在同一個位面；站近一點、互相點對方再按比較準。只送給公會，看不出來就寫「位面不明」。" }
 H.register(ns.Camp and ns.Camp.ID or "camp", {
+    { key = "camp_layer", get = function() local w = ns.Layer and ns.Layer.widgets; return w and w.switch and withLabel(w.switch) end },
+    { key = "camp_probe", get = function() local w = ns.Layer and ns.Layer.widgets; local b = w and w.button; return b and b:IsShown() and { b, w.status } or nil end },
     { key = "camp_friends", get = function() local w = CU and CU.widgets; return w and { w.friendsHead, w.rows } end },
     { key = "camp_time", get = function() local w = CU and CU.widgets; return w and w.friendHeads and w.friendHeads.time end },
     { key = "camp_mapsw", get = function() local w = CU and CU.widgets; return w and w.map and { w.map, w.map.label } end },
+})
+
+-- 0.16.56 (GF-039-A): 職工名冊「所有人」 (only while 跨公會（測試中） is on).
+H.TEXT.ev_card = { "我的名片", "決定別人在「所有人」看不看得到你，以及看得到哪些欄位（職業、等級、專業、想找什麼）；每個角色各自設定，預設不公開。「想找什麼」最多 40 字，有網址、賣金、代練等字樣存不進去。" }
+H.TEXT.ev_list = { "所有人", "有裝工具箱、自己打開名片的人，只看得到他們自己選的資料，沒有位置，也看不到他的其他角色。「接單中」是他在委託頁設定的接單專業；按「配方」打開工匠配方頁看他會做什麼。" }
+H.TEXT.ev_filter = { "篩選", "勾哪些就列出哪些人：同公會、其他公會、沒有公會、顯示黑名單；黑名單的人預設不顯示。" }
+H.register(ns.Everyone and ns.Everyone.PAGE or "everyone", {
+    { key = "ev_card", get = function() return ns.Everyone and ns.Everyone.cardButton end },
+    { key = "ev_filter", get = function() return ns.Everyone and ns.Everyone.filterBar end },
 })
 
 ---------------------------------------------------------------------------
