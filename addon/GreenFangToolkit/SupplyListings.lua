@@ -200,12 +200,26 @@ function L.decodeTerms(_, v)
     return map
 end
 
+-- GF-037-A: the <createdAt> field on the wire. 續期 and 修改 give a listing a
+-- new end (now + days) but keep its createdAt, so a listing changed more
+-- than an hour after it was made could end past createdAt + 30 days + 1 hour,
+-- and every receiver (0.16.55 and earlier too) threw away the author's whole
+-- snapshot. The field now carries createdAt, moved up only as far as needed
+-- (end - 30 days), so the old receiving rule always holds. Same fields, same
+-- meaning ("start of the listing as shown to others"); the own list keeps
+-- the real createdAt.
+function L.wireStart(l)
+    local created, expires = tonumber(l.createdAt) or 0, tonumber(l.expiresAt) or 0
+    return math.max(created, expires - L.WIRE_MAX_DAYS * 86400)
+end
+L.WIRE_MAX_DAYS = 30
+
 function L.encode(list)
     local out = {}
     table.sort(list, function(x, y) return x.id < y.id end)
     for _, l in ipairs(list) do
         out[#out + 1] = table.concat({ b36(l.id), l.direction == "need" and "n" or "o", byKey[l.category] and byKey[l.category].code or "o",
-            b36(l.itemID), b36(l.quantity), b36(l.createdAt), b36(l.expiresAt), b36(l.rev or 1), esc(l.note or "") }, ".")
+            b36(l.itemID), b36(l.quantity), b36(L.wireStart(l)), b36(l.expiresAt), b36(l.rev or 1), esc(l.note or "") }, ".")
     end
     return table.concat(out, ",")
 end
