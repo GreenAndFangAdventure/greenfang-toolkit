@@ -1,8 +1,8 @@
 -- GF-037-A: a guild listing changed (續期／修改／天數) more than an hour after
 -- it was made used to end past createdAt + 30 days + 1 hour, and every
 -- receiver threw away the author's whole L snapshot. The sender now puts
--- max(createdAt, end - 30 days) in the createdAt field (same 9 fields), and
--- a newer receiver leaves out only a listing whose times are out of range.
+-- max(createdAt, end - 30 days) in the createdAt field (same 9 fields); the
+-- receiving rule is unchanged.
 -- Offline only (made-up names and items); nothing was checked in game.
 
 return function(T)
@@ -187,61 +187,32 @@ return function(T)
     end))
 
     ---------------------------------------------------------------------------
-    -- Receiver: one bad listing no longer drops the rest
+    -- Receiver: unchanged (same as the 0.16.55 rule)
     ---------------------------------------------------------------------------
 
-    test("GF-037-A from a 0.16.55 author: the out-of-range listing is left out, the rest is shown", done(function()
+    test("GF-037-A receiver unchanged: decodes exactly as the 0.16.55 rule", done(function()
         local ns = login()
         local L, Share = ns.SupplyListings, ns.Share
         local t = math.floor(Share.serverNow())
-        local good = { id = 1, direction = "offer", itemID = ITEM, quantity = 3, createdAt = t - DAY, expiresAt = t + 6 * DAY }
-        local renewed = { id = 2, direction = "need", itemID = ITEM2, quantity = 4, createdAt = t - 16 * DAY, expiresAt = t + 30 * DAY, rev = 2 }
-        local v = oldItem(ns, good) .. "," .. oldItem(ns, renewed)
-        eq(oldDecode(ns, v), nil, "0.16.55 rejected the whole snapshot")
-        local before = L.stats.rejected
-        local list = L.decode(nil, v)
-        ok(list, "kept")
-        eq(#list, 1, "only the good one")
-        eq(list[1].id, 1, "listing 1")
-        eq(L.stats.rejected, before, "not counted as a rejected record")
-        ok(L.stats.skipped >= 1, "counted as left out")
-        -- through the share layer, on the board
-        local r = shareFrom(ns, PEER, vFrom(ns, A_PEER, t, v))
-        ok(r ~= false, "message handled")
-        ok(Share.get(A_PEER, "L"), "the record is stored (not invalid)")
-        local seen = {}
-        for _, e in ipairs(L.activeAll()) do if not e.own then seen[e.id] = true end end
-        ok(seen[1], "listing 1 on the board")
-        eq(seen[2], nil, "listing 2 left out")
-    end))
-
-    test("GF-037-A receiver is only looser: other faults still reject the whole value", done(function()
-        local ns = login()
-        local L, Share = ns.SupplyListings, ns.Share
-        local t = math.floor(Share.serverNow())
+        local b36 = Share.b36
         local good = oldItem(ns, { id = 1, direction = "offer", itemID = ITEM, quantity = 3, createdAt = t - DAY, expiresAt = t + 6 * DAY })
         local function with(item) return good .. "," .. item end
-        local b36 = Share.b36
-        local cases = {
+        -- what a 0.16.55 author sends after a 續期 on day 16: still refused whole
+        -- (fixed once that author updates; see the notes)
+        local renewed = oldItem(ns, { id = 2, direction = "need", itemID = ITEM2, quantity = 4, createdAt = t - 16 * DAY, expiresAt = t + 30 * DAY, rev = 2 })
+        eq(L.decode(nil, with(renewed)), nil, "0.16.55 author's renewed snapshot: refused whole, as before")
+        local bads = {
             with(table.concat({ "2", "o", "m", b36(ITEM2), "0", b36(t), b36(t + DAY), "1", "" }, ".")), -- qty 0
             with(table.concat({ "1", "n", "m", b36(ITEM2), "1", b36(t), b36(t + DAY), "1", "" }, ".")), -- same id
             with(table.concat({ "2", "o", "m", b36(ITEM), "1", b36(t), b36(t + DAY), "1", "" }, ".")), -- same item, same side
             with(table.concat({ "2", "o", "m", b36(ITEM2), "1", b36(t), b36(t + DAY), "1" }, ".")), -- 8 fields
             with(table.concat({ "2", "o", "z", b36(ITEM2), "1", b36(t), b36(t + DAY), "1", "" }, ".")), -- category
-            with(table.concat({ "2", "o", "m", b36(ITEM2), "1", b36(t - 40 * DAY), b36(t + DAY), "1", "%7C" }, ".")), -- bad time and bad note
+            with(table.concat({ "2", "o", "m", b36(ITEM2), "1", b36(t), b36(t + 40 * DAY), "1", "" }, ".")), -- 40 days
         }
-        for i, v in ipairs(cases) do
-            eq(oldDecode(ns, v), nil, "case " .. i .. ": old rule rejects")
-            eq(L.decode(nil, v), nil, "case " .. i .. ": new rule rejects too")
+        for i, v in ipairs(bads) do
+            eq(oldDecode(ns, v), nil, "bad " .. i .. ": old rule rejects")
+            eq(L.decode(nil, v), nil, "bad " .. i .. ": new rule rejects too")
         end
-        -- 11 listings (even when some are out of range) is still too many
-        local many = {}
-        for i = 1, 11 do
-            local ex = i == 11 and (t + 40 * DAY) or (t + DAY)
-            many[i] = table.concat({ b36(i), "o", "m", b36(1000 + i), "1", b36(t - 60), b36(ex), "1", "" }, ".")
-        end
-        eq(L.decode(nil, table.concat(many, ",")), nil, "more than 10 items rejected")
-        -- what the old rule accepts, the new one accepts the same way
         local fine = { good, with(table.concat({ "2", "n", "q", b36(ITEM3), "9", b36(t - 60), b36(t + 30 * DAY), "3", "%2Ex" }, ".")), "" }
         for i, v in ipairs(fine) do
             local o, n = oldDecode(ns, v), L.decode(nil, v)
@@ -251,6 +222,23 @@ return function(T)
                 for key, val in pairs(x) do eq(n[k][key], val, "fine " .. i .. " " .. key) end
             end
         end
+    end))
+
+    test("GF-037-A end to end: a renewed author's snapshot reaches a mate (stored, both listings on the board)", done(function()
+        local ns = login()
+        local L, Share = ns.SupplyListings, ns.Share
+        local l1 = post(ns, { days = 30 })
+        post(ns, { itemID = ITEM2, days = 30 })
+        wow.state.now = wow.state.now + 16 * DAY
+        ok(L.renew(l1.id, 30), "renewed")
+        local v = ownL(ns)
+        -- the same value, as the mate receives it from me (another author id)
+        local t = math.floor(Share.serverNow())
+        shareFrom(ns, PEER, vFrom(ns, A_PEER, t, v))
+        ok(Share.get(A_PEER, "L"), "stored by the mate (not invalid)")
+        local n = 0
+        for _, e in ipairs(L.activeAll()) do if not e.own then n = n + 1 end end
+        eq(n, 2, "both listings on the mate's board")
     end))
 
     ---------------------------------------------------------------------------
