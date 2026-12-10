@@ -564,7 +564,9 @@ function Adv.view(t, leader, actions, opts)
         -- GF-002-J (R-17.20, R-17.22): the zone of a quest ticket; its group / elite quests.
         zone = (t.zn and t.zn ~= "" and Adv.shownText(t.zn) ~= "") and Adv.shownText(t.zn) or nil, groupQuests = {},
         -- GF-002-G: roles / size as the leader set them (the editor starts from these).
-        roles = t.ds ~= "" and { t = t.rt or 1, h = t.rh or 1, d = t.rd or 3 } or nil, size = t.sz }
+        roles = t.ds ~= "" and { t = t.rt or 1, h = t.rh or 1, d = t.rd or 3 } or nil, size = t.sz,
+        -- GF-035-D (contract §3): 不限定, and the people from outside the guild the leader took (xn).
+        xg = t.xg == "1" or nil, external = Adv.decodeExternal(t.xn) }
     for _, q in ipairs(splitDots(t.qe)) do v.groupQuests[tonumber(q) or q] = true end
     local cap = Adv.capacity(t)
     v.capacity = {}
@@ -1176,6 +1178,8 @@ end
 -- R-4.1 – R-4.5. o = { dungeon, quests = { ids }, slots = { { id, now, s, d } } (or the old
 -- timeMode = "n"|"t"|"f", start, finish), roles = { t, h, d }, size, tags, note, mode = "a"|"c", leaderRole }.
 function Adv.open(o)
+    -- GF-035-D (X2): without a guild, with 跨公會 on, the ticket is kept in db.xg.own.T.
+    if Adv.xgNoGuild() then return Adv.xgOpenOwn(o) end
     local mine = listOf(me(), "T")
     local open = 0
     for _, e in ipairs(mine) do if e.st ~= "x" and e.st ~= "c" then open = open + 1 end end
@@ -1203,6 +1207,9 @@ function Adv.open(o)
     if not o.slots and o.timeMode then tm = o.timeMode end
     local qs = {}
     for i, q in ipairs(o.quests or {}) do if i <= Adv.MAX_QUESTS then qs[#qs + 1] = tostring(q) end end
+    -- GF-035-D (contract §10.3): a 不限定 ticket's note must be one that may go outside.
+    local xgField = Adv.xgScopeField(o)
+    if xgField and not Adv.xgNoteOK(o.note) then return nil, "xg-note" end
     local e = {
         id = Adv.newId(), src = "g", ver = Adv.VERSION, cr = t, ds = o.dungeon or "", qs = table.concat(qs, "."),
         ql = Adv.encodeQuestLevels(qs, Adv.questLog()), qn = Adv.encodeQuestNames(qs, Adv.questLog()),
@@ -1212,6 +1219,7 @@ function Adv.open(o)
         sz = (not o.dungeon) and (o.size or 5) or nil, tg = o.tags or 0, nt = Adv.cleanNote(o.note),
         md = o.mode == "c" and "c" or "a", mc = o.mode == "c" and t or nil, lr = o.leaderRole,
         st = "o", sa = t, lv = ns.num(ns.call(UnitLevel, "player")),
+        xg = xgField, -- GF-035-D: "1" = 不限定 (only with 跨公會 on; older versions keep it)
     }
     mine[#mine + 1] = e
     local ok, why2 = save("T", mine)
@@ -1634,6 +1642,8 @@ function Adv.editTicket(id, o)
     if mode == "a" then e.mc = nil end
     e.md = mode
     e.ed = t
+    if o.scope ~= nil and Adv.xgOn() then e.xg = Adv.xgScopeField(o) end -- GF-035-D
+    if e.xg == "1" and Adv.xgOn() and not Adv.xgNoteOK(o.note) then return false, "xg-note" end
     return save("T", mine)
 end
 
@@ -3089,6 +3099,9 @@ function Adv.ticketUpload(e, view)
 end
 
 -- The author's adventure part, or nil when there is nothing.
+-- GF-035-D (contract §3, D-024): a ticket goes up only with the fields
+-- ticketUpload names, so xn (the names of people from outside the guild, who
+-- never agreed to the site) and xg never reach it; db.xg is never read here.
 function Adv.uploadFor(a)
     if not a then return nil end
     local out = {}
@@ -3498,3 +3511,648 @@ function Adv.notifySoon() ns.coalesce("adventure-notify", 0, Adv.notifyScan) end
 Adv.onChange(Adv.notifySoon)
 ns.notifyHooks = ns.notifyHooks or {}
 table.insert(ns.notifyHooks, function() if Adv.notifyPending then Adv.notifyScan() end end)
+
+---------------------------------------------------------------------------
+-- GF-035-D (X2, contract docs/contracts/cross-guild.md v0.2 §6.2, §3, §4,
+-- §14): adventure tickets for people outside the guild, on the transport
+-- core (CrossGuild.lua, X0). Off (the 跨公會 switch) = nothing here runs and
+-- every ticket is as in 0.16.53.
+--   T  my 不限定 tickets (snapshot, at most 3): only the fields of §6.2
+--      (destination, zone, slots within 7 days, open seats, levels, tags,
+--      the note, how many from outside). Never names, signups, the event
+--      record, late counts or the completion log.
+--   S  a signup from outside, "@leader" (ticket, role, slots, version, a|x)
+--   D  the leader's answer, "@that person" only (k 收 / w 候補 / r 不收 /
+--      x the cancel arrived). Nobody else learns who signed up.
+-- In the guild ledger a ticket gets two string fields older versions keep
+-- as they are: xg = "1" (不限定) and xn (the short names of the people from
+-- outside the leader took, "," apart, at most 10; never uploaded: uploadFor).
+-- Outside signups (leader side) are kept in db.xg.got.S (cleared when the
+-- switch goes off); my own signups in db.xg.own.S; my tickets without a
+-- guild in db.xg.own.T.list. Nothing from outside enters Adv.all(), so the
+-- event record, the completion log and the uploads never see it.
+---------------------------------------------------------------------------
+
+local function XG() return ns.CrossGuild end
+Adv.XG_MAX_EXT = 10            -- xn: at most 10 names (contract §3)
+Adv.XG_MAX_SIGNUPS = 10        -- open outside signups kept per ticket
+Adv.XG_SLOT_DAYS = 7           -- contract §4: a ticket's slots within 7 days
+Adv.XG_NO_TIME_KEEP = 86400    -- 現在 without a length: 24 hours (contract §10.4)
+Adv.XG_SIGNUP_KEEP = 7 * 86400 -- signups go 7 days after they last changed
+Adv.XG_RESEND = 300            -- an unanswered signup goes again (the leader heard) after this
+Adv.XG_FUTURE = 600            -- contract §4: created at most 10 minutes ahead
+
+function Adv.xgOn() local X = XG(); return X ~= nil and X.isOn() == true end
+function Adv.xgActive() local X = XG(); return X ~= nil and X.active() == true end
+-- No guild, 跨公會 on: my tickets live in db.xg.own.T (D-030 補充: always 不限定).
+function Adv.xgNoGuild() return Adv.xgOn() and ns.guildState() == "none" end
+
+-- The xg field of a new / edited ticket: "1" for 不限定, nil otherwise (and
+-- always nil while the switch is off: the entry is then the 0.16.53 one).
+function Adv.xgScopeField(o)
+    if not Adv.xgOn() then return nil end
+    local scope = o and o.scope or XG().defaultScope("T")
+    if ns.guildState() == "none" then scope = "x" end
+    return scope == "x" and "1" or nil
+end
+
+-- A note that may go outside (contract §10.3: no web addresses, gold, levelling).
+function Adv.xgNoteOK(note)
+    local n = Adv.cleanNote(note)
+    return n == "" or XG().noteCheck(n) ~= nil
+end
+
+-- 改成只在公會內／不限定 on my open guild ticket (contract §11: either way, any time).
+function Adv.xgSetScope(id, scope)
+    if not Adv.xgOn() or ns.guildState() == "none" then return false, "off" end
+    local mine = listOf(me(), "T")
+    local e = findIn(mine, id)
+    if not e then return false, "unknown" end
+    if e.st == "x" or e.st == "c" then return false, "closed" end
+    local want = scope == "x" and "1" or nil
+    if want and not Adv.xgNoteOK(e.nt) then return false, "xg-note" end
+    if e.xg == want then return true end
+    e.xg = want
+    local ok, why = save("T", mine)
+    if ok then Adv.xgCheck() end
+    return ok, why
+end
+
+-- xn <-> { short names }. nil when empty.
+function Adv.decodeExternal(s)
+    if s == nil or s == "" then return nil end
+    local out = {}
+    for name in str(s):gmatch("[^,]+") do
+        name = Adv.shownText(name)
+        if name ~= "" and #out < Adv.XG_MAX_EXT then out[#out + 1] = name end
+    end
+    return #out > 0 and out or nil
+end
+function Adv.encodeExternal(list)
+    local out = {}
+    for _, n in ipairs(list or {}) do
+        n = Adv.cleanNote((ns.cleanText(n, 120):gsub(",", "")))
+        if n ~= "" and #out < Adv.XG_MAX_EXT then out[#out + 1] = n end
+    end
+    return #out > 0 and table.concat(out, ",") or nil
+end
+
+---------------------------------------------------------------------------
+-- My tickets without a guild (db.xg.own.T.list): the same entry shape as
+-- the guild's T, ids "x<hash(my author key)>.<time>.<seq>" (contract §5.4).
+---------------------------------------------------------------------------
+
+function Adv.xgOwnList()
+    local own = XG().own("T")
+    if type(own.list) ~= "table" then own.list = {} end
+    return own.list
+end
+
+-- 現在 without a length ends 24 hours after it was set; ended ones go after a day.
+local function ownOver(e, v, t)
+    if v.closed then return v.closedAt or t end
+    for _, sl in ipairs(v.slots or {}) do
+        if sl.now and not sl.d and t >= (sl.s or e.cr or t) + Adv.XG_NO_TIME_KEEP then return t end
+    end
+    return nil
+end
+function Adv.xgPruneOwn(t)
+    t = t or now()
+    local list = Adv.xgOwnList()
+    for i = #list, 1, -1 do
+        local e = list[i]
+        if type(e) ~= "table" or not e.id then table.remove(list, i)
+        else
+            if e.st == "o" then
+                local over = ownOver(e, Adv.view(e, me(), nil, { now = t }), t)
+                if over then e.st, e.sa, e.rs = "x", over, "time" end
+            end
+            if e.st ~= "o" and t - (e.sa or t) >= Adv.KEEP_CLOSED then table.remove(list, i) end
+        end
+    end
+    return list
+end
+
+function Adv.xgOwnViews(t)
+    local out = {}
+    if not Adv.xgOn() then return out end
+    t = t or now()
+    for _, e in ipairs(Adv.xgPruneOwn(t)) do
+        local v = Adv.view(e, me(), nil, { now = t })
+        v.own = true
+        if e.st ~= "o" then v.closed = true; v.state = v.state == "open" and "cancel" or v.state end
+        out[#out + 1] = { e = e, view = v }
+    end
+    return out
+end
+
+local xgSeq = 0
+function Adv.xgOpenOwn(o)
+    local list = Adv.xgPruneOwn()
+    local open = 0
+    for _, e in ipairs(list) do if e.st == "o" then open = open + 1 end end
+    if open >= Adv.MAX_TICKETS then return nil, "too-many" end
+    if not o.dungeon and not (o.quests and #o.quests > 0) and not Adv.cleanZone(o.zone) then return nil, "no-destination" end
+    local t = now()
+    local slots, why = Adv.cleanSlots(o, t)
+    if not slots then return nil, why end
+    local note = Adv.cleanNote(o.note)
+    if note ~= "" and not XG().noteCheck(note) then return nil, "xg-note" end
+    local key = XG().myKey()
+    if not key then return nil, "no-key" end
+    local qs = {}
+    for i, q in ipairs(o.quests or {}) do if i <= Adv.MAX_QUESTS then qs[#qs + 1] = tostring(q) end end
+    local id
+    repeat
+        xgSeq = xgSeq + 1
+        id = "x" .. S().hash(key) .. "." .. b36(t) .. "." .. b36(xgSeq)
+        local used = false
+        for _, e in ipairs(list) do if e.id == id then used = true end end
+    until not used
+    local tm, s, fin = Adv.legacyTime(slots, nil, t)
+    list[#list + 1] = {
+        id = id, src = "x", ver = Adv.VERSION, cr = t, ds = o.dungeon or "", qs = table.concat(qs, "."),
+        ql = Adv.encodeQuestLevels(qs, Adv.questLog()), qn = Adv.encodeQuestNames(qs, Adv.questLog()),
+        zn = (not o.dungeon) and Adv.cleanZone(o.zone) or nil,
+        tm = tm, s = s, e = fin, ts = Adv.encodeTimes(slots),
+        rt = o.roles and o.roles.t, rh = o.roles and o.roles.h, rd = o.roles and o.roles.d,
+        sz = (not o.dungeon) and (o.size or 5) or nil, tg = o.tags or 0, nt = note,
+        md = "a", lr = o.leaderRole, st = "o", sa = t, lv = ns.num(ns.call(UnitLevel, "player")), xg = "1",
+    }
+    Adv.xgCheck()
+    Adv.xgNotify()
+    return id
+end
+
+-- 移除 my ticket without a guild (the outside sees it go with the next snapshot).
+function Adv.xgCancelOwn(id)
+    for _, e in ipairs(Adv.xgOwnList()) do
+        if e.id == id and e.st == "o" then
+            e.st, e.sa, e.rs = "x", now(), "manual"
+            Adv.xgCheck()
+            Adv.xgNotify()
+            return true
+        end
+    end
+    return false, "unknown"
+end
+
+---------------------------------------------------------------------------
+-- What goes out (contract §6.2): my open 不限定 tickets, newest first.
+---------------------------------------------------------------------------
+
+-- { { e, view } }: my tickets that go outside now (招募中 / 已定案).
+function Adv.xgMine(t)
+    local out = {}
+    t = t or now()
+    if ns.guildState() == "none" then
+        for _, it in ipairs(Adv.xgOwnViews(t)) do
+            if it.e.st == "o" and not it.view.closed then out[#out + 1] = it end
+        end
+    else
+        for _, e in ipairs(listOf(me(), "T")) do
+            if e.xg == "1" and (e.st == "o" or e.st == "g") then
+                local v = Adv.get(e.id)
+                if v and not v.closed and (v.state == "open" or v.state == "final") then out[#out + 1] = { e = e, view = v } end
+            end
+        end
+    end
+    table.sort(out, function(a, b)
+        if (a.e.cr or 0) ~= (b.e.cr or 0) then return (a.e.cr or 0) > (b.e.cr or 0) end
+        return a.e.id < b.e.id
+    end)
+    return out
+end
+function Adv.xgMineById(id)
+    for _, it in ipairs(Adv.xgMine()) do if it.e.id == id then return it end end
+    return nil
+end
+-- My ticket entry (guild record or own list), open or not.
+local function myEntry(id)
+    if ns.guildState() == "none" then
+        if not Adv.xgOn() then return nil end
+        for _, e in ipairs(Adv.xgOwnList()) do if e.id == id then return e, nil end end
+        return nil
+    end
+    local mine = listOf(me(), "T")
+    local e = findIn(mine, id)
+    return e, mine
+end
+
+-- The outside people I took on ticket id: { { author, role, dt } } (oldest first).
+function Adv.xgTaken(id)
+    local out = {}
+    local X = XG()
+    local x = X and X.store(false)
+    local got = x and x.got and x.got.S
+    for author, byA in pairs(got or {}) do
+        local it = byA.items and byA.items[id]
+        local r = it and it.r
+        if r and r.st == "a" and r.d == "k" then out[#out + 1] = { author = author, role = r.role, dt = r.dt or 0 } end
+    end
+    table.sort(out, function(a, b) if a.dt ~= b.dt then return a.dt < b.dt end return a.author < b.author end)
+    return out
+end
+
+-- Open seats per role, the outside people already taken counted out.
+function Adv.xgNeed(v, taken)
+    local seats = {}
+    for k, n in pairs(v.seats or Adv.capacity({ ds = v.dungeon or "", rt = v.roles and v.roles.t,
+        rh = v.roles and v.roles.h, rd = v.roles and v.roles.d, sz = v.size, lr = v.leaderRole })) do seats[k] = n end
+    for _, p in ipairs(taken or {}) do
+        local k = seats.any and "any" or p.role
+        if seats[k] and seats[k] > 0 then seats[k] = seats[k] - 1 end
+    end
+    return seats
+end
+local function needText(need)
+    if need.any then return "a" .. (need.any or 0) end
+    return "t" .. (need.t or 0) .. "h" .. (need.h or 0) .. "d" .. (need.d or 0)
+end
+local function levelRange(e)
+    local lo, hi
+    for _, lv in pairs(Adv.decodeQuestLevels(e.ql) or {}) do
+        if type(lv) == "number" then lo = math.min(lo or lv, lv); hi = math.max(hi or lv, lv) end
+    end
+    if not lo and type(e.lv) == "number" then lo, hi = e.lv, e.lv end
+    return lo and (lo .. "-" .. hi) or ""
+end
+
+-- One ticket as a snapshot item, or nil (no slot within 7 days, or its note
+-- may not go outside). Fields ";" apart, each XG.esc'd, new ones only last:
+-- id ; created ; dungeon ; quests ; zone ; slots ; open seats ; levels ; tags ;
+-- note ; outside people ; o|f ; a|c ; leader role
+function Adv.xgItem(e, v, taken, t)
+    local X = XG()
+    t = t or now()
+    local note = Adv.cleanNote(e.nt)
+    if note ~= "" and not X.noteCheck(note) then return nil end
+    local slots = {}
+    for _, sl in ipairs(entrySlots(e)) do
+        if sl.now or (sl.s and sl.s <= t + Adv.XG_SLOT_DAYS * 86400) then slots[#slots + 1] = sl end
+    end
+    if #slots == 0 then return nil end
+    local f = { e.id, b36(e.cr or t), e.ds or "", e.qs or "", e.zn or "", Adv.encodeTimes(slots),
+        needText(Adv.xgNeed(v, taken)), levelRange(e), b36(e.tg or 0), note, b36(#(taken or {})),
+        v.state == "final" and "f" or "o", e.md == "c" and "c" or "a", e.lr or "" }
+    for i, x in ipairs(f) do f[i] = X.esc(x) end
+    return table.concat(f, ";")
+end
+
+function Adv.xgSnapshot()
+    local out = {}
+    local t = now()
+    for _, it in ipairs(Adv.xgMine(t)) do
+        local item = Adv.xgItem(it.e, it.view, Adv.xgTaken(it.e.id), t)
+        if item then out[#out + 1] = item end
+    end
+    return out
+end
+
+---------------------------------------------------------------------------
+-- What comes in (contract §4, §6.2): every field checked; anything out of
+-- range drops the whole item (nothing is clamped, D-029).
+---------------------------------------------------------------------------
+
+function Adv.xgParse(item, msg)
+    local X = XG()
+    local f = X.split(str(item), ";")
+    if #f < 12 then return nil end
+    for i = 1, #f do f[i] = X.unesc(f[i]) end
+    local id = f[1]
+    if not validId(id) then return nil end
+    local lead = id:sub(1, 1)
+    if lead == "x" then
+        if id:match("^x([0-9a-z]+)%.") ~= S().hash(msg.author) then return nil end
+    elseif lead ~= "a" then return nil end
+    local t = now()
+    local cr = unb36(f[2])
+    if not cr or cr > t + Adv.XG_FUTURE then return nil end
+    local ds = f[3]
+    if #ds > 32 or (ds ~= "" and not ds:match("^[%w_]+$")) then return nil end
+    local qs = {}
+    for q in f[4]:gmatch("[^%.]+") do
+        if not q:match("^%d+$") or #qs >= Adv.MAX_QUESTS then return nil end
+        qs[#qs + 1] = tonumber(q)
+    end
+    local zn = f[5] ~= "" and Adv.shownText(f[5]) or nil
+    if zn == "" then zn = nil end
+    if ds == "" and #qs == 0 and not zn then return nil end
+    local slots = Adv.decodeTimes(f[6])
+    if #slots == 0 or #slots > Adv.MAX_SLOTS then return nil end
+    local keep = 0
+    for _, sl in ipairs(slots) do
+        if sl.d and sl.d > 86400 then return nil end
+        if not sl.now and sl.s > t + Adv.XG_SLOT_DAYS * 86400 then return nil end
+        if sl.s and sl.s < cr - 86400 then return nil end
+        keep = math.max(keep, Adv.slotEnd(sl) or ((sl.s or cr) + Adv.XG_NO_TIME_KEEP))
+    end
+    if keep <= t then return nil end
+    local need = {}
+    local a = f[7]:match("^a(%d+)$")
+    if a then need.any = tonumber(a)
+    else
+        local nt, nh, nd = f[7]:match("^t(%d+)h(%d+)d(%d+)$")
+        if not nt then return nil end
+        need.t, need.h, need.d = tonumber(nt), tonumber(nh), tonumber(nd)
+    end
+    for _, n in pairs(need) do if n > 40 then return nil end end
+    local lo, hi = f[8]:match("^(%d*)%-(%d*)$")
+    if f[8] ~= "" and not lo then return nil end
+    lo, hi = tonumber(lo), tonumber(hi)
+    if (lo and lo > 100) or (hi and hi > 100) then return nil end
+    local tg = unb36(f[9])
+    if not tg or tg > 255 then return nil end
+    local note = f[10]
+    if note ~= "" then
+        note = X.note(note) -- contract §10.3: a blocked note hides the whole ticket
+        if not note then return nil end
+        note = Adv.shownText(note)
+    end
+    local ext = unb36(f[11])
+    if not ext or ext > Adv.XG_MAX_EXT then return nil end
+    local lr = f[14]
+    if lr ~= "t" and lr ~= "h" and lr ~= "d" then lr = nil end
+    return id, {
+        id = id, created = cr, dungeon = ds ~= "" and ds or nil, quests = qs, zone = zn, slots = slots,
+        need = need, levelLo = lo, levelHi = hi, tags = tg, note = note, ext = ext,
+        state = f[12] == "f" and "final" or "open", mode = f[13] == "c" and "c" or "a", leaderRole = lr,
+    }, keep
+end
+
+-- An outside ticket as a view the page's pure helpers read (destText, rowTimeText ...).
+function Adv.xgView(it)
+    local r = it.rec or {}
+    local need = r.need or {}
+    local v = { id = r.id, leader = it.author, outside = true, dungeon = r.dungeon, quests = r.quests or {},
+        zone = r.zone, slots = r.slots or {}, tags = r.tags or 0, note = r.note, mode = r.mode,
+        state = r.state, leaderRole = r.leaderRole, need = need, ext = r.ext or 0,
+        levelLo = r.levelLo, levelHi = r.levelHi, questNames = {}, groupQuests = {}, created = r.created,
+        capacity = need.any and { any = need.any } or { t = need.t, h = need.h, d = need.d },
+        members = {}, waitlist = {}, pending = {}, invited = {} }
+    v.slotById = {}
+    for _, sl in ipairs(v.slots) do v.slotById[sl.id] = sl end
+    if #v.slots == 1 then v.slot = v.slots[1] end
+    local left = 0
+    for _, n in pairs(need) do left = left + n end
+    v.left, v.full = left, left == 0
+    return v
+end
+
+---------------------------------------------------------------------------
+-- Signups (S) and the leader's answers (D).
+---------------------------------------------------------------------------
+
+local function ownSignups() return XG().own("S") end
+local function signupKey(leader, id) return tostring(leader) .. "|" .. tostring(id) end
+
+-- My signup on someone's outside ticket, or nil.
+function Adv.xgMySignup(leader, id)
+    if not Adv.xgOn() then return nil end
+    return ownSignups()[signupKey(leader, id)]
+end
+
+function Adv.xgFind(leader, id)
+    for _, it in ipairs(XG().items("T")) do
+        if it.author == leader and it.id == id then return it end
+    end
+    return nil
+end
+
+local function sendSignup(r)
+    local X = XG()
+    r.sent = now()
+    return X.send("S", { X.esc(r.id), r.role, r.sx or "", b36(r.v), r.st }, { to = r.leader })
+end
+
+-- 報名 an outside ticket (role t / h / d; slots = slot ids or nil = every one).
+function Adv.xgApply(leader, id, role, slots)
+    local X = XG()
+    if not Adv.xgActive() then return false, "off" end
+    if X.isBlack(leader) then return false, "black" end
+    if not Adv.xgFind(leader, id) then return false, "unknown" end
+    if role ~= "t" and role ~= "h" and role ~= "d" then role = "d" end
+    local own = ownSignups()
+    local key = signupKey(leader, id)
+    local r = own[key] or {}
+    local t = now()
+    local again = r.st == "a"
+    r.leader, r.id, r.role, r.sx, r.st = leader, id, role, Adv.encodeIds(slots or {}), "a"
+    r.v = math.max(t, (r.v or 0) + 1)
+    r.at = t
+    if not again then r.d, r.dt = nil, nil end -- a new signup after a cancel starts over
+    own[key] = r
+    local ok, why = sendSignup(r)
+    Adv.xgNotify()
+    return ok ~= false, why
+end
+
+-- 取消報名 (退回: 報名 again).
+function Adv.xgWithdraw(leader, id)
+    if not Adv.xgActive() then return false, "off" end
+    local r = ownSignups()[signupKey(leader, id)]
+    if not r or r.st ~= "a" then return false, "unknown" end
+    local t = now()
+    r.st, r.v, r.at, r.d, r.dt = "x", math.max(t, (r.v or 0) + 1), t, nil, nil
+    local ok, why = sendSignup(r)
+    Adv.xgNotify()
+    return ok ~= false, why
+end
+
+-- The leader's T arrived (contract §6.3's idea for signups): a signup or a
+-- cancel the leader has not answered goes again, at most every 5 minutes.
+function Adv.xgOnData(leader)
+    if not Adv.xgActive() then return end
+    local t = now()
+    for _, r in pairs(ownSignups()) do
+        if r.leader == leader and t - (r.sent or 0) >= Adv.XG_RESEND
+            and ((r.st == "a" and not r.d) or (r.st == "x" and r.d ~= "x")) then
+            sendSignup(r)
+        end
+    end
+    Adv.xgNotify()
+end
+
+-- My signups older than 7 days go.
+function Adv.xgPruneSignups(t)
+    if not Adv.xgOn() then return end
+    t = t or now()
+    local own = ownSignups()
+    for k, r in pairs(own) do
+        if type(r) ~= "table" or t - (r.at or 0) >= Adv.XG_SIGNUP_KEEP then own[k] = nil end
+    end
+end
+
+-- Leader: the outside signups of ticket id (open ones), oldest first.
+function Adv.xgSignupsFor(id)
+    local out = {}
+    if not Adv.xgOn() then return out end
+    for _, it in ipairs(XG().items("S")) do
+        if it.id == id and it.rec and it.rec.st == "a" then out[#out + 1] = it end
+    end
+    table.sort(out, function(a, b)
+        local x, y = a.rec.first or 0, b.rec.first or 0
+        if x ~= y then return x < y end
+        return a.author < b.author
+    end)
+    return out
+end
+
+-- Put author's short name into (on) or out of my ticket's xn.
+function Adv.xgSetExternal(id, author, on, name)
+    local e, mine = myEntry(id)
+    if not e then return false, "unknown" end
+    name = name or XG().short(author)
+    local names = Adv.decodeExternal(e.xn) or {}
+    for i = #names, 1, -1 do if names[i] == Adv.cleanNote(name) then table.remove(names, i) end end
+    if on then
+        if #names >= Adv.XG_MAX_EXT then return false, "full" end
+        names[#names + 1] = name
+    end
+    e.xn = Adv.encodeExternal(names)
+    if mine then return save("T", mine) end
+    return true
+end
+-- 移除 a name from xn by hand: an open signup behind it gets 不收 (they are
+-- told); without one (gone: the switch was off meanwhile) the name just goes.
+function Adv.xgRemoveExternalName(id, name)
+    if Adv.xgActive() then
+        for _, it in ipairs(Adv.xgSignupsFor(id)) do
+            if it.rec.d == "k" and Adv.cleanNote(XG().short(it.author)) == Adv.cleanNote(name) then
+                return Adv.xgDecide(id, it.author, "r")
+            end
+        end
+    end
+    local ok, why = Adv.xgSetExternal(id, nil, false, name)
+    if ok then Adv.xgCheck(); Adv.xgNotify() end
+    return ok, why
+end
+
+-- A signup arrives (the leader's side). Same-guild people use the guild's own
+-- way; the black list is never heard; one record per person and ticket.
+function Adv.xgOnSignup(msg)
+    local X = XG()
+    if not msg.to or msg.class == "g" or X.isBlack(msg.author) then return false end
+    local f = msg.fields or {}
+    local id = X.unesc(f[1] or "")
+    if not Adv.xgMineById(id) then return false end
+    local role = f[2]
+    if role ~= "t" and role ~= "h" and role ~= "d" then return false end
+    local sx = f[3] or ""
+    if not sx:match("^[1-5]*$") then return false end
+    local ver = unb36(f[4] or "")
+    if not ver or ver > now() + Adv.XG_FUTURE then return false end
+    local st = f[5]
+    if st ~= "a" and st ~= "x" then return false end
+    local x = X.store(true)
+    x.got.S = x.got.S or {}
+    local byA = x.got.S[msg.author] or { v = 0, at = 0, items = {} }
+    local it = byA.items[id]
+    local rec = it and it.r
+    if rec and (rec.v or 0) >= ver then return false end
+    if st == "a" and not (rec and rec.st == "a") and #Adv.xgSignupsFor(id) >= Adv.XG_MAX_SIGNUPS then return false end
+    local t = now()
+    local new = { role = role, sx = sx, st = st, v = ver, at = t, first = (rec and rec.st == "a" and rec.first) or t }
+    if st == "a" and rec and rec.st == "a" then new.d, new.dt = rec.d, rec.dt end
+    byA.items[id] = { r = new, k = t + Adv.XG_SIGNUP_KEEP }
+    byA.at = t
+    x.got.S[msg.author] = byA
+    if st == "x" then
+        if rec and rec.d == "k" then Adv.xgSetExternal(id, msg.author, false) end
+        X.send("D", { X.esc(id), "x" }, { to = msg.author })
+    elseif new.d then
+        X.send("D", { X.esc(id), new.d }, { to = msg.author }) -- they may have missed it
+    end
+    Adv.xgCheck()
+    Adv.xgNotify()
+    return true
+end
+
+-- The leader answers: "k" 收, "w" 候補, "r" 不收 (changeable: 退回 = another answer).
+function Adv.xgDecide(id, author, d)
+    local X = XG()
+    if not Adv.xgActive() then return false, "off" end
+    if d ~= "k" and d ~= "w" and d ~= "r" then return false, "bad" end
+    local mine = Adv.xgMineById(id)
+    if not mine then return false, "unknown" end
+    local x = X.store(true)
+    local byA = x.got.S and x.got.S[author]
+    local it = byA and byA.items and byA.items[id]
+    local rec = it and it.r
+    if not rec or rec.st ~= "a" then return false, "unknown" end
+    local was = rec.d
+    if d == "k" and was ~= "k" then
+        local taken = Adv.xgTaken(id)
+        if #taken >= Adv.XG_MAX_EXT then return false, "full" end
+        local need = Adv.xgNeed(mine.view, taken)
+        if (need.any or need[rec.role] or 0) <= 0 then return false, "full" end
+    end
+    if (d == "k") ~= (was == "k") then
+        local ok, why = Adv.xgSetExternal(id, author, d == "k")
+        if not ok then return false, why end
+    end
+    rec.d, rec.dt = d, now()
+    X.send("D", { X.esc(id), d }, { to = author })
+    Adv.xgCheck()
+    Adv.xgNotify()
+    return true
+end
+
+-- An answer arrives (my signup's side): only for a signup of mine.
+function Adv.xgOnDecision(msg)
+    if not msg.to then return false end
+    local X = XG()
+    local f = msg.fields or {}
+    local id = X.unesc(f[1] or "")
+    local d = f[2]
+    if d ~= "k" and d ~= "w" and d ~= "r" and d ~= "x" then return false end
+    local r = ownSignups()[signupKey(msg.author, id)]
+    if not r then return false end
+    if (d == "x") ~= (r.st == "x") then return false end
+    r.d, r.dt = d, now()
+    Adv.xgNotify()
+    return true
+end
+
+---------------------------------------------------------------------------
+-- Wiring: the kinds (CrossGuild.lua loads after this file), the change hook.
+---------------------------------------------------------------------------
+
+function Adv.xgNotify()
+    if Adv.onChanged then pcall(Adv.onChanged) end
+end
+
+-- My snapshot changed: a new one within a second (only then: a guild
+-- record change that does not touch it sends nothing).
+local xgLast
+function Adv.xgCheck()
+    if not Adv.xgActive() then xgLast = nil; return false end
+    local ok, list = pcall(Adv.xgSnapshot)
+    local text = ok and table.concat(list, "^") or ""
+    if text == xgLast then return false end
+    xgLast = text
+    XG().changed("T")
+    return true
+end
+function Adv.xgForget() xgLast = nil end
+
+local hooked = false
+function Adv.xgSetup()
+    local X = XG()
+    if not X then return false end
+    X.register("T", { snapshot = Adv.xgSnapshot, parse = Adv.xgParse, cap = X.CAPS.T,
+        onData = function(author) Adv.xgOnData(author) end })
+    X.register("S", { onMessage = Adv.xgOnSignup })
+    X.register("D", { onMessage = Adv.xgOnDecision })
+    if not hooked then
+        hooked = true
+        Adv.onChange(Adv.xgCheck)
+        X.on("cfg", function(key)
+            if key == "on" then Adv.xgForget() end
+            if key == "on" or key == "filter" then Adv.xgNotify() end
+        end)
+        X.on("state", function(state) if state == "ok" then Adv.xgForget(); pcall(Adv.xgCheck) end end)
+    end
+    return true
+end
+ns.after(0, function() pcall(Adv.xgSetup) end)

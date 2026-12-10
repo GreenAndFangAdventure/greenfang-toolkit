@@ -675,8 +675,16 @@ ns.NO_GUILD_TEXT = {
 }
 -- The sentence for a page closed to this character, or nil (open).
 -- (GF-026-A3: Themes.lua puts the theme's feature names in; registered there.)
+-- 0.16.54 (D-030 補充, cross-guild §14): while 跨公會（測試中） is on, the
+-- 外包業務 pages open without a guild (outside orders / tickets / listings and
+-- the character's own ones in db.xg.own). Off, exactly as before.
+ns.NO_GUILD_XG_OPEN = { orders = true, adventure = true, supply = true }
 function ns.noGuildClosed(page)
     if ns.guildState() ~= "none" then return nil end
+    if ns.NO_GUILD_XG_OPEN[page] then
+        local XG = ns.CrossGuild
+        if XG and XG.isOn and XG.isOn() == true then return nil end
+    end
     return ns.NO_GUILD_TEXT[page]
 end
 

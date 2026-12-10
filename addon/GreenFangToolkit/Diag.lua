@@ -60,6 +60,7 @@ function Diag.shareText()
     if #skipped > 0 then
         text = text .. "｜專業視窗有篩選，配方沒有更新：" .. table.concat(skipped, "、")
     end
+    if ns.XgRecipes then text = text .. "\n" .. ns.XgRecipes.diagText() end -- GF-035-H: the recipe list's coverage (contract §14.8)
     -- GF-001-D15: what this session heard and the send / prefix checks.
     if ns.Comm.rxText then text = text .. "\n" .. ns.Comm.rxText() end
     -- GF-001-D28: one-to-one whispers waiting and why they last paused.

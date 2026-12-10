@@ -385,7 +385,7 @@ end
 
 -- The list the page draws: header rows and order rows (R-10.3: only rows in view get frames).
 function UI.pageRows()
-    local me = S().selfAuthor()
+    local me = S().selfAuthor() or O().xgMe() -- GF-035-E: without a guild, my cross-guild key
     if not me then return {} end
     local withOthers = O().showOthers()
     local received, placed, others = O().rowsFor(me, ns.Data.player().guid, withOthers)
@@ -659,14 +659,16 @@ local function fillRow(row, data, i)
         row.head:SetText(data.header)
         row.head:Show()
         row.view = nil
+        UI.fillXgTag(row, nil) -- GF-035-E
         return
     end
     row.head:Hide()
     for _, w in ipairs(parts) do w:Show() end
     local v = data.view
     row.view = v
-    local me = S().selfAuthor()
+    local me = UI.rowMe(v) -- GF-035-E: my side on a cross-guild row (else my author, as before)
     if data.attention then setIcon(row.att, "attention") else row.att:Hide() end
+    UI.fillXgTag(row, v) -- GF-035-E: where a cross-guild row came from (nothing on the others)
     itemIcon(row.item.tex, v.item, v.skill)
     local qty = "x" .. v.qty
     if v.progress > 0 and v.progress < v.qty then qty = qty .. "  " .. v.progress .. "/" .. v.qty end
@@ -686,6 +688,8 @@ local function fillRow(row, data, i)
         setIcon(row.cls, "guild")
         row.who:SetText("公會")
         row.who:SetTextColor(0.9, 0.9, 0.9)
+    elseif v.xg and other and not memberOf(other) then
+        UI.fillXgWho(row, v, other) -- GF-035-E: someone outside the guild
     else
         local m = memberOf(other)
         if m and Icons.setClassIcon(row.cls, m.classToken) then row.cls:Show() else row.cls:Hide() end
@@ -775,8 +779,11 @@ local function fillRow(row, data, i)
     local list = isOther and {} or O().buttons(v, me)
     if not isOther and UI.showsCraft(v, me) and #list < #row.buttons then list[#list + 1] = "craft" end
     -- GF-006-K: 推薦 on my 成交 row (after 已收款; ns.Recommend says when).
+    -- 0.16.54: cross-guild rows too (X5's rowButton answers v.xg from db.xg),
+    -- and X5's 不推薦 beside it when there is room (after 推薦, which matters more).
     local rec = (not isOther) and ns.Recommend and ns.Recommend.rowButton(v) or nil
     if rec and #list < #row.buttons then list[#list + 1] = "recommend" end
+    if rec and rec.neg and #list < #row.buttons then list[#list + 1] = "neg" end
     UI.fillCrafterLink(row.crafterLink, isOther and v or nil, me)
     for j, b in ipairs(row.buttons) do
         local name = list[j]
@@ -788,6 +795,8 @@ local function fillRow(row, data, i)
             UI.fillCraftButton(b, v)
         elseif name == "recommend" then
             UI.fillRecommendButton(b, v, rec) -- GF-006-K
+        elseif name == "neg" then
+            UI.fillNegButton(b, v, rec.neg) -- 0.16.54 (GF-035-G)
         elseif name then
             local spec = UI.BUTTON[name]
             local key = v.id .. "|" .. name
@@ -861,6 +870,33 @@ function UI.fillRecommendButton(b, v, rec)
     if b.onClick ~= recommendClick then b:SetScript("OnClick", recommendClick); b.onClick = recommendClick end
     if b.SetEnabled then b:SetEnabled(rec.enabled) end
     b.action = "recommend"
+    b:Show()
+end
+
+-- 0.16.54 (GF-035-G) 「不推薦」／「已不推薦」 beside 推薦 (neg = rec.neg from
+-- Recommend.rowButton): same 5-second swirl and 復原 as 推薦.
+UI.ICON.neg = "Interface\\RaidFrame\\ReadyCheck-NotReady"
+local function negClick(self)
+    local id = self.recId
+    if not id then return end
+    self.lastPress = ns.Recommend.toggleNeg(id)
+    UI.refresh()
+end
+function UI.fillNegButton(b, v, neg)
+    local R = ns.Recommend
+    local label = neg.pendingAt and R.BUTTON.undo or R.BUTTON_NEG[neg.name]
+    if neg.pendingAt then setIcon(b.tex, "undo") else setIcon(b.tex, "neg") end
+    if b.tex.SetDesaturated then b.tex:SetDesaturated(not neg.enabled) end
+    b.tip = label
+    b.tipLines = neg.enabled and R.HINT[neg.name] or { label, R.WHY[neg.why] or "" }
+    UI.setSwirl(b, neg.pendingAt)
+    setLabel(b, label)
+    if b.label and b.label.SetFontObject then b.label:SetFontObject(neg.enabled and ns.LABEL_FONT or ns.DISABLED_FONT) end
+    b.badge:Hide()
+    b.recId = v.id
+    if b.onClick ~= negClick then b:SetScript("OnClick", negClick); b.onClick = negClick end
+    if b.SetEnabled then b:SetEnabled(neg.enabled) end
+    b.action = "neg"
     b:Show()
 end
 
@@ -1046,6 +1082,7 @@ function UI.refresh()
     content:SetHeight(math.max(1, #shownRows * ROW_HEIGHT))
     UI.layoutRows()
     UI.emptyLine:SetText(#shownRows == 0 and "沒有委託" or "") -- GF-002-D; GF-UI-K: 訂單 = 委託
+    UI.refreshXg() -- GF-035-E: the filter bar and channel hint (hidden while the switch is off)
     if UI.servicesPopup and UI.servicesPopup:IsShown() then UI.drawServices() end
 end
 
@@ -1363,6 +1400,7 @@ function UI.newDraft(opts)
     d.item = opts.item
     UI.fillReagents(d, r)
     UI.applyFee(d)
+    UI.xgDraft(d, opts) -- GF-035-E: 不限定 and a crafter outside the guild (nothing while the switch is off)
     return d
 end
 
@@ -1466,7 +1504,8 @@ function UI.submit(d)
     local quote = (not est.noList and not est.unknown) and est.total or nil
     local id, why = O().place({ recipe = d.recipe, item = d.item, skill = d.skill, qty = d.qty, crafter = d.crafter,
         mats = mats, price = d.price, feeQuoted = d.feeQuoted, feeMats = d.feeMats, quote = quote,
-        pricePublic = d.pricePublic == true })
+        pricePublic = d.pricePublic == true,
+        scope = d.scope, xgTo = d.xgTo }) -- GF-035-E (nil while the switch is off)
     if not id then
         -- Review 1-2: never pretend; the popup stays open with a red cross.
         if popup and popup.priceNote then popup.priceNote:SetText(UI.tex("cancel", 16)) end
@@ -1737,6 +1776,7 @@ local function drawPopup(keepBoxes)
     -- icon's corner is gone; 「接單中」 after the name says the same in words.
     local active = m and O().isActive(m.guid, d.skill)
     setLabel(popup.named, m and ("指定工匠：" .. ns.shortName(m.name) .. (active and UI.TEXT.namedActive or "")) or "指定工匠")
+    UI.drawXg(d) -- GF-035-E
     if popup.named.label then popup.named.label:SetAlpha(1) end
     popup.guild.hintExtra = d.crafter == "*" and { "目前選的是這個" } or nil
     popup.named.hintExtra = m and { "目前選的是：" .. ns.shortName(m.name) } or nil
@@ -1954,6 +1994,7 @@ local function createPopup()
     ns.Widgets.onItemAnswer(function()
         if popup and popup:IsShown() and draft then drawPopup(true) end
     end)
+    UI.xgPopupCheck(f, -(-y(8) + 30 + 16 + math.floor((ns.BUTTON_H - 28) / 2))) -- GF-035-E: 不限定（跨公會）, shown only while the switch is on
     f:Hide()
     popup = f
     return f
@@ -2796,4 +2837,138 @@ O().onChanged = function()
         UI.updateBadge()
         if ns.Framework.isModuleShown("orders") then UI.refresh() end
     end)
+end
+
+---------------------------------------------------------------------------
+-- GF-035-E 跨公會委託 (contract cross-guild.md v0.2 §0 point 7: only added).
+-- While the cross-guild switch is off none of this shows: no check box in
+-- the order window, no filter bar, no outside rows, every row as before.
+---------------------------------------------------------------------------
+
+local function XG() return ns.CrossGuild end
+local function xgOn() return O().xgOn() end
+
+UI.BUTTON.xgwatch = { icon = "online", tip = "上線通知" }
+UI.HINT.xgwatch = { "等他上線時通知我", "這張委託是別人轉述的，未經本人確認，不能接單。", "他本人上線送出後就可以接。" }
+UI.TEXT.xgScope = "不限定（跨公會）"
+UI.TEXT.xgRelayed = "轉述，未經本人確認"
+UI.TEXT.xgOutside = "（公會外）"
+UI.TEXT.xgPending = "等他上線"
+UI.HINT.xgScope = { "不限定（跨公會）", "勾選：有裝工具箱的人都看得到這張委託（公會外的人也可以接）。",
+    "不勾：只在公會內。指定公會外的工匠，或沒有公會時，一定是不限定。" }
+
+-- My side on a row: on an order from outside I am its crafter by my cross-guild key.
+function UI.rowMe(v)
+    if v and v.xgAuthor then return O().xgMyKey() end
+    return S().selfAuthor() or O().xgMe()
+end
+
+-- The other side's name on a cross-guild row (short name, coloured as its source).
+function UI.fillXgWho(row, v, other)
+    row.cls:Hide()
+    local X = XG()
+    row.who:SetText(X and X.short(other) or "?")
+    local _, color = "", "muted"
+    if X then _, color = X.label(other, v.xgBy) end
+    ns.setTextColor(row.who, color or "muted")
+end
+
+-- The source tag above the name (X0's sourceTag): 轉述 rows say so in words.
+function UI.fillXgTag(row, v)
+    if not (v and v.xg and xgOn()) then
+        if row.xgTag then row.xgTag:Hide(); row.who:ClearAllPoints(); row.who:SetPoint("LEFT", row, "LEFT", 176, 0) end
+        return
+    end
+    local XGUI = ns.CrossGuildUI
+    if not row.xgTag then
+        if not XGUI then return end
+        row.xgTag = XGUI.sourceTag(row, ns.FIELD_FONT)
+        row.xgTag:SetPoint("TOPLEFT", row, "TOPLEFT", 176, -1)
+        if row.xgTag.SetWidth then row.xgTag:SetWidth(108) end
+        if row.xgTag.SetWordWrap then row.xgTag:SetWordWrap(false) end
+        if row.xgTag.SetJustifyH then row.xgTag:SetJustifyH("LEFT") end
+    end
+    local customerSide = v.customer == (S().selfAuthor() or O().xgMe())
+    local other = customerSide and (v.xgCrafterKey or nil) or v.xgAuthor
+    if v.xgPending then
+        row.xgTag.set(v.xgTo)
+        row.xgTag:SetText(UI.TEXT.xgPending)
+    elseif other then
+        row.xgTag.set(other, v.xgBy)
+        if v.xgRelayed then row.xgTag:SetText(UI.TEXT.xgRelayed) end
+    else
+        row.xgTag:SetText("不限定")
+        ns.setTextColor(row.xgTag, "muted")
+    end
+    row.xgTag:Show()
+    row.who:ClearAllPoints()
+    row.who:SetPoint("LEFT", row, "LEFT", 176, -7)
+end
+
+-- The draft: 不限定 (contract §1 scope.O), a crafter outside the guild (X6:
+-- Orders.openNew), his quoted fee.
+function UI.xgDraft(d, opts)
+    if not xgOn() then return end
+    local X = XG()
+    d.scope = (opts.scope == "x" or opts.scope == "g") and opts.scope or X.defaultScope("O")
+    if opts.xgTo then
+        d.xgTo, d.crafter, d.scope = opts.xgTo, opts.xgTo, "x"
+        d.feeQuoted, d.feeMats = opts.fee, opts.feeMats and true or false
+        d.price, d.priceEdited = nil, false
+    end
+    if ns.guildState() == "none" then d.scope = "x" end -- no guild: always 不限定 (D-030 補充)
+end
+
+-- 不限定（跨公會）: on the 下單 button's line, after 公開金額.
+function UI.xgPopupCheck(f, y)
+    local x = UI.FIELD_X + 28 + ns.labelWidth(UI.TEXT.publicCheck) + 32
+    f.xgCheck = ns.checkBox(f, UI.TEXT.xgScope, x, y, function(on)
+        if not draft then return end
+        if draft.xgTo or ns.guildState() == "none" then f.xgCheck.set(true); return end -- always 不限定 then
+        draft.scope = on and "x" or "g"
+    end)
+    f.xgCheck:SetScript("OnEnter", function(self) UI.hint(self, UI.HINT.xgScope) end)
+    f.xgCheck:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    f.xgCheck:Hide(); f.xgCheck.label:Hide()
+end
+
+function UI.drawXg(d)
+    if not popup or not popup.xgCheck then return end
+    local c = popup.xgCheck
+    if d.xgTo and d.crafter ~= d.xgTo then d.xgTo = nil end -- another crafter was chosen
+    -- Shown for an order to the whole guild or to someone outside; a named member's order never leaves.
+    local show = xgOn() and d.scope ~= nil and (d.crafter == "*" or d.xgTo ~= nil)
+    if show then
+        c.set(d.scope == "x" or d.xgTo ~= nil)
+        c:Show(); c.label:Show()
+    else
+        c:Hide(); c.label:Hide()
+    end
+    if d.xgTo then
+        local X = XG()
+        setLabel(popup.named, "指定工匠：" .. (X and X.short(d.xgTo) or "?") .. UI.TEXT.xgOutside)
+        popup.named.hintExtra = { "目前選的是：" .. (X and X.short(d.xgTo) or "?") .. UI.TEXT.xgOutside }
+    end
+end
+
+-- The page: X0's filter bar and channel hint at the bottom left.
+function UI.refreshXg()
+    if not panel then return end
+    local XGUI = ns.CrossGuildUI
+    if not (xgOn() and XGUI) then
+        if UI.xgBar then UI.xgBar:Hide() end
+        if UI.xgHint then UI.xgHint:SetText(""); UI.xgHint:Hide() end
+        return
+    end
+    if not UI.xgBar then
+        UI.xgBar = XGUI.filterBar(panel, 24, 0, function() UI.refresh() end)
+        UI.xgBar:ClearAllPoints()
+        UI.xgBar:SetPoint("BOTTOMLEFT", panel, "BOTTOMLEFT", 24, 12)
+        UI.xgHint = XGUI.channelHint(panel)
+        UI.xgHint:SetPoint("BOTTOMLEFT", panel, "BOTTOMLEFT", 24, 44)
+    end
+    UI.xgBar.refresh()
+    UI.xgBar:Show()
+    UI.xgHint.refresh()
+    UI.xgHint:Show()
 end

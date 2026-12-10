@@ -261,6 +261,13 @@ ns.Share.registerGroup({
 ---------------------------------------------------------------------------
 
 local function mine()
+    -- GF-035-C: without a guild (cross-guild on) my listings live in db.xg.own.L.
+    if L.xgOwnStore and L.xgOwnStore() then
+        local m = ns.CrossGuild.own(L.GROUP)
+        if type(m.list) ~= "table" then m.list = {} end
+        m.nextID = tonumber(m.nextID) or 1
+        return m
+    end
     local s = Supply.db()
     local guid = ns.Data.player().guid
     if not s or not guid then return nil end
@@ -316,6 +323,7 @@ end
 
 -- Store our snapshot (sent after Share.CHANGE_DELAY when it changed).
 function L.publish()
+    if L.xgPublish then L.xgPublish() end -- GF-035-C: nothing while cross-guild is off
     local Share = ns.Share
     local a = Share.selfAuthor()
     if not a or not Share.store() then return "no-store" end
@@ -330,6 +338,10 @@ function L.publish()
     local vm = L.encodeTerms(copy)
     local recm = Share.get(a, L.TERMS_GROUP)
     if (recm and recm.v ~= vm) or (not recm and #list > 0) then Share.ownRecord(L.TERMS_GROUP, vm) end
+    -- GF-035-C (contract §3): group LX, which of them are 不限定 (never while cross-guild is off).
+    local vx = L.encodeScope(list)
+    local recx = Share.get(a, L.XG_GROUP)
+    if (recx and recx.v ~= vx) or (not recx and vx ~= "") then Share.ownRecord(L.XG_GROUP, vx) end
     local v = L.encode(list)
     local rec = Share.get(a, L.GROUP)
     if not rec and v == "" then return "none" end
@@ -862,6 +874,7 @@ function L.create(f)
     local l = { id = id, itemID = c.itemID, direction = c.direction, category = c.category, quantity = c.quantity,
         note = c.note, days = c.days, createdAt = t, updatedAt = t, expiresAt = t + c.days * 86400, rev = 1, status = "active",
         terms = c.terms, price = c.price }
+    if L.scopeFor(f.scope) == "x" then l.xg = true end -- GF-035-C: 不限定 (only while cross-guild is on)
     m.list[id] = l
     stats.created = stats.created + 1
     L.publish()
@@ -882,6 +895,7 @@ function L.update(id, f)
     local t = now()
     l.quantity, l.category, l.note, l.days = c.quantity, c.category, c.note, c.days
     l.terms, l.price = c.terms, c.price
+    if f.scope ~= nil and L.xgOn() then l.xg = L.scopeFor(f.scope) == "x" or nil end -- GF-035-C
     l.expiresAt, l.updatedAt, l.rev = t + c.days * 86400, t, (l.rev or 1) + 1
     stats.updated = stats.updated + 1
     L.publish()
@@ -985,6 +999,234 @@ function L.diagText()
     for _, e in ipairs(L.activeAll()) do if not e.own then others = others + 1 end end
     return string.format("手動刊登：我的刊登中 %d 筆、公會有效 %d 筆｜這次登入新增 %d、修改 %d、結束 %d、拒收 %d 則",
         own, others, stats.created, stats.updated, stats.ended, stats.rejected)
+end
+
+---------------------------------------------------------------------------
+-- GF-035-C: cross-guild listings (X1; docs/contracts/cross-guild.md §6.1,
+-- §3, §4, §14). Only while the switch 跨公會（測試中） is on; off, nothing
+-- here runs and the page and the GFTKS records are as in 0.16.53.
+--   每筆刊登 has a scope: 只在公會內 (default, XG.defaultScope("L")) or
+--   不限定 (l.xg = true). Without a guild every listing is 不限定 and lives in
+--   db.xg.own.L (never in the guild's records).
+--   GFTKS group LX (local, contract §3): the ids of my 不限定 listings; the
+--   9 fields of L never change, and an older client drops LX (validGroup).
+--   GFTKX kind L: one item per 不限定 listing, only the fields of §6.1
+--   (item, 徵求／供應, category, quantity, start / end, 交易條件, note).
+--   Never sent outside: 匿名刊登 (l.anon, D-028, guild only), the guild's
+--   collection lists, the supply radar and the automatic collection (they
+--   are not listings; the snapshot reads my manual listings only).
+---------------------------------------------------------------------------
+
+L.XG_GROUP = "LX"
+L.XG_MAX_DAYS = 30
+
+function L.xgOn()
+    local XG = ns.CrossGuild
+    return XG ~= nil and XG.isOn() == true
+end
+function L.noGuild() return ns.guildState() == "none" end
+-- Without a guild and with the switch on: my listings are in db.xg.own.L.
+function L.xgOwnStore() return L.xgOn() and L.noGuild() end
+
+-- "g" or "x" for a new listing: what the form chose, else the setting
+-- (XG.defaultScope); without a guild always "x"; nil while the switch is off.
+function L.scopeFor(choice)
+    if not L.xgOn() then return nil end
+    if L.noGuild() then return "x" end
+    if choice == "x" or choice == "g" then return choice end
+    return ns.CrossGuild.defaultScope(L.GROUP)
+end
+function L.scopeOf(l)
+    if not l then return nil end
+    if L.noGuild() and L.xgOwnStore() then return "x" end
+    return l.xg == true and "x" or "g"
+end
+L.SCOPE_TEXT = { g = "只在公會內", x = "不限定" }
+
+-- Change a listing's scope after it was posted (contract §11: back to
+-- 只在公會內, or 取消, withdraws it outside).
+function L.setScope(id, scope)
+    local m = mine()
+    local l = m and m.list[id]
+    if not l then return false, "找不到這筆刊登" end
+    if l.status ~= "active" then return false, "這筆刊登已結束" end
+    if scope ~= "x" and scope ~= "g" then return false, "範圍不明" end
+    if L.noGuild() then
+        if scope ~= "x" then return false, "沒有公會時只能選不限定" end
+    elseif not L.xgOn() then
+        return false, "跨公會沒有打開"
+    end
+    local x = scope == "x"
+    if (l.xg == true) == x then return true end
+    l.xg = x or nil
+    L.publish()
+    return true
+end
+
+-- Group LX: 「<id>,<id>…」 (base 36, ascending) of the 不限定 ones of list;
+-- "" while the switch is off.
+function L.encodeScope(list)
+    if not L.xgOn() then return "" end
+    local ids = {}
+    for _, l in ipairs(list) do if l.xg == true and not l.anon then ids[#ids + 1] = l.id end end
+    table.sort(ids)
+    for i, id in ipairs(ids) do ids[i] = b36(id) end
+    return table.concat(ids, ",")
+end
+function L.decodeScope(_, v)
+    if type(v) ~= "string" or #v > 200 then stats.rejected = stats.rejected + 1; return nil end
+    local set, n = {}, 0
+    if v == "" then return set end
+    for x in (v .. ","):gmatch("([^,]*),") do
+        local id = unb36(x)
+        if not id or id < 1 or set[id] then stats.rejected = stats.rejected + 1; return nil end
+        set[id], n = true, n + 1
+        if n > L.MAX_ACTIVE then stats.rejected = stats.rejected + 1; return nil end
+    end
+    return set
+end
+ns.Share.registerGroup({
+    name = "LISTING-SCOPE", -- GF-035-C
+    quick = true,
+    ["local"] = true,
+    match = function(g) return g == L.XG_GROUP end,
+    encode = function(_, d) return d end,
+    decode = L.decodeScope,
+})
+
+-- The start of a listing's current period: a renewed listing ends at most
+-- 30 days after it (contract §4: end <= start + 30 days + 1 hour).
+function L.periodStart(l)
+    local start = (l.expiresAt or 0) - (tonumber(l.days) or L.XG_MAX_DAYS) * 86400
+    return math.max(l.createdAt or 0, start)
+end
+
+-- One GFTKX item: id;n|o;category;itemID;qty;start;end;terms;price;note
+-- (numbers base 36, every field XG.esc'd; new fields only at the end).
+function L.xgItem(l, note)
+    local XG = ns.CrossGuild
+    local t = l.terms and termsByKey[l.terms]
+    local f = { b36(l.id), l.direction == "need" and "n" or "o", byKey[l.category] and byKey[l.category].code or "o",
+        b36(l.itemID), b36(l.quantity), b36(L.periodStart(l)), b36(l.expiresAt), t and t.code or "",
+        (t and t.key == "price" and l.price) and b36(l.price) or "", note or "" }
+    for i, v in ipairs(f) do f[i] = XG.esc(v) end
+    return table.concat(f, ";")
+end
+
+-- My 不限定 listings as GFTKX items, newest first (the core cuts them to 10).
+-- A note the filter blocks (web address, gold selling…) keeps its listing
+-- in the guild only.
+function L.xgItems()
+    local XG = ns.CrossGuild
+    local out = {}
+    if not (XG and Supply.manualOn()) then return out end
+    local t = now()
+    local own = L.xgOwnStore()
+    for _, l in ipairs(L.ownActive()) do
+        if (own or l.xg == true) and not l.anon and l.expiresAt > t then
+            local note = XG.noteCheck(l.note or "")
+            if note then out[#out + 1] = L.xgItem(l, note) else stats.xgNoteBlocked = (stats.xgNoteBlocked or 0) + 1 end
+        end
+    end
+    return out
+end
+
+-- A listing from outside: id, record, keepUntil; nil drops it (contract §4
+-- D-029: start not later than now + 10 minutes, end after start and at most
+-- start + 30 days + 1 hour; a note the filter blocks drops the listing).
+function L.xgParse(s)
+    local XG = ns.CrossGuild
+    local f = {}
+    for x in (tostring(s) .. ";"):gmatch("([^;]*);") do f[#f + 1] = x end
+    if #f < 10 then return nil end
+    for i = 1, 10 do f[i] = XG.unesc(f[i]) end
+    local id, cat = unb36(f[1]), byCode[f[3]]
+    local itemID, qty, created, expires = unb36(f[4]), unb36(f[5]), unb36(f[6]), unb36(f[7])
+    if not (id and cat and itemID and qty and created and expires) then return nil end
+    if f[2] ~= "n" and f[2] ~= "o" then return nil end
+    if id < 1 or id > L.PRICE_MAX or itemID < 1 or itemID > L.ITEM_ID_MAX or qty < 1 or qty > L.QTY_MAX then return nil end
+    local t = now()
+    if created < ns.Share.EPOCH or created > t + XG.FUTURE then return nil end
+    if expires <= created or expires > created + L.XG_MAX_DAYS * 86400 + L.SLACK then return nil end
+    if expires <= t then return nil end
+    local terms, price = nil, nil
+    if f[8] ~= "" then
+        local tc = termsByCode[f[8]]
+        if tc and tc.key == "price" then
+            price = unb36(f[9])
+            if not price or price < 1 or price > L.PRICE_MAX then return nil end
+        elseif tc and f[9] ~= "" then
+            return nil
+        end
+        terms = tc and tc.key or nil -- an unknown letter reads 未標示
+    end
+    if f[10]:find("[%z\1-\31\127|]") then return nil end
+    local note = XG.note(f[10])
+    if note == nil then return nil end
+    local direction = f[2] == "n" and "need" or "offer"
+    return id, { id = id, direction = direction, category = cat.key, itemID = itemID, quantity = qty,
+        createdAt = created, expiresAt = expires, note = note, terms = terms, price = price },
+        ns.now() + (expires - t)
+end
+
+-- Register kind L with the core (once; a kind someone else registered first stays).
+function L.xgRegister()
+    local XG = ns.CrossGuild
+    if not XG then return false end
+    if XG.kinds[L.GROUP] then return true end
+    XG.register(L.GROUP, {
+        snapshot = L.xgItems,
+        parse = L.xgParse,
+        onData = function() if ns.SupplyUI and ns.SupplyUI.refreshSoon then ns.SupplyUI.refreshSoon() end end,
+    })
+    return true
+end
+ns.after(0, function() L.xgRegister() end)
+
+-- Every change of my listings: a new GFTKX snapshot within a second.
+function L.xgPublish()
+    if not L.xgOn() then return end
+    L.xgRegister()
+    if L.xgOwnStore() then L.sweep() end
+    ns.CrossGuild.changed(L.GROUP)
+end
+
+-- Outside listings for the page (contract §6.1, §10): what passes the filter
+-- (black list left out unless 顯示黑名單), as entries of Supply.entries()'s
+-- shape, so Supply.view merges them with the guild's. member is the author
+-- as the server named them (聯絡 whispers that name); online = heard within
+-- 5 minutes. Empty while the switch is off or manual listings are off.
+function L.xgEntries()
+    local XG = ns.CrossGuild
+    local out = {}
+    if not (XG and XG.isOn() and Supply.manualOn()) then return out end
+    L.xgRegister()
+    local x = XG.store(false)
+    local t = now()
+    local byKey = {}
+    for _, it in ipairs(XG.items(L.GROUP, { filter = true })) do
+        local r = it.rec
+        if type(r) == "table" and (r.expiresAt or 0) > t and not XG.isMe(it.author) then
+            local key = "xg|" .. it.author .. "|" .. r.itemID .. "|" .. r.direction
+            local payload = ns.copy(r)
+            local e = byKey[key]
+            if e then
+                e.manuals[#e.manuals + 1] = payload
+                if payload.quantity > e.manual.quantity then e.manual, e.qty = payload, payload.quantity end
+            else
+                local w = x and x.who[it.author]
+                local ver = it.version or it.at or t
+                e = { key = key, a = "xg:" .. it.author, own = false, itemID = r.itemID, direction = r.direction,
+                    qty = r.quantity, manual = payload, manuals = { payload }, t = ver,
+                    fresh = Supply.freshness(ver, math.huge),
+                    member = { name = (w and w.n) or it.short, online = XG.online(it.author), xg = true },
+                    xg = { author = it.author, by = it.by, relayed = it.relayed, label = it.label, color = it.color } }
+                byKey[key] = e
+                out[#out + 1] = e
+            end
+        end
+    end
+    return out
 end
 
 -- Expire our own listings now and then (the record follows).

@@ -28,6 +28,9 @@ M.COLOR = { 1.00, 0.55, 0.10 }
 M.FOCUS_COLOR = { 0.30, 1.00, 0.30 }
 M.LABEL_H = 14 -- the words' height on the canvas (GameFontHighlightSmall, 12 px)
 M.LABEL_COLOR = { 1.00, 0.82, 0.00 }
+-- GF-035-F: a fire only people outside the guild report (Camp.fires .outside).
+M.XG_COLOR = { 0.35, 0.70, 1.00 }
+M.XG_LABEL_COLOR = { 0.55, 0.82, 1.00 }
 
 local function fn(t, k) return type(t) == "table" and type(t[k]) == "function" end
 local function call(f, ...)
@@ -59,6 +62,7 @@ local function tooltip(self)
     local tierName = d.tier and ns.Camp.tierName(d.tier) -- GF-007-G: the game's name
     if tierName then GameTooltip:AddLine(tierName, 1, 1, 1) end
     if d.objects and #d.objects > 0 then GameTooltip:AddLine("這個營地有：" .. ns.Camp.objectNames(d.objects), 1, 1, 1, true) end
+    M.xgTip(d) -- GF-035-F
     GameTooltip:Show()
 end
 
@@ -140,7 +144,7 @@ function M.refresh()
     for i, p in ipairs(pins) do
         local d = list[i]
         if d then
-            local c = focused(d) and M.FOCUS_COLOR or M.COLOR
+            local c = focused(d) and M.FOCUS_COLOR or (d.outside and M.XG_COLOR) or M.COLOR
             p.fire = d
             p.border:SetVertexColor(c[1], c[2], c[3])
             p:ClearAllPoints()
@@ -174,7 +178,7 @@ function M.placeLabels(n)
         local _, _, text = ns.Camp.fireTime(p.fire, now)
         local fs = p.label
         fs:SetText(text)
-        local c = M.LABEL_COLOR -- GF-007-G: always a placer's estimate
+        local c = p.fire.outside and M.XG_LABEL_COLOR or M.LABEL_COLOR -- GF-007-G: always a placer's estimate; GF-035-F
         if fs.SetTextColor then fs:SetTextColor(c[1], c[2], c[3]) end
         local lw = M.labelWidth(fs) / 2
         local below = { l = p.px - lw, r = p.px + lw, t = p.py - half, b = p.py - half - M.LABEL_H }
@@ -199,6 +203,16 @@ function M.placeLabels(n)
     end
 end
 function M.pins() return pins end
+
+-- GF-035-F: a fire someone outside the guild reports: the X0 source tag
+-- (公會外｜其他公會（自稱：…）, its colour) under the tooltip. Nothing when none.
+function M.xgTip(d)
+    local x = d and d.xg
+    if not (x and GameTooltip) then return false end
+    local c = ns.COLOR[x.color] or ns.COLOR.muted
+    GameTooltip:AddLine("公會外｜" .. str(x.label), c[1], c[2], c[3], true)
+    return true
+end
 
 -- 看地圖 on a row: the world map on that fire's map, its pin green.
 function M.show(d)
