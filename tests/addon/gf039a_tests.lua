@@ -105,6 +105,12 @@ return function(T)
         eq(saved.GreenFangToolkitDB.xg, nil, "no xg table")
         local list = table.concat(wow.TOC_FILES, ",")
         ok(list:find("XgRecipes.lua,Everyone.lua", 1, true), "Everyone.lua appended after XgRecipes.lua")
+        local f = assert(io.open(ADDON_DIR .. "/Everyone.lua", "rb"))
+        local src = f:read("*a"):gsub("%-%-[^\n]*", "")
+        f:close()
+        for _, name in ipairs({ "SendChatMessage", "ChatFrame_RemoveChannel", "SendAddonMessage" }) do
+            ok(not src:find(name, 1, true), "Everyone.lua does not use " .. name)
+        end
     end))
 
     test("GF-039-A on: 所有人 under 職工名冊; switching off goes back to 在籍職工 and forgets the cards", done(function()
