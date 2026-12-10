@@ -529,10 +529,12 @@ function Recipes.rows(index, skill, query, onlyGuid, opts)
     local hits = q ~= "" and Recipes.nameHits(p, q) or nil
     local byName = hits and hits.n > 0 and hits.guid or nil
     local onlyIds = onlyGuid and Recipes.idsOf(p, onlyGuid) or nil
+    local use = q ~= "" and Recipes.parseUse(query) or nil -- GF-036-A: 用途搜尋 (added after the name search)
     for id, who in pairs(p.recipes) do
         if not onlyIds or onlyIds[id] then
         local name = Recipes.name(id)
         local nameMatch = q == "" or searchKey(name):find(q, 1, true)
+        if not nameMatch and use and Recipes.usageMatch(id, name, use) then nameMatch = true end
         if nameMatch or (byName and hits.ids[id]) then
             local list, mine = {}, false
             for _, m in ipairs(who) do
@@ -618,6 +620,9 @@ function Recipes.crafterText(list, skill)
     if not first then return "" end
     local hammer = ns.Orders and skill and ns.Orders.isActive(first.guid, skill)
     local text = (hammer and (ns.OrdersUI.tex("hammer", 16) .. " ") or "") .. ns.shortName(first.name)
+    -- GF-036-A: a star before a crafter I starred (one or two: the pane shows which).
+    local stars = Recipes.stars and Recipes.stars(first) or 0
+    if stars > 0 then text = Recipes.starText(stars) .. text end
     if #list > 1 then text = text .. string.format(Recipes.MORE_TEXT, #list) end
     return text
 end
@@ -635,6 +640,364 @@ end
 -- First online crafter other than this character, or nil.
 function Recipes.onlineCrafter(list)
     return Recipes.onlineCrafters(list)[1]
+end
+
+---------------------------------------------------------------------------
+-- GF-036-A (D-033, owner: 「可以搜尋玩家名字、配方名字，或配方用途（例如手套加敏、
+-- 上身加力量）；配方和玩家可以加⭐設最愛，效率好的玩家⭐⭐」).
+--
+-- 用途搜尋: a query made only of known words for a slot (手套, 上身…) or a
+-- stat (敏捷, 加力…; 「加」 and spaces in between are fine) also finds the
+-- recipes whose crafted item is for that slot and has that stat. The search
+-- by recipe name and crafter name is as before; this only adds rows. Each
+-- word counts when the recipe's own name says it (附魔手套 - 敏捷 has no item)
+-- or the item does: its slot from GetItemInfoInstant (no server trip), its
+-- stats from GetItemStats on the item's link. The crafted item is the one
+-- Recipes.icon uses (GetRecipeSchematic().outputItemID). An item the client
+-- has no data for yet does not count; it is asked for (Widgets.requestItem)
+-- and the page is drawn again when it arrives. NOT checked in the Forever
+-- client: GetRecipeSchematic for recipes I do not know, and the GetItemStats
+-- keys of this client (docs/research/GF-036-A_notes.md).
+--
+-- 個人最愛: a star on a recipe; one or two stars on a crafter (a member by
+-- GUID, someone outside the guild by 「x:」 and the author key, as pickId).
+-- Saved only on this computer, in GreenFangToolkitDB.settings.modules.recipes.fav
+-- (GF Sync never reads settings); never in sync, Share or the cross-guild
+-- channel, so nobody else sees it. Used to sort (starred first) and by
+-- 「只看最愛」. A second click takes a recipe's star back; a crafter goes
+-- none -> one -> two -> none. 「清除最愛」 clears all and can be taken back
+-- for 5 seconds (as the black list's 復原).
+---------------------------------------------------------------------------
+
+-- Concepts: words (what the player types; longest first wins), names (what
+-- a recipe's own name may say instead), inv (slots) or stat (GetItemStats keys).
+Recipes.USE_WORDS = {
+    { key = "head", words = { "頭盔", "頭部", "帽子", "頭", "帽" }, names = { "頭盔", "頭飾", "帽" }, inv = { "INVTYPE_HEAD" } },
+    { key = "neck", words = { "項鍊", "頸部", "頸" }, names = { "項鍊", "護符" }, inv = { "INVTYPE_NECK" } },
+    { key = "shoulder", words = { "護肩", "肩膀", "肩部", "肩" }, names = { "護肩", "肩" }, inv = { "INVTYPE_SHOULDER" } },
+    { key = "back", words = { "披風", "斗篷", "背部", "背" }, names = { "披風", "斗篷" }, inv = { "INVTYPE_CLOAK" } },
+    { key = "chest", words = { "上身", "胸甲", "胸部", "上衣", "衣服", "長袍", "外衣", "胸" },
+        names = { "胸甲", "外衣", "長袍", "上衣", "胸" }, inv = { "INVTYPE_CHEST", "INVTYPE_ROBE" } },
+    { key = "shirt", words = { "襯衣", "襯衫" }, names = { "襯衣", "襯衫" }, inv = { "INVTYPE_BODY" } },
+    { key = "wrist", words = { "護腕", "手腕", "腕" }, names = { "護腕" }, inv = { "INVTYPE_WRIST" } },
+    { key = "hand", words = { "手套", "手部", "手" }, names = { "手套" }, inv = { "INVTYPE_HAND" } },
+    { key = "waist", words = { "腰帶", "腰部", "腰" }, names = { "腰帶" }, inv = { "INVTYPE_WAIST" } },
+    { key = "legs", words = { "護腿", "腿部", "褲子", "下身", "褲", "腿" }, names = { "護腿", "褲" }, inv = { "INVTYPE_LEGS" } },
+    { key = "feet", words = { "靴子", "鞋子", "腳部", "靴", "鞋", "腳" }, names = { "靴", "鞋" }, inv = { "INVTYPE_FEET" } },
+    { key = "finger", words = { "戒指", "手指" }, names = { "戒指" }, inv = { "INVTYPE_FINGER" } },
+    { key = "trinket", words = { "飾品" }, names = { "飾品" }, inv = { "INVTYPE_TRINKET" } },
+    { key = "shield", words = { "盾牌", "盾" }, names = { "盾" }, inv = { "INVTYPE_SHIELD" } },
+    { key = "twohand", words = { "雙手武器", "雙手" }, names = { "雙手" }, inv = { "INVTYPE_2HWEAPON" } },
+    { key = "offhand", words = { "副手" }, names = { "副手" }, inv = { "INVTYPE_HOLDABLE", "INVTYPE_WEAPONOFFHAND", "INVTYPE_SHIELD" } },
+    { key = "weapon", words = { "武器" }, names = { "武器" },
+        inv = { "INVTYPE_WEAPON", "INVTYPE_2HWEAPON", "INVTYPE_WEAPONMAINHAND", "INVTYPE_WEAPONOFFHAND" } },
+    { key = "ranged", words = { "遠程", "弓", "槍", "弩" }, names = { "弓", "弩" },
+        inv = { "INVTYPE_RANGED", "INVTYPE_RANGEDRIGHT", "INVTYPE_THROWN" } },
+    { key = "agi", words = { "敏捷", "敏" }, names = { "敏捷" }, stat = { "ITEM_MOD_AGILITY_SHORT" } },
+    { key = "str", words = { "力量", "力" }, names = { "力量" }, stat = { "ITEM_MOD_STRENGTH_SHORT" } },
+    { key = "sta", words = { "耐力", "耐" }, names = { "耐力" }, stat = { "ITEM_MOD_STAMINA_SHORT" } },
+    { key = "int", words = { "智力", "智" }, names = { "智力" }, stat = { "ITEM_MOD_INTELLECT_SHORT" } },
+    { key = "spi", words = { "精神", "精" }, names = { "精神" }, stat = { "ITEM_MOD_SPIRIT_SHORT" } },
+    { key = "armor", words = { "護甲" }, names = { "護甲" }, stat = { "RESISTANCE0_NAME" } },
+    { key = "ap", words = { "攻擊強度", "攻強" }, names = { "攻擊強度" }, stat = { "ITEM_MOD_ATTACK_POWER_SHORT" } },
+    { key = "fire", words = { "火焰抗性", "火抗" }, names = { "火焰抗性" }, stat = { "RESISTANCE2_NAME" } },
+    { key = "nature", words = { "自然抗性", "自然抗" }, names = { "自然抗性" }, stat = { "RESISTANCE3_NAME" } },
+    { key = "frost", words = { "冰霜抗性", "冰抗" }, names = { "冰霜抗性" }, stat = { "RESISTANCE4_NAME" } },
+    { key = "shadow", words = { "暗影抗性", "暗抗" }, names = { "暗影抗性" }, stat = { "RESISTANCE5_NAME" } },
+    { key = "arcane", words = { "秘法抗性", "秘抗" }, names = { "秘法抗性" }, stat = { "RESISTANCE6_NAME" } },
+}
+-- Between the words: nothing that changes the meaning (「手套 加敏」「上身+力量」).
+Recipes.USE_FILLERS = { " ", "　", "加", "的", "+", "＋", ",", "，", "、", "/" }
+local useWordList -- { { w, concept } } longest first (made once)
+local function wordList()
+    if useWordList then return useWordList end
+    useWordList = {}
+    for _, c in ipairs(Recipes.USE_WORDS) do
+        c.invSet = {}
+        for _, v in ipairs(c.inv or {}) do c.invSet[v] = true end
+        for _, w in ipairs(c.words) do useWordList[#useWordList + 1] = { w = w, c = c } end
+    end
+    for _, f in ipairs(Recipes.USE_FILLERS) do useWordList[#useWordList + 1] = { w = f } end
+    table.sort(useWordList, function(a, b)
+        if #a.w ~= #b.w then return #a.w > #b.w end
+        return a.w < b.w
+    end)
+    return useWordList
+end
+-- The concepts of a query, or nil when it is not made only of known words
+-- (then only the name search applies, as before).
+local useParsed = {}
+function Recipes.parseUse(query)
+    local s = str(query)
+    if s == "" then return nil end
+    local hit = useParsed[s]
+    if hit ~= nil then return hit or nil end
+    local list, seen, i = {}, {}, 1
+    local words = wordList()
+    while i <= #s do
+        local found
+        for _, e in ipairs(words) do
+            if s:sub(i, i + #e.w - 1) == e.w then found = e; break end
+        end
+        if not found then useParsed[s] = false; return nil end
+        if found.c and not seen[found.c] then seen[found.c] = true; list[#list + 1] = found.c end
+        i = i + #found.w
+    end
+    if #list == 0 then useParsed[s] = false; return nil end
+    useParsed[s] = list
+    return list
+end
+
+-- The crafted item of a recipe (false: the client gives none, e.g. 附魔).
+local productOf = {}
+function Recipes.product(id)
+    local v = productOf[id]
+    if v ~= nil then return v or nil end
+    local t = T()
+    local item
+    if type(t) == "table" and type(t.GetRecipeSchematic) == "function" then
+        local sc = ns.call(t.GetRecipeSchematic, id, false)
+        item = type(sc) == "table" and ns.num(sc.outputItemID) or nil
+        if item and item <= 0 then item = nil end
+    end
+    if not item and ns.Prices and ns.Prices.cachedReagents then -- what an order form learnt before
+        local r = ns.Prices.cachedReagents(id)
+        item = r and ns.num(r.output) or nil
+    end
+    productOf[id] = item or false
+    return item
+end
+
+-- What the client knows of an item: { loc = "INVTYPE_HAND" or "", stats = {…} or nil }.
+-- stats nil = not known yet (asked for; the page is drawn again when it comes).
+local itemFacts = {}
+local waitingItems = {} -- [itemID] = true: asked for by 用途搜尋
+Recipes.useWaiting = waitingItems
+Recipes.USE_ASK_MAX, Recipes.USE_ASK_WINDOW = 150, 10
+local askWindow = { at = 0, n = 0 }
+local function instantLoc(item)
+    -- Forever has C_Item.GetItemInfoInstant only (no global; GF-009-13 fix).
+    if type(C_Item) == "table" and type(C_Item.GetItemInfoInstant) == "function" then
+        local okCall, _, _, _, loc = pcall(C_Item.GetItemInfoInstant, item)
+        if okCall and type(loc) == "string" then return loc end
+    end
+    return nil
+end
+function Recipes.itemFacts(item)
+    local f = itemFacts[item]
+    if f and f.stats then return f end
+    f = f or {}
+    if not f.loc then f.loc = instantLoc(item) end
+    local link
+    local name, l, _, _, _, _, _, _, loc = ns.itemInfo(item) -- C_Item first (Core.lua)
+    if type(name) == "string" and name ~= "" then
+        link = type(l) == "string" and l or nil
+        if not f.loc and type(loc) == "string" then f.loc = loc end
+    end
+    if link then
+        local fnStats = (type(C_Item) == "table" and type(C_Item.GetItemStats) == "function" and C_Item.GetItemStats)
+            or (type(GetItemStats) == "function" and GetItemStats) or nil
+        local okCall, stats = false, nil
+        if fnStats then okCall, stats = pcall(fnStats, link) end
+        f.stats = (okCall and type(stats) == "table") and stats or {}
+        waitingItems[item] = nil
+    elseif ns.Widgets and ns.Widgets.requestItem then
+        -- At most USE_ASK_MAX items per USE_ASK_WINDOW seconds (「加敏」 alone could
+        -- ask for every crafted item at once); the rest on a later redraw.
+        local now = ns.now()
+        if now - askWindow.at >= Recipes.USE_ASK_WINDOW then askWindow.at, askWindow.n = now, 0 end
+        if waitingItems[item] or askWindow.n < Recipes.USE_ASK_MAX then
+            if not waitingItems[item] then askWindow.n = askWindow.n + 1 end
+            if ns.Widgets.requestItem(item) ~= false then waitingItems[item] = true end
+        end
+    end
+    itemFacts[item] = f
+    return f
+end
+
+local function nameSays(c, name)
+    for _, n in ipairs(c.names or {}) do
+        if name:find(n, 1, true) then return true end
+    end
+    return false
+end
+-- Does recipe id (its name) fit every concept? (false while the item is not known)
+function Recipes.usageMatch(id, name, concepts)
+    if not concepts then return false end
+    name = str(name)
+    local facts
+    for _, c in ipairs(concepts) do
+        if not nameSays(c, name) then
+            local item = Recipes.product(id)
+            if not item then return false end
+            facts = facts or Recipes.itemFacts(item)
+            if c.inv then
+                if not (facts.loc and c.invSet[facts.loc]) then return false end
+            else
+                local stats = facts.stats
+                if not stats then return false end
+                local has = false
+                for _, k in ipairs(c.stat) do
+                    if (tonumber(stats[k]) or 0) > 0 then has = true; break end
+                end
+                if not has then return false end
+            end
+        end
+    end
+    return true
+end
+
+-- An item 用途搜尋 waited for arrived: draw the page again (at most every USE_REDRAW seconds).
+Recipes.USE_REDRAW = 0.5
+function Recipes.useItemArrived(itemID)
+    local id = tonumber(itemID)
+    if not (id and waitingItems[id]) then return false end
+    waitingItems[id] = nil
+    if itemFacts[id] then itemFacts[id].stats = nil end
+    ns.coalesce("recipes-use", Recipes.USE_REDRAW, function()
+        if ns.Framework.isModuleShown("recipes") and Recipes.refresh then Recipes.refresh() end
+    end)
+    return true
+end
+-- (Widgets.lua loads after this file: hooked when the page is built.)
+local useHooked = false
+function Recipes.hookUse()
+    if useHooked or not (ns.Widgets and ns.Widgets.onItemAnswer) then return useHooked end
+    ns.Widgets.onItemAnswer(function(id) Recipes.useItemArrived(id) end)
+    useHooked = true
+    return true
+end
+function Recipes.resetUse() -- tests
+    productOf, itemFacts, useParsed = {}, {}, {}
+    for k in pairs(waitingItems) do waitingItems[k] = nil end
+    askWindow.at, askWindow.n = 0, 0
+end
+
+-- 個人最愛 ------------------------------------------------------------------
+Recipes.FAV_UNDO = 5
+Recipes.STAR = "Interface\\TargetingFrame\\UI-RaidTargetingIcon_1"
+Recipes.FAV_TEXT = {
+    only = "只看最愛", clear = "清除最愛", undo = "復原",
+    clearTip = { "清除最愛", "清除這台電腦上所有配方與工匠的星星；5 秒內按「復原」可以拿回來。最愛只存在這台電腦，別人看不到。" },
+    undoTip = { "復原", "拿回剛剛清除的最愛（5 秒內）" },
+    recipeOn = "最愛配方：再按一次取消", recipeOff = "加入最愛配方（只存在這台電腦，別人看不到）",
+    crafter = { [0] = "加一顆星（只存在這台電腦，別人看不到）", [1] = "一顆星：再按變兩顆星", [2] = "兩顆星：再按取消" },
+}
+local favMem = {} -- the last 「清除最愛」 (5 seconds)
+Recipes.favMem = favMem
+function Recipes.favStore(create)
+    local s = ns.Framework.moduleSettings("recipes")
+    local f = s.fav
+    if type(f) ~= "table" then
+        if not create then return nil end
+        f = {}
+        s.fav = f
+    end
+    if type(f.r) ~= "table" then f.r = {} end
+    if type(f.c) ~= "table" then f.c = {} end
+    return f
+end
+local function crafterKey(m)
+    if type(m) == "table" then return Recipes.pickId(m) end
+    return m
+end
+function Recipes.isFav(id)
+    local f = Recipes.favStore(false)
+    return (f and id and f.r[tonumber(id) or id]) and true or false
+end
+function Recipes.toggleFav(id)
+    id = tonumber(id) or id
+    if not id then return false end
+    local f = Recipes.favStore(true)
+    if f.r[id] then f.r[id] = nil else f.r[id] = true end
+    favMem.last = nil
+    return f.r[id] == true
+end
+function Recipes.stars(m)
+    local k = crafterKey(m)
+    local f = k and Recipes.favStore(false)
+    local v = f and tonumber(f.c[k]) or 0
+    if v ~= 1 and v ~= 2 then return 0 end
+    return v
+end
+-- none -> 1 -> 2 -> none.
+function Recipes.cycleStars(m)
+    local k = crafterKey(m)
+    if not k then return 0 end
+    local f = Recipes.favStore(true)
+    local v = (Recipes.stars(k) + 1) % 3
+    f.c[k] = v > 0 and v or nil
+    favMem.last = nil
+    return v
+end
+function Recipes.favCount()
+    local f = Recipes.favStore(false)
+    local n = 0
+    if f then
+        for _ in pairs(f.r) do n = n + 1 end
+        for _ in pairs(f.c) do n = n + 1 end
+    end
+    return n
+end
+function Recipes.clearFav()
+    local f = Recipes.favStore(false)
+    if not f or Recipes.favCount() == 0 then return false end
+    favMem.last = { r = f.r, c = f.c, at = ns.now() }
+    f.r, f.c = {}, {}
+    return true
+end
+function Recipes.canUndoFav()
+    local u = favMem.last
+    return u ~= nil and ns.now() - u.at <= Recipes.FAV_UNDO
+end
+function Recipes.undoClearFav()
+    if not Recipes.canUndoFav() then favMem.last = nil; return false end
+    local u = favMem.last
+    favMem.last = nil
+    local f = Recipes.favStore(true)
+    for k, v in pairs(u.r) do f.r[k] = v end
+    for k, v in pairs(u.c) do f.c[k] = v end
+    return true
+end
+
+-- Starred first: in each row its crafters (two stars, one, then as they
+-- were), then the rows (starred recipe, a two-star crafter, a one-star
+-- crafter, then as they were). favOnly: only those rows. Nothing starred
+-- and favOnly off: the rows as they came (the same tables, the same order).
+function Recipes.applyFav(rows, favOnly)
+    local f = Recipes.favStore(false)
+    if not favOnly and (not f or (next(f.r) == nil and next(f.c) == nil)) then return rows end
+    local out = {}
+    for i, row in ipairs(rows) do
+        local list, best = row.crafters or {}, 0
+        local any = false
+        for _, m in ipairs(list) do
+            local s = Recipes.stars(m)
+            if s > 0 then any = true; if s > best then best = s end end
+        end
+        if any and #list > 1 then
+            local deco = {}
+            for k, m in ipairs(list) do deco[k] = { m = m, s = Recipes.stars(m), k = k } end
+            table.sort(deco, function(a, b) if a.s ~= b.s then return a.s > b.s end return a.k < b.k end)
+            for k, d in ipairs(deco) do list[k] = d.m end
+        end
+        row.fav = Recipes.isFav(row.id) or nil
+        row.star = best > 0 and best or nil
+        row.favOrder = i
+        if not favOnly or row.fav or row.star then out[#out + 1] = row end
+    end
+    table.sort(out, function(a, b)
+        local fa, fb = a.fav and 1 or 0, b.fav and 1 or 0
+        if fa ~= fb then return fa > fb end
+        local sa, sb = a.star or 0, b.star or 0
+        if sa ~= sb then return sa > sb end
+        return a.favOrder < b.favOrder
+    end)
+    return out
+end
+function Recipes.starText(n)
+    if not n or n <= 0 then return "" end
+    return "|T" .. Recipes.STAR .. ":16|t"
 end
 
 ---------------------------------------------------------------------------
@@ -1297,7 +1660,7 @@ function Recipes.layoutRows()
                 row:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -(i - 1) * ROW_HEIGHT)
                 ns.stripe(row.bg, i) -- GF-UI-B: the shared stripe
                 Recipes.setIcon(row.icon, data.id, data.skill)
-                row.name:SetText(data.name)
+                row.name:SetText(data.fav and (Recipes.starText(1) .. data.name) or data.name) -- GF-036-A
                 row.who:SetText(Recipes.crafterText(data.crafters, data.skill))
                 local online = data.crafters[1] and data.crafters[1].online
                 if online then row.who:SetTextColor(0.4, 1, 0.4) else row.who:SetTextColor(0.8, 0.8, 0.8) end
@@ -1399,11 +1762,15 @@ function Recipes.refresh()
     -- GF-035-H: the crafters outside the guild (switch on; 只看公會／全部／只看外面).
     local XR = ns.XgRecipes
     if XR then rows = XR.mergeRows(rows, chosen, current.query, opts, current.guid) end
+    -- GF-036-A: starred first; 只看最愛 (nothing starred and the box off: unchanged).
+    rows = Recipes.applyFav(rows, current.favOnly)
     Recipes.syncScope()
+    Recipes.syncFav()
     shownRows = rows
     content:SetHeight(math.max(1, #rows * ROW_HEIGHT))
     Recipes.layoutRows()
     local filtered = current.query ~= "" or current.online or opts.who ~= nil or current.active or current.fee ~= nil
+        or current.favOnly
     if #skills == 0 then
         setEmpty(Recipes.EMPTY_TEXT.none)
     elseif #chosen == 0 then
@@ -1645,6 +2012,96 @@ local function detailText(f, font, x, y, w, wrap)
     return fs
 end
 
+---------------------------------------------------------------------------
+-- GF-036-A: the star widgets (個人最愛; the logic is with 用途搜尋 above).
+-- Pane: a 22 px star at the top right (the name 28 px narrower); each
+-- crafter line: a 25 px button with up to two 12 px stars between the name
+-- (now 96 px: six characters) and the fee. A grey star = not starred yet.
+-- Second filter line: 「只看最愛」 at x 140 (after 只看在線) and 「清除最愛」
+-- at x 400 (after 接單中, before 工錢); 「清除最愛」 only while something is
+-- starred, and 「復原」 on it for 5 seconds after a clear.
+---------------------------------------------------------------------------
+Recipes.FAV_STAR, Recipes.FAV_STAR_ROOM = 22, 28
+-- The button ends at x 145: the line's middle (x 148) stays the line's own click.
+Recipes.CRAFTER_STAR_X, Recipes.CRAFTER_STAR_W, Recipes.CRAFTER_STAR_SIZE = 120, 25, 12
+Recipes.FAV_CHECK_X, Recipes.FAV_CLEAR_X, Recipes.FAV_CLEAR_W = 140, 400, 92
+
+-- tex: a texture, or a button with .tex / .a and .b (two stars).
+function Recipes.showStar(w, n)
+    if not w then return end
+    local function lit(t, on)
+        if not t then return end
+        if t.SetDesaturated then t:SetDesaturated(not on) end
+        if t.SetAlpha then t:SetAlpha(on and 1 or 0.35) end
+        t:Show()
+    end
+    w.stars = n or 0
+    if w.tex then lit(w.tex, (n or 0) > 0) end
+    if w.a then
+        lit(w.a, (n or 0) > 0)
+        if (n or 0) >= 2 then lit(w.b, true) else w.b:Hide() end
+    end
+end
+
+function Recipes.crafterStarButton(r)
+    local b = CreateFrame("Button", nil, r)
+    b:SetSize(Recipes.CRAFTER_STAR_W, Recipes.DETAIL_ROW_H - 4)
+    b:SetPoint("LEFT", r, "LEFT", Recipes.CRAFTER_STAR_X, 0)
+    local S = Recipes.CRAFTER_STAR_SIZE
+    b.a = b:CreateTexture(nil, "ARTWORK"); b.a:SetSize(S, S); b.a:SetPoint("LEFT", b, "LEFT", 1, 0)
+    b.b = b:CreateTexture(nil, "ARTWORK"); b.b:SetSize(S, S); b.b:SetPoint("LEFT", b, "LEFT", 1 + S, 0)
+    ns.Icons.set(b.a, Recipes.STAR); ns.Icons.set(b.b, Recipes.STAR)
+    b.b:Hide()
+    if b.RegisterForClicks then b:RegisterForClicks("LeftButtonUp") end
+    b:SetScript("OnClick", function(self) Recipes.pressCrafterStar(self:GetParent() and self:GetParent().member or r.member) end)
+    b:SetScript("OnEnter", function(self)
+        local m = r.member
+        ns.OrdersUI.hint(self, { m and ns.shortName(m.name) or "", Recipes.FAV_TEXT.crafter[Recipes.stars(m)] })
+    end)
+    b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    b:Hide()
+    return b
+end
+
+function Recipes.pressRecipeStar()
+    if not sel.data then return nil end
+    local on = Recipes.toggleFav(sel.data.id)
+    Recipes.refresh()
+    return on
+end
+function Recipes.pressCrafterStar(m)
+    if not m or m.self then return nil end
+    local n = Recipes.cycleStars(m)
+    Recipes.refresh()
+    return n
+end
+-- 清除最愛, or 復原 within 5 seconds of it.
+function Recipes.pressClearFav()
+    local what
+    if Recipes.canUndoFav() then
+        what = Recipes.undoClearFav() and "undone" or "none"
+    elseif Recipes.clearFav() then
+        what = "cleared"
+        ns.after(Recipes.FAV_UNDO + 0.5, function() if panel then Recipes.refresh() end end)
+    else
+        what = "none"
+    end
+    Recipes.refresh()
+    return what
+end
+function Recipes.syncFav()
+    if Recipes.favCheck then Recipes.favCheck.set(current.favOnly) end
+    local b = Recipes.favClear
+    if not b then return end
+    if Recipes.canUndoFav() then
+        b:SetText(Recipes.FAV_TEXT.undo); b:Show()
+    elseif Recipes.favCount() > 0 then
+        b:SetText(Recipes.FAV_TEXT.clear); b:Show()
+    else
+        b:Hide()
+    end
+end
+
 function Recipes.buildDetail(p)
     local f = CreateFrame("Frame", nil, p)
     f:SetPoint("TOPLEFT", p, "TOPLEFT", Recipes.DETAIL_X, Recipes.DETAIL_Y)
@@ -1669,8 +2126,22 @@ function Recipes.buildDetail(p)
     f.icon:SetScript("OnClick", function(self)
         if self.spellID and type(IsShiftKeyDown) == "function" and IsShiftKeyDown() then Recipes.insertLink(self.spellID) end
     end)
-    f.name = part(detailText(f, ns.LABEL_FONT, X + 40, -8, IW - 40, true))
+    f.name = part(detailText(f, ns.LABEL_FONT, X + 40, -8, IW - 40 - Recipes.FAV_STAR_ROOM, true)) -- GF-036-A: room for the star
     if f.name.SetMaxLines then f.name:SetMaxLines(2) end
+    -- GF-036-A: the recipe's star (個人最愛) at the top right of the pane.
+    f.fav = part(CreateFrame("Button", nil, f))
+    f.fav:SetSize(Recipes.FAV_STAR, Recipes.FAV_STAR)
+    f.fav:SetPoint("TOPRIGHT", f, "TOPRIGHT", -X, -10)
+    f.fav.tex = f.fav:CreateTexture(nil, "ARTWORK")
+    f.fav.tex:SetAllPoints()
+    ns.Icons.set(f.fav.tex, Recipes.STAR)
+    if f.fav.SetHighlightTexture then f.fav:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD") end
+    f.fav:SetScript("OnClick", function() Recipes.pressRecipeStar() end)
+    f.fav:SetScript("OnEnter", function(self)
+        local on = sel.data and Recipes.isFav(sel.data.id)
+        ns.OrdersUI.hint(self, { Recipes.FAV_TEXT.only, on and Recipes.FAV_TEXT.recipeOn or Recipes.FAV_TEXT.recipeOff })
+    end)
+    f.fav:SetScript("OnLeave", function() GameTooltip:Hide() end)
     f.prof = part(detailText(f, ns.DISABLED_FONT, X + 40, -48, IW - 40))
     -- 材料: icon (its tooltip), the name, 「背包/需要」 (red when short; as the
     -- game's trade skill window: have / need). The count never shares the
@@ -1723,8 +2194,9 @@ function Recipes.buildDetail(p)
         r.hammer = r:CreateTexture(nil, "ARTWORK")
         r.hammer:SetSize(16, 16)
         r.hammer:SetPoint("LEFT", r, "LEFT", 2, 0)
-        r.name = detailText(r, ns.LABEL_FONT, 22, -3, 124)
+        r.name = detailText(r, ns.LABEL_FONT, 22, -3, Recipes.CRAFTER_STAR_X - 22 - 2) -- GF-036-A: was 124; the star after it
         r.fee = detailText(r, ns.LABEL_FONT, 150, -3, ROW_W - 150)
+        r.star = Recipes.crafterStarButton(r)
         if r.RegisterForClicks then r:RegisterForClicks("LeftButtonUp", "RightButtonUp") end
         r:SetScript("OnClick", function(self, button) Recipes.pickCrafter(self.member, button, self) end)
         -- A short tooltip on the right of the window (never over the list): the
@@ -1988,6 +2460,14 @@ function Recipes.fillDetail()
         end
     end
     f.crafterBar.sync(sel.crafterOffset, #people, c)
+    -- GF-036-A: the stars (個人最愛).
+    Recipes.showStar(f.fav, Recipes.isFav(data.id) and 1 or 0)
+    for k = 1, Recipes.DETAIL_CRAFTERS do
+        local row = f.crafters[k]
+        local m = k <= c and row.member or nil
+        if m and not m.self and row:IsShown() then Recipes.showStar(row.star, Recipes.stars(m)); row.star:Show()
+        else row.star:Hide() end
+    end
     local picked
     for _, m in ipairs(people) do if pickId(m) == sel.pick then picked = m; break end end
     f.pickLine:SetText(picked and string.format(TX.picked, ns.shortName(picked.name)) or TX.pickHint)
@@ -2045,6 +2525,19 @@ local function build(p)
     -- GF-UI-B: a hammer and 「接單中」 (was the 5-character 「只看接單中」).
     Recipes.activeCheck = ns.checkBox(p, "接單中", C[2], FILTER_Y2,
         function(on) current.active = on; Recipes.refresh() end)
+    -- GF-036-A: 只看最愛 and 清除最愛 (5 seconds to take it back) in the gaps of
+    -- the second line, after 只看在線 and after 接單中 (nothing above moves).
+    local FT = Recipes.FAV_TEXT
+    Recipes.favCheck = ns.checkBox(p, FT.only, Recipes.FAV_CHECK_X, FILTER_Y2,
+        function(on) current.favOnly = on; Recipes.refresh() end)
+    Recipes.favClear = ns.OrdersUI.textButton(p, FT.clear, function() Recipes.pressClearFav() end, nil, Recipes.FAV_CLEAR_W)
+    Recipes.favClear:SetPoint("TOPLEFT", p, "TOPLEFT", Recipes.FAV_CLEAR_X, FILTER_Y2)
+    Recipes.favClear:HookScript("OnEnter", function(self)
+        ns.OrdersUI.hint(self, Recipes.canUndoFav() and FT.undoTip or FT.clearTip)
+    end)
+    Recipes.favClear:HookScript("OnLeave", function() GameTooltip:Hide() end)
+    Recipes.favClear:Hide()
+    Recipes.hookUse()
     label(p, "工錢", C[3], FILTER_Y2)
     Recipes.feeChoice = ns.choiceButton(p, 130, C[3] + DX, FILTER_Y2, function() return Recipes.FEE_OPTIONS end,
         function(v) current.fee = v; Recipes.refresh() end, "工錢不限")

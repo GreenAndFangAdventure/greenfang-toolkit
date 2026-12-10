@@ -5318,6 +5318,7 @@ assert(loadfile(ROOT .. "/tests/addon/gf035h_tests.lua"))()({ test = test, eq = 
 -- 0.16.54 integration (claude-pm PM20): where the cross-guild lines meet (tests/addon/int01654_tests.lua).
 assert(loadfile(ROOT .. "/tests/addon/int01654_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow, ADDON_DIR = ADDON_DIR })
 assert(loadfile(ROOT .. "/tests/addon/int01654help_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow, ADDON_DIR = ADDON_DIR }) -- 0.16.54 說明 for the cross-guild widgets
+assert(loadfile(ROOT .. "/tests/addon/gf036a_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow, ADDON_DIR = ADDON_DIR, realPrint = realPrint, shareLogin = shareLogin, shareFrom = shareFrom, rMsg = rMsg, PEER = PEER, A_PEER = A_PEER, A_THIRD = A_THIRD }) -- GF-036-A: 工匠配方 用途搜尋＋個人最愛
 
 local passed = 0
 for _, t in ipairs(tests) do

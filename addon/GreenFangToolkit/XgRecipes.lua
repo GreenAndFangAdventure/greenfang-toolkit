@@ -728,6 +728,7 @@ function XR.mergeRows(rows, skills, query, opts, onlyGuid)
     local R = ns.Recipes
     local out = XR.outside()
     local q = ns.keyName(query or "")
+    local use = q ~= "" and R.parseUse and R.parseUse(query) or nil
     local mine = mineSets()
     local result, byKey = {}, {}
     if scope == "a" then
@@ -738,6 +739,7 @@ function XR.mergeRows(rows, skills, query, opts, onlyGuid)
         for id, members in pairs(p and p.recipes or {}) do
             local name = XR.recipeName(id, members)
             local nameMatch = q == "" or ns.keyName(name):find(q, 1, true) ~= nil
+                or (use ~= nil and R.usageMatch(id, name, use)) -- GF-036-A: 用途搜尋
             local list = {}
             for _, m in ipairs(members) do
                 local keep = (nameMatch or R.crafterKey(m.name):find(q, 1, true) ~= nil)
