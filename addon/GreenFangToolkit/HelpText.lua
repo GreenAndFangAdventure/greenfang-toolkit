@@ -65,7 +65,10 @@ H.TEXT = {
     orders_rec = { "推薦", "成交後 30 天內，雙方可以在已成交那一列按「推薦」或「不推薦」（都不用寫字），30 天內可以改，5 秒內再按一次可復原。想撤回按「已推薦」或「已不推薦」，隨時都可以；不上傳，也不影響工匠排序。" }, -- GF-UI-AC, GF-035-G
     orders_paste = { "匯入", "貼上網站產生的匯入碼，把網站上的訂單帶進來。" },
     -- 委託業務｜工匠配方
-    recipes_search = { "搜尋", "打配方、物品或工匠的名字，只列出符合的；打人名會列出他會做的配方。" },
+    recipes_search = { "搜尋", "打配方、物品或工匠的名字，只列出符合的；打人名會列出他會做的配方。也可以打用途，例如「手套 敏捷」「上身 力量」「加耐」（看做出來的東西的部位和屬性；有些物品資料要等遊戲載入，第一次搜可能少幾筆，過一下會自己補上）。" },
+    -- 0.16.55 (GF-036-A): 個人最愛.
+    recipes_favOnly = { "只看最愛", "只列出你加了星星的配方和有星工匠會做的配方，有星的也排在前面；配方在細節右上點星星，工匠點名字旁的星星（一顆、兩顆、取消）。星星只存在這台電腦，別人看不到。" },
+    recipes_favClear = { "清除最愛", "清掉全部星星；5 秒內按「復原」可以拿回來。" },
     recipes_skill = { "專業", "只看某些專業的配方，可以複選。" },
     recipes_who = { "會做的人", "依會做的人篩選，例如只看在公會裡有人會的。" },
     recipes_online = { "只看在線", "只列出現在有人在線上能做的配方。" },
@@ -375,6 +378,8 @@ H.register("recipes", {
     { key = "recipes_active", get = function() return withLabel(ns.Recipes.activeCheck) end },
     { key = "recipes_fee", get = function() return ns.Recipes.feeChoice end },
     { key = "recipes_crafter", get = function() return ns.Recipes.crafterChoice end },
+    { key = "recipes_favOnly", get = function() return withLabel(ns.Recipes.favCheck) end }, -- 0.16.55 (GF-036-A)
+    { key = "recipes_favClear", get = function() local b = ns.Recipes.favClear; return b and b:IsShown() and b or nil end },
     -- 0.16.54 (GF-035-H): while the 範圍 choice shows (header line, right end), the
     -- list's frame stops left of it so both get a frame.
     { key = "recipes_list", area = function()
