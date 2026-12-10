@@ -63,6 +63,7 @@ local function tooltip(self)
     if tierName then GameTooltip:AddLine(tierName, 1, 1, 1) end
     if d.objects and #d.objects > 0 then GameTooltip:AddLine("這個營地有：" .. ns.Camp.objectNames(d.objects), 1, 1, 1, true) end
     M.xgTip(d) -- GF-035-F
+    if ns.Layer then ns.Layer.fireTip(d) end -- GF-038-A: 同位面 only
     GameTooltip:Show()
 end
 
@@ -176,6 +177,7 @@ function M.placeLabels(n)
     for i = 1, n do
         local p = pins[i]
         local _, _, text = ns.Camp.fireTime(p.fire, now)
+        if ns.Layer then text = ns.Layer.fireCell(p.fire, text) end -- GF-038-A: 「7 分｜同位面」
         local fs = p.label
         fs:SetText(text)
         local c = p.fire.outside and M.XG_LABEL_COLOR or M.LABEL_COLOR -- GF-007-G: always a placer's estimate; GF-035-F

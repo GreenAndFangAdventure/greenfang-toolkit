@@ -139,7 +139,7 @@ return function(T)
             end
         end
         local list = table.concat(wow.TOC_FILES, ",")
-        ok(list:find("RecipeListData.lua,XgRecipes.lua$"), "XgRecipes.lua appended last")
+        ok(list:find("RecipeListData.lua,XgRecipes.lua", 1, true), "XgRecipes.lua appended after RecipeListData.lua (later files go after it; GF-038-A)")
     end)
 
     ---------------------------------------------------------------------------

@@ -819,6 +819,7 @@ function C.diagText()
         C.shareOn() and "開" or "關", C.agreed() and "（已同意送出位置）" or "（還沒同意送出位置）",
         C.mapOn() and "開" or "關", st.sent, st.received, st.expired, st.withdrawn, mine, C.atFire and "是" or "否",
         C.lastHow and C.HOW_TEXT[C.lastHow] or "這次登入還沒有", #C.fires()) .. C.xgDiag()
+        .. (ns.Layer and ns.Layer.diag() or "") -- GF-038-A (off: "")
 end
 
 function C.resetSession()
