@@ -337,9 +337,9 @@ return function(T)
             ok(kind == "H" or kind == "Q" or kind == "L", "kind " .. tostring(kind))
             ok(not m.msg:find(ns.Share.b36(ITEM2) .. ";", 1, true) or not m.msg:find("^X1~L~"), "no anonymous item")
         end
-        local kinds = {}
-        for k in pairs(XG.kinds) do kinds[#kinds + 1] = k end
-        eq(table.concat(kinds, ","), "L", "this line registers kind L only")
+        -- 0.16.54: the other cross-guild lines register their own kinds too
+        -- (T S D O J F C B G g Y Z); this line adds L.
+        ok(XG.kinds.L, "this line registers kind L")
     end))
 
     ---------------------------------------------------------------------------
