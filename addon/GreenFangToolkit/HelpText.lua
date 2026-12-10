@@ -36,7 +36,7 @@ H.TEXT = {
     prof_can = { "可支援", "除了主職責，你也能擔任的職責，可以多選。" },
     prof_share = { "分享給公會", "勾起來，公會其他人才看得到你的職責。" },
     prof_alts = { "主分身", "按「設定」從公會名冊選你的主要角色；對方按「確認」後公會才看得到。有人說是你的分身時也在這裡確認。" },
-    prof_rec = { "推薦", "你的成交紀錄：成交幾單、和幾個人、收到幾個推薦。按「明細」看每一筆、推薦或撤回，也可以勾「不參加評價」。" }, -- GF-UI-AC
+    prof_rec = { "推薦", "你的成交紀錄：成交幾單、和幾個人、收到幾個推薦和不推薦；按「明細」看每一筆、推薦、不推薦或撤回，也可以勾「不參加評價」。跨公會打開時，公會外的成交也算進同一組數字，要雙方的工具箱都記到才算。" }, -- GF-UI-AC, GF-035-G
     prof_biz = { "我的業務", "你下的委託和參加的冒險單；點一列直接打開那張單。" },
     prof_needs = { "個人需求", "看你現在缺哪些物品（由物資調度算出）。" },
 
@@ -62,7 +62,7 @@ H.TEXT = {
     orders_others = { "別人的單", "勾起來，清單最下面多列出其他會友之間的委託，只能看、不能操作；點名字可以密語下單人或工匠。沒公開金額的單寫「不公開」，只有下單人、工匠和會做這個配方的人看得到金額。" },
     orders_history = { "歷史", "看已經結束的委託。" },
     orders_pay = { "付款", "金額下面寫未付款或已付款；交易收到足額、或取出下單人寄的金幣會自動記成已付款。工匠也可以直接按「未付款」（製作中也行）記成已收款，記錯了按「已付款」改回；成交但沒付款的單寫「待付款」，付款前不會移到歷史；下單人寄金幣給工匠後，自己這邊先寫「已寄款」等工匠收信，寄錯或錢被退回可以點它清掉。" },
-    orders_rec = { "推薦", "成交後 30 天內，雙方可以在已成交那一列按「推薦」推薦對方，5 秒內再按一次可復原。之後想撤回按「已推薦」；推薦不上傳，也不影響工匠排序。" }, -- GF-UI-AC
+    orders_rec = { "推薦", "成交後 30 天內，雙方可以在已成交那一列按「推薦」或「不推薦」（都不用寫字），30 天內可以改，5 秒內再按一次可復原。想撤回按「已推薦」或「已不推薦」，隨時都可以；不上傳，也不影響工匠排序。" }, -- GF-UI-AC, GF-035-G
     orders_paste = { "匯入", "貼上網站產生的匯入碼，把網站上的訂單帶進來。" },
     -- 委託業務｜工匠配方
     recipes_search = { "搜尋", "打配方、物品或工匠的名字，只列出符合的；打人名會列出他會做的配方。" },
@@ -199,7 +199,7 @@ H.TEXT = {
 
     -- 事務設定｜同步與診斷
     set_state = { "同步狀態", "工具箱資料和網站同步得順不順利。" },
-    set_body = { "詳細資料", "各項資料的狀況，遇到問題時給管理員看。" },
+    set_body = { "詳細資料", "各項資料的狀況，遇到問題時給管理員看。最下面「跨公會（測試中）」那一段右邊的「跨公會」按鈕，打開跨公會的設定（也可以打 /gftk xg）。" },
     set_export = { "匯出", "把名冊資料匯出成表格（TSV）或 JSON 文字，可以貼到別處。" },
     set_refresh = { "更新", "重新整理這個視窗的內容。" },
     set_minimap = { "小地圖", "小地圖按鈕找不到時，按這裡放回原位。" },
@@ -207,6 +207,22 @@ H.TEXT = {
     set_test = { "測試", "打開測試模式，可以自己下單給自己試用；關掉時會刪掉測試單。" },
     set_report = { "問題回報", "工具箱有問題時按這裡：拿到回報處的連結（按 Ctrl+C 複製），再附這一頁和問題畫面的截圖。" },
     set_location = { "分享位置", "讓公會看到你在哪個區域；關掉就不分享。" },
+
+    -- 0.16.54 跨公會（測試中）: every widget below shows only while the switch is on.
+    orders_xg = { "跨公會篩選", "跨公會打開時才有：勾同公會、其他公會、沒有公會，列出那些人的委託；黑名單的人要勾「顯示黑名單」才列出。公會外的列在名字上面有來源小字，「轉述，未經本人確認」的單不能接，按「上線通知」等他本人上線。" },
+    supply_xg = { "跨公會篩選", "跨公會打開時才有：勾同公會、其他公會、沒有公會，列出那些人的刊登（每位公會外的人最多 10 筆）；黑名單的人要勾「顯示黑名單」才列出。公會外的刊登會寫來源（其他公會、沒有公會、轉述）。" },
+    adv_xg = { "跨公會篩選", "跨公會打開時才有：勾同公會、其他公會、沒有公會，列出那些人的單；黑名單的人要勾「顯示黑名單」才列出。公會外的單按「申請」報名、「撤回」取消，團長按「收」「候補」「不收」，結果只有那個人知道。" },
+    form_xg = { "不限定（跨公會）", "跨公會打開時才有：勾了，公會外裝了工具箱的人也看得到、也可以接這張委託。指定公會外的工匠或沒有公會時一定是不限定；他不在線時先存在你的電腦，看到他上線才送出，5 天沒送到自動作廢。" },
+    ticket_xg = { "不限定（給公會外）", "跨公會打開時才有：勾了，不在公會、有裝工具箱的人也看得到這張單、可以申請，但看不到報名名單和紀錄。備註不能有網址、賣金、代練；沒有公會時一定是不限定。" },
+    recipes_xscope = { "範圍", "跨公會打開時才有：只看公會、全部、只看外面（公會外的工匠）。外面的工匠後面寫「在線」「最後聽到」（多久前聽到）或「轉述」（別人轉的，不一定是最新的）。" },
+    recipes_xall = { "發給所有會做的人", "按了是不指定工匠，公會和公會外會做的人都看得到這張單；要指定某位工匠，按他那一列右邊的「指定」。點公會外的工匠會向他本人要完整配方，他在線才拿得到。" },
+    -- The 跨公會（測試中） window (事務設定 最下面「跨公會」, or /gftk xg)
+    xg_on = { "跨公會（測試中）", "總開關，預設關；關著時和 0.16.53 一樣，不加入頻道，不送也不收公會外的資料。打開後委託、冒險單、調貨所、工匠配方和營火可以和公會外裝了工具箱的人往來，公會外的資料不上傳網站。" },
+    xg_scope = { "新單給公會外", "勾了，以後新開的刊登、冒險單、委託預設是「不限定」（公會外也看得到），每張開的時候還能改。沒有公會時新開的單一律給所有人。" },
+    xg_camp = { "營火也給公會外", "打開後，你放的營火位置（約 10 碼）、階級、營地物品和結束時間，公會外有裝工具箱的人也看得到，不會說誰坐在旁邊。關掉或營火熄了就撤回，沒收到撤回的人最多 14 分鐘後消失。" },
+    xg_recipes = { "公開我的配方給公會外", "勾了，公會外有裝工具箱的人在工匠配方頁看得到你會做什麼，可以向你下單。關掉就不送，別人那邊的也會拿掉。" },
+    xg_relay = { "收轉述", "勾了，也收別人替不在線的人轉來的資料；這些會標「轉述」，沒經過本人確認，轉述的委託不能接。" },
+    xg_black = { "黑名單", "只放公會外的人，備註最多 40 字，只存在這台電腦；遊戲的忽略名單也算黑名單。黑名單的人的單預設不顯示，解除後 5 秒內可以按「復原」。" },
 }
 
 ---------------------------------------------------------------------------
@@ -287,7 +303,8 @@ H.register("roster", {
 -- 委託業務
 ---------------------------------------------------------------------------
 
--- The shown rows' 付款 words and 推薦 / 已推薦 buttons (GF-006-I, GF-006-K).
+-- The shown rows' 付款 words and 推薦 / 已推薦 buttons (GF-006-I, GF-006-K),
+-- with the 不推薦 / 已不推薦 beside them (0.16.54, GF-035-G: action "neg").
 local function orderPayWords()
     local out = {}
     for _, r in ipairs(ns.OrdersUI.rowFrames()) do
@@ -300,12 +317,18 @@ local function orderRecButtons()
     for _, r in ipairs(ns.OrdersUI.rowFrames()) do
         if r:IsShown() then
             for _, b in pairs(r.buttons or {}) do
-                if b:IsShown() and b.action == "recommend" then out[#out + 1] = b end
+                if b:IsShown() and (b.action == "recommend" or b.action == "neg") then out[#out + 1] = b end
             end
         end
     end
     return out
 end
+
+-- 0.16.54 (GF-035-E): the cross-guild filter bar and channel words, bottom left (nil while off).
+local ORDERS_XG = { key = "orders_xg", get = function()
+    local U = ns.OrdersUI
+    return (U.xgBar and U.xgBar:IsShown()) and { U.xgBar, U.xgBar.boxes, U.xgHint } or nil
+end }
 
 H.register("orders", {
     { key = "orders_new", get = function() return ns.OrdersUI.orderButton end },
@@ -328,7 +351,12 @@ H.register("orders", {
         local right = r.r
         for _, o in ipairs(orderPayWords()) do local p = H.rectOf(o); if p then right = math.min(right, p.l - 8 * s) end end
         for _, o in ipairs(orderRecButtons()) do local p = H.rectOf(o); if p then right = math.min(right, p.l - 8 * s) end end
-        return sf, 0, 0, (right - r.l) / s, (r.t - r.b) / s
+        -- 0.16.54: and above the cross-guild filter bar (orders_xg) while it shows.
+        local bottom = r.b
+        local br = H.rectOfEntry(ORDERS_XG)
+        if br then bottom = math.max(bottom, br.t + 8 * s) end
+        if bottom >= r.t then return nil end
+        return sf, 0, 0, (right - r.l) / s, (r.t - bottom) / s
     end },
     { key = "orders_pay", get = function() return orderPayWords() end },
     -- GF-UI-AC: the 推薦 / 已推薦 buttons on my 成交 rows (GF-006-K).
@@ -336,6 +364,7 @@ H.register("orders", {
     { key = "orders_others", get = function() return withLabel(ns.OrdersUI.othersCheck) end },
     { key = "orders_paste", get = function() return withLabel(ns.OrdersUI.pasteButton) end },
     { key = "orders_history", get = function() return withLabel(ns.OrdersUI.historyButton) end },
+    ORDERS_XG,
 })
 
 H.register("recipes", {
@@ -346,10 +375,24 @@ H.register("recipes", {
     { key = "recipes_active", get = function() return withLabel(ns.Recipes.activeCheck) end },
     { key = "recipes_fee", get = function() return ns.Recipes.feeChoice end },
     { key = "recipes_crafter", get = function() return ns.Recipes.crafterChoice end },
-    { key = "recipes_list", area = function() return panel("recipes"), 20, -118, ns.Recipes.ROW_WIDTH + 20, 536 end },
+    -- 0.16.54 (GF-035-H): while the 範圍 choice shows (header line, right end), the
+    -- list's frame stops left of it so both get a frame.
+    { key = "recipes_list", area = function()
+        local p, w = panel("recipes"), ns.Recipes.ROW_WIDTH + 20
+        local c = ns.Recipes.scopeChoice
+        local pr, cr = H.rectOf(p), c and c:IsShown() and H.rectOf(c)
+        if pr and cr then
+            local s = (p.GetEffectiveScale and p:GetEffectiveScale()) or 1
+            w = math.min(w, (cr.l - pr.l) / s - 20 - 8)
+        end
+        return p, 20, -118, w, 536
+    end },
     { key = "recipes_detail", get = function() local d = ns.Recipes.detail; return d and { d.icon, d.name, d.matHead, d.mats, d.descHead, d.descScroll, d.hint } end },
     { key = "recipes_people", get = function() local d = ns.Recipes.detail; return d and { d.whoHead, d.crafters } end },
     { key = "recipes_order", get = function() local d = ns.Recipes.detail; return d and d.order end },
+    -- 0.16.54 (GF-035-H): only while the cross-guild switch is on (hidden otherwise: no frame).
+    { key = "recipes_xscope", get = function() return ns.Recipes.scopeChoice end },
+    { key = "recipes_xall", get = function() local d = ns.Recipes.detail; return d and d.xAll end },
 })
 
 H.POPUP[ns.OrdersUI.PROPOSE_NAME] = "proposal"
@@ -382,6 +425,7 @@ H.register("orderform", {
     { key = "form_market", get = function() local f = popup(ns.OrdersUI.POPUP_NAME); return { f.marketIcon, f.market } end },
     { key = "form_send", get = function() return popup(ns.OrdersUI.POPUP_NAME).send end },
     { key = "form_public", get = function() return withLabel(popup(ns.OrdersUI.POPUP_NAME).publicCheck) end },
+    { key = "form_xg", get = function() return withLabel(popup(ns.OrdersUI.POPUP_NAME).xgCheck) end }, -- 0.16.54 (hidden while off)
 })
 
 ---------------------------------------------------------------------------
@@ -404,6 +448,7 @@ H.register("supply", {
         return panel(U.ID), U.LIST_X, U.HEAD_Y, U.listWidth(), U.HEAD_Y - U.TOP + U.ROWS * U.ROW_H
     end },
     -- GF-UI-V: no right column any more (supply_detail is the 細項 window's words, in supply_list).
+    { key = "supply_xg", get = function() return ns.SupplyUI.xgBar end }, -- 0.16.54 GF-035-C (hidden while off)
 })
 
 -- GF-009-17: 調貨看板's 細項 window has its own 「說明」: 聯絡 and (on the others'
@@ -485,6 +530,11 @@ H.register("adventure", {
     end },
     { key = "adv_clear", get = function() return ns.AdventureUI.clearButton end },
     { key = "adv_next", get = function() return ns.AdventureUI.nextInvite end },
+    -- 0.16.54 (GF-035-D): the cross-guild filter bar and channel words (nil while off).
+    { key = "adv_xg", get = function()
+        local U = ns.AdventureUI
+        return (U.xgBar and U.xgBar:IsShown()) and { U.xgBar, U.xgHint } or nil
+    end },
 })
 
 -- GF-021-B: 邀請到冒險單 (a frame of its own): its 「說明」 the first time it opens.
@@ -529,6 +579,7 @@ H.register("ticket", {
     end },
     { key = "ticket_lfg", get = function() return withLabel(ticket().lfgCheck) end },
     { key = "ticket_go", get = function() return ticket().go end },
+    { key = "ticket_xg", get = function() return withLabel(ticket().xgCheck) end }, -- 0.16.54 GF-035-D (hidden while off)
 })
 
 H.POPUP[ns.AdventureUI.CALENDAR_NAME] = "calendar"
@@ -590,7 +641,7 @@ H.register(SB and SB.ID or "sleepingbag", {
 
 -- GF-007-E: 野外營地, 會友的營火 and its 剩餘時間 column.
 local CU = ns.CampUI
-H.TEXT.camp_friends = { "會友的營火", "有裝工具箱的會友自己放的營火（只是坐在火邊的不算），一列一個營火；名字或地圖太長被截掉時，滑鼠移上去看完整的。" }
+H.TEXT.camp_friends = { "會友的營火", "有裝工具箱的會友自己放的營火（只是坐在火邊的不算），一列一個營火；名字或地圖太長被截掉時，滑鼠移上去看完整的。藍色的是公會外的人分享的（要打開跨公會和「營火也給公會外」才看得到），名字只在同隊時顯示。" }
 H.TEXT.camp_time = { "剩餘時間", "放營火的會友估計還剩多久（營火以約 14 分鐘估計，寧可估短），每分鐘自己往下算；時間到了，或放營火的會友看到營火熄了，就消失。" }
 H.TEXT.camp_mapsw = { "地圖上的營火", "勾起來，世界地圖上會標出會友的營火，標記下面的小字就是剩餘時間。" }
 H.register(ns.Camp and ns.Camp.ID or "camp", {
@@ -621,4 +672,31 @@ H.register("settings", {
     { key = "set_clear", get = function() return ns.Diag.clearButton end },
     { key = "set_test", get = function() return withLabel(ns.Diag.testCheck) end },
     { key = "set_report", get = function() return ns.Diag.reportButton end }, -- GF-UI-AA (nil: no link set)
+    -- 0.16.54: the 「跨公會」 button sits in the scrolling text (set_body), so it has
+    -- no frame of its own (Help never lays a frame over another); set_body says it.
+})
+
+---------------------------------------------------------------------------
+-- 跨公會（測試中） (0.16.54, GF-035-A: CrossGuildUI.open, /gftk xg). CrossGuildUI
+-- loads after this file: the window's name as written there (XGUI.WINDOW).
+---------------------------------------------------------------------------
+
+H.POPUP["GreenFangToolkit_CrossGuild"] = "crossguild"
+local function xgPanel()
+    local w = ns.CrossGuildUI and ns.CrossGuildUI.window()
+    return w and w.panel
+end
+H.register("crossguild", {
+    { key = "xg_on", get = function() local p = xgPanel(); return p and { withLabel(p.on), p.hint } end },
+    { key = "xg_scope", get = function()
+        local p = xgPanel()
+        if not p then return nil end
+        local out = { p.noGuild }
+        for _, c in pairs(p.scope) do out[#out + 1] = withLabel(c) end
+        return out
+    end },
+    { key = "xg_camp", get = function() local p = xgPanel(); return p and withLabel(p.camp) end },
+    { key = "xg_recipes", get = function() local p = xgPanel(); return p and withLabel(p.recipes) end },
+    { key = "xg_relay", get = function() local p = xgPanel(); return p and withLabel(p.relay) end },
+    { key = "xg_black", get = function() local p = xgPanel(); return p and p.blackButton end },
 })

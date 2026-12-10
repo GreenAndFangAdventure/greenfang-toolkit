@@ -56,10 +56,22 @@ function T.lines(key)
         -- GF-019-B: the payment words take the crafter's click (製作中 too); 改回未付款.
         m("收到錢：工匠按" .. b("paid") .. "或清單上的「" .. U.PAY_TEXT.unpaid .. "」字。")
         m("記錯了：工匠按清單上的「" .. U.PAY_TEXT.paid .. "」，確認後改回" .. U.PAY_TEXT.unpaid .. "。")
-        -- GF-UI-AC: GF-006-K's 推薦 (Recommend.GIVE_DAYS; taking it back has no limit).
+        -- GF-UI-AC: GF-006-K's 推薦 (Recommend.GIVE_DAYS; taking it back has no limit);
+        -- 0.16.54 GF-035-G: 不推薦 beside it, the same rules (30 天內可改、隨時撤、5 秒復原).
         local R = ns.Recommend
-        if R then m(S.deal .. "後 " .. R.GIVE_DAYS .. " 天內，雙方可按" .. q(R.BUTTON.recommend) .. "推薦對方，可撤回。") end
+        if R then
+            local neg = R.BUTTON_NEG and q(R.BUTTON_NEG.neg) or ""
+            m(S.deal .. "後 " .. R.GIVE_DAYS .. " 天內，雙方可按" .. q(R.BUTTON.recommend) .. (neg ~= "" and ("或" .. neg) or "推薦對方") .. "，可撤回。")
+            m(R.GIVE_DAYS .. " 天內可以改，隨時可以撤回，" .. (R.UNDO or 5) .. " 秒內可復原。")
+        end
         m("5 秒內可復原：" .. b("deliver") .. b("deal") .. b("cancel") .. b("release") .. b("paid"))
+        -- 0.16.54 GF-035-E: orders across guilds (only while 跨公會（測試中） is on).
+        local XG = ns.CrossGuild
+        if XG and XG.isOn and XG.isOn() then
+            head("person", "跨公會的委託（測試中）")
+            a("步驟和公會委託一樣；雙方各存自己那一半，靠頻道傳給對方。")
+            m("交易、郵寄是在遊戲裡做的，做了就不能退回。")
+        end
         head("clock", "自動提醒與整理")
         a(S.waiting .. " " .. stale.waiting .. " 天沒人接單：提醒下單的人。")
         a(S.making .. " " .. stale.making .. " 天還沒交付：提醒雙方。")
