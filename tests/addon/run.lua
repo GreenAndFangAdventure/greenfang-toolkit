@@ -5319,6 +5319,7 @@ assert(loadfile(ROOT .. "/tests/addon/gf035h_tests.lua"))()({ test = test, eq = 
 assert(loadfile(ROOT .. "/tests/addon/int01654_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow, ADDON_DIR = ADDON_DIR })
 assert(loadfile(ROOT .. "/tests/addon/int01654help_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow, ADDON_DIR = ADDON_DIR }) -- 0.16.54 說明 for the cross-guild widgets
 assert(loadfile(ROOT .. "/tests/addon/gf036a_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow, ADDON_DIR = ADDON_DIR, realPrint = realPrint, shareLogin = shareLogin, shareFrom = shareFrom, rMsg = rMsg, PEER = PEER, A_PEER = A_PEER, A_THIRD = A_THIRD }) -- GF-036-A: 工匠配方 用途搜尋＋個人最愛
+assert(loadfile(ROOT .. "/tests/addon/gf037a_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow, ADDON_DIR = ADDON_DIR, shareLogin = shareLogin, shareFrom = shareFrom, PEER = PEER, A_PEER = A_PEER }) -- GF-037-A: 續期／修改後 L 不再整份被拒收
 
 local passed = 0
 for _, t in ipairs(tests) do

@@ -84,7 +84,7 @@ function L.termsText(terms, price, short)
 end
 L.STATUS_TEXT = { active = "刊登中", closed = "已結束", cancelled = "已取消", expired = "已過期" }
 
-local stats = { rejected = 0, created = 0, updated = 0, ended = 0, deleted = 0 }
+local stats = { rejected = 0, created = 0, updated = 0, ended = 0, deleted = 0, skipped = 0 }
 -- GF-009-13: item data requests this session (RequestLoadItemDataByID, or a
 -- GetItemInfo the client did not have), and those made while 全部 searched by
 -- name (should stay 0; shown in 同步與診斷 for the Forever check).
@@ -200,23 +200,43 @@ function L.decodeTerms(_, v)
     return map
 end
 
+-- GF-037-A: the <createdAt> field on the wire. 續期 and 修改 give a listing a
+-- new end (now + days) but keep its createdAt, so a listing changed more
+-- than an hour after it was made could end past createdAt + 30 days + 1 hour,
+-- and every receiver (0.16.55 and earlier too) threw away the author's whole
+-- snapshot. The field now carries createdAt, moved up only as far as needed
+-- (end - 30 days), so the old receiving rule always holds. Same fields, same
+-- meaning ("start of the listing as shown to others"); the own list keeps
+-- the real createdAt.
+function L.wireStart(l)
+    local created, expires = tonumber(l.createdAt) or 0, tonumber(l.expiresAt) or 0
+    return math.max(created, expires - L.WIRE_MAX_DAYS * 86400)
+end
+L.WIRE_MAX_DAYS = 30
+
 function L.encode(list)
     local out = {}
     table.sort(list, function(x, y) return x.id < y.id end)
     for _, l in ipairs(list) do
         out[#out + 1] = table.concat({ b36(l.id), l.direction == "need" and "n" or "o", byKey[l.category] and byKey[l.category].code or "o",
-            b36(l.itemID), b36(l.quantity), b36(l.createdAt), b36(l.expiresAt), b36(l.rev or 1), esc(l.note or "") }, ".")
+            b36(l.itemID), b36(l.quantity), b36(L.wireStart(l)), b36(l.expiresAt), b36(l.rev or 1), esc(l.note or "") }, ".")
     end
     return table.concat(out, ",")
 end
 
 -- Value -> list of listings, or nil (the whole record is rejected).
+-- GF-037-A: a listing whose times are out of range (e.g. one renewed by a
+-- 0.16.55-or-earlier author, see L.wireStart) is left out by itself; the
+-- rest of the snapshot is kept. Everything else still rejects the whole
+-- record, as before (looser only: what was accepted still is).
 function L.decode(_, v)
     if type(v) ~= "string" or #v > 2400 then stats.rejected = stats.rejected + 1; return nil end
     local list, ids, pairsSeen = {}, {}, {}
     if v == "" then return list end
     local function bad() stats.rejected = stats.rejected + 1; return nil end
+    local n = 0
     for item in (v .. ","):gmatch("([^,]*),") do
+        n = n + 1
         local f = {}
         for x in (item .. "."):gmatch("([^.]*)%.") do f[#f + 1] = x end
         if #f ~= 9 then return bad() end
@@ -225,16 +245,20 @@ function L.decode(_, v)
         if not (id and cat and itemID and qty and created and expires and rev) then return bad() end
         if dir ~= "n" and dir ~= "o" then return bad() end
         if itemID <= 0 or itemID > 10000000 or qty < 1 or qty > L.QTY_MAX or id < 1 or ids[id] then return bad() end
-        if created < ns.Share.EPOCH or expires <= created or expires > created + 30 * 86400 + L.SLACK then return bad() end
+        local badTime = created < ns.Share.EPOCH or expires <= created or expires > created + 30 * 86400 + L.SLACK
         local note = unesc(f[9])
         if note:find("[%z\1-\31\127|]") or L.chars(note) > L.NOTE_MAX then return bad() end
         local direction = dir == "n" and "need" or "offer"
         local pairKey = itemID .. direction
         if pairsSeen[pairKey] then return bad() end
         ids[id], pairsSeen[pairKey] = true, true
-        list[#list + 1] = { id = id, direction = direction, category = cat.key, itemID = itemID, quantity = qty,
-            createdAt = created, expiresAt = expires, rev = rev, note = note }
-        if #list > L.MAX_ACTIVE then return bad() end
+        if badTime then
+            stats.skipped = stats.skipped + 1
+        else
+            list[#list + 1] = { id = id, direction = direction, category = cat.key, itemID = itemID, quantity = qty,
+                createdAt = created, expiresAt = expires, rev = rev, note = note }
+        end
+        if n > L.MAX_ACTIVE then return bad() end
     end
     return list
 end
