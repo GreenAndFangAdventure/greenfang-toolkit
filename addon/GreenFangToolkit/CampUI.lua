@@ -135,7 +135,10 @@ function U.friendRows()
     local out = {}
     local now = C.now()
     for _, f in ipairs(C.fires()) do
-        local kind, cell = C.fireTime(f, now)
+        local kind, cell, short = C.fireTime(f, now)
+        -- GF-038-A (D-032 point 16): a fire whose placer is on my layer: 「7 分｜同位面」.
+        local tagged = ns.Layer and ns.Layer.fireCell(f, short)
+        if tagged and tagged ~= short then cell = tagged end
         local map = C.mapName(f.mapID)
         out[#out + 1] = { name = f.name, map = map, time = cell, kind = kind,
             text = string.format("%s｜%s｜%s", f.name, map, cell), fire = f }
@@ -215,6 +218,7 @@ function U.refresh()
         end
     end
     w.more:SetText(U.wide and U.LESS_LABEL or U.MORE_LABEL)
+    if ns.Layer then ns.Layer.refreshUI() end -- GF-038-A
 end
 
 local function label(parent, font, x, y, width, text)
@@ -287,6 +291,7 @@ local function rowTip(row)
     GameTooltip:AddLine(C.fireTimeWhy(f), 0.8, 0.8, 0.8, true)
     if #f.objects > 0 then GameTooltip:AddLine("這個營地有：" .. C.objectNames(f.objects), 1, 1, 1, true) end
     if ns.CampMap and ns.CampMap.xgTip then ns.CampMap.xgTip(f) end -- GF-035-F
+    if ns.Layer then ns.Layer.fireTip(f) end -- GF-038-A: 同位面 only
     GameTooltip:Show()
 end
 
@@ -309,6 +314,9 @@ local function build(p)
     w.share = ns.checkBox(p, U.SHARE_LABEL, x, -41, function(on) C.setShare(on); U.refresh() end)
     x = x + 28 + ns.labelWidth(U.SHARE_LABEL) + 24
     w.map = ns.checkBox(p, U.MAP_LABEL, x, -41, function(on) C.setMap(on); U.refresh() end)
+    -- GF-038-A: 顯示位面 and 位面探測 after the two switches (nothing else moves).
+    x = x + 28 + ns.labelWidth(U.MAP_LABEL) + 24
+    if ns.Layer then ns.Layer.build(p, x, -40) end
     -- Left column.
     w.mineHead = label(p, ns.FIELD_FONT, 22, -88, 440, "我的營火")
     w.mine = label(p, ns.LABEL_FONT, 22, -114, 440)
