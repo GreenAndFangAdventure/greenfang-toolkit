@@ -216,7 +216,7 @@ return function(T)
         local key = ns.CrossGuild.keyOf("外人-別的伺服器")
         local f = { authors = { [ns.Camp.XG_ID .. key] = true } }
         eq(L.fireSame(f), nil, "not seen")
-        game.units.nameplate1, game.visible.nameplate1 = "Player-1111-00000001", true
+        game.units.nameplate1, game.visible.nameplate1 = "Player-1234-00000001", true
         local oldName = UnitName
         _G.UnitName = function(u) if u == "nameplate1" then return "外人", "別的伺服器" end return oldName(u) end
         ok(L.noteUnit("nameplate1"), "seen")
@@ -345,7 +345,7 @@ return function(T)
         for i = 1, 20 do many[i] = string.format("0000-%08X", i) end
         eq(#L.decode(L.encode({ at = t, mapID = MAP, seen = many })).seen, L.MAX_SEEN, "capped")
         -- Someone not in the guild seen: not in my record.
-        see("nameplate1", "Player-1111-00000009", "路人")
+        see("nameplate1", "Player-1234-00000009", "路人")
         see("nameplate2", G_PEER, "測試乙")
         L.press()
         wow.advance(2)
