@@ -1666,12 +1666,15 @@ end
 -- GF-035-C: the cross-guild filter (CrossGuildUI.filterBar: 同公會／其他公會／
 -- 沒有公會／顯示黑名單) on the 刊登 row, right of 刊登, on 調貨看板 only and
 -- only while the switch is on. Made the first time it is needed.
-UI.XG_BAR_X = UI.POST_X + UI.POST_W + 16
+-- 0.16.58 (owner screenshot: 「顯示黑名單」 ran into 「手動刊登」): closer to
+-- 刊登 and 8 px between boxes, so the bar ends XG_BAR_ROOM before 手動刊登.
+UI.XG_BAR_X = UI.POST_X + UI.POST_W + 12
+UI.XG_BAR_GAP, UI.XG_BAR_ROOM = 8, 16
 UI.XG_OFF_TEXT = "要篩選其他公會的刊登："
 function UI.drawXG()
     local on = L.xgOn and L.xgOn()
     if on and not UI.xgBar and ns.CrossGuildUI and panel then
-        UI.xgBar = ns.CrossGuildUI.filterBar(panel, UI.XG_BAR_X, UI.TOOL_Y, function() UI.refresh() end)
+        UI.xgBar = ns.CrossGuildUI.filterBar(panel, UI.XG_BAR_X, UI.TOOL_Y, function() UI.refresh() end, UI.XG_BAR_GAP)
     end
     -- Off (owner 2026-12-11「加提示」): where the filter would be, a sentence
     -- and 打開跨公會, so the filter can be found.
