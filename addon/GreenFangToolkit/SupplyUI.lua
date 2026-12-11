@@ -1667,10 +1667,19 @@ end
 -- 沒有公會／顯示黑名單) on the 刊登 row, right of 刊登, on 調貨看板 only and
 -- only while the switch is on. Made the first time it is needed.
 UI.XG_BAR_X = UI.POST_X + UI.POST_W + 16
+UI.XG_OFF_TEXT = "要篩選其他公會的刊登："
 function UI.drawXG()
     local on = L.xgOn and L.xgOn()
     if on and not UI.xgBar and ns.CrossGuildUI and panel then
         UI.xgBar = ns.CrossGuildUI.filterBar(panel, UI.XG_BAR_X, UI.TOOL_Y, function() UI.refresh() end)
+    end
+    -- Off (owner 2026-12-11「加提示」): where the filter would be, a sentence
+    -- and 打開跨公會, so the filter can be found.
+    if not on and state.tab ~= "mine" and not UI.xgOffHint and ns.CrossGuildUI and ns.CrossGuild and panel then
+        UI.xgOffHint = ns.CrossGuildUI.offHint(panel, UI.XG_BAR_X, UI.TOOL_Y, UI.XG_OFF_TEXT)
+    end
+    if UI.xgOffHint then
+        if not on and state.tab ~= "mine" then UI.xgOffHint:Show() else UI.xgOffHint:Hide() end
     end
     if not UI.xgBar then return end
     if on and state.tab ~= "mine" then
