@@ -457,7 +457,7 @@ function EV.refreshNav()
     local F = ns.Framework
     if not (F and F.isShown and F.isShown()) then return end
     local cur = F.current()
-    if cur == EV.PAGE and not EV.enabled() then F.select("roster") else F.select(cur) end
+    F.select(cur) -- 0.16.57: the page stays (off, it shows how to turn the switch on)
 end
 
 function EV.register()
@@ -521,6 +521,9 @@ EV.COLUMNS = {
     { key = "heard", name = "聽到", x = 960, w = 80 },
 }
 EV.EMPTY_TEXT = "還沒有人。別人也要自己打開「我的名片」才會出現。"
+-- 0.16.57 (owner 2026-12-11「加提示」): off, the page is still there with this
+-- sentence and 打開跨公會 (before, the tab only came with the switch).
+EV.OFF_TEXT = "這一頁列出有裝工具箱、自己公開名片的人。要先打開跨公會（測試中）才看得到。"
 
 local panel, scroll, content, searchBox
 local rowFrames = {}
@@ -667,8 +670,12 @@ function EV.refresh()
     EV.countText:SetText(tostring(#shown))
     if EV.filterBar then EV.filterBar.refresh() end
     if EV.hint then EV.hint.refresh() end
+    local on = EV.enabled()
+    for _, w in ipairs(EV.onlyOn or {}) do if on then w:Show() else w:Hide() end end
+    if EV.offHint then EV.offHint.refresh() end
     content:SetHeight(math.max(1, #shown * EV.ROW_H))
-    if #shown == 0 then EV.empty:SetText(EV.EMPTY_TEXT); EV.empty:Show() else EV.empty:SetText(""); EV.empty:Hide() end
+    if not on then EV.empty:SetText(EV.OFF_TEXT); EV.empty:Show()
+    elseif #shown == 0 then EV.empty:SetText(EV.EMPTY_TEXT); EV.empty:Show() else EV.empty:SetText(""); EV.empty:Hide() end
     EV.layoutRows()
     EV.drawActionBar()
 end
@@ -816,6 +823,11 @@ local function build(p)
     EV.empty = ns.freeText(p:CreateFontString(nil, "ARTWORK", ns.LABEL_FONT))
     EV.empty:SetPoint("TOP", p, "TOP", -20, EV.LIST_TOP - 80)
     EV.empty:Hide()
+    -- Off: only the sentence and 打開跨公會 (under it); the rest waits for the switch.
+    EV.offHint = XGUI.offHint(p, 0, 0, "")
+    EV.offHint.button:ClearAllPoints()
+    EV.offHint.button:SetPoint("TOP", EV.empty, "BOTTOM", 0, -16)
+    EV.onlyOn = { EV.cardButton, EV.status, searchLabel, searchBox, EV.countIcon, EV.countText, EV.filterBar, EV.hint, header }
     -- The chosen person's buttons (as the roster's bar).
     local bar = CreateFrame("Frame", nil, p)
     bar:SetPoint("TOPLEFT", p, "BOTTOMLEFT", 20, EV.LIST_BOTTOM - 6)
@@ -844,9 +856,10 @@ ns.Framework.register({
     subTitle = EV.TITLE,
     order = 15,
     subOrder = 20,
-    -- Only while 跨公會（測試中） is on (off: 職工名冊 is exactly 0.16.55's).
+    -- (0.16.54～0.16.56: only while 跨公會（測試中） was on.)
     -- Without a guild too (D-031: everyone may use it; only 庫房 needs a guild).
-    available = function() return EV.enabled() end,
+    -- 0.16.57 (owner 2026-12-11「加提示」): always there; off, it says how to turn it on.
+    available = function() return true end,
     create = build,
     show = function() EV.refresh() end,
 })

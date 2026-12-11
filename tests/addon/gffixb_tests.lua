@@ -336,7 +336,8 @@ return function(T)
             return out
         end
         -- GF-007-B: 冒險指南 has 睡袋指南 and 野外營地 now (two tabs).
-        local expect = { character = "角色資料", roster = "在籍職工", adventure = "業務大廳" }
+        -- 0.16.57: 職工名冊 always has 所有人 too (owner「加提示」), so roster is a multi-page entry now.
+        local expect = { character = "角色資料", adventure = "業務大廳" }
         local multi
         F.open("recipes")
         multi = tabs()

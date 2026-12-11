@@ -125,6 +125,32 @@ function XGUI.filterBar(parent, x, y, onChange)
 end
 
 ---------------------------------------------------------------------------
+-- Off hint (owner 2026-12-11「加提示」): while the switch is off, a muted
+-- sentence and a button that opens the 跨公會（測試中） window, where the
+-- cross-guild parts would be. refresh() shows it only while off.
+---------------------------------------------------------------------------
+
+XGUI.OFF_BUTTON = "打開跨公會"
+function XGUI.offHint(parent, x, y, lead)
+    local f = CreateFrame("Frame", nil, parent)
+    f:SetPoint("TOPLEFT", parent, "TOPLEFT", x or 0, y or 0)
+    f.label = text(f, ns.FIELD_FONT)
+    f.label:SetPoint("TOPLEFT", f, "TOPLEFT", 0, -7)
+    f.label:SetText(lead)
+    ns.setTextColor(f.label, "muted")
+    local lw = ns.labelWidth(lead)
+    f.button = ns.OrdersUI.textButton(f, XGUI.OFF_BUTTON, function() XGUI.open() end)
+    f.button:SetPoint("TOPLEFT", f, "TOPLEFT", lw + 8, 0)
+    f:SetSize(lw + 8 + f.button.gfWidth, 30)
+    function f.refresh()
+        if XG.isOn() then f:Hide() else f:Show() end
+        return not XG.isOn()
+    end
+    f.refresh()
+    return f
+end
+
+---------------------------------------------------------------------------
 -- Source tag (contract §5, §8): 同公會, 其他公會（自稱／已核對）, 沒有公會,
 -- 未知, 黑名單, 轉述.
 ---------------------------------------------------------------------------
