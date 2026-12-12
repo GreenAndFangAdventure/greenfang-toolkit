@@ -1619,6 +1619,7 @@ function Recipes.professionsInIndex(index)
         -- GF-041-A: the class services after every profession.
         local ca, cb = CS and CS.isSkill(a) or false, CS and CS.isSkill(b) or false
         if ca ~= cb then return cb end
+        if ca and cb then return CS.order(a) < CS.order(b) end -- GF-042-A: as CS.SKILL_ORDER
         local sa, sb = ns.Professions.isSecondary({ skillLineID = a }), ns.Professions.isSecondary({ skillLineID = b })
         if sa ~= sb then return not sa end
         return a < b
@@ -2367,6 +2368,9 @@ function Recipes.crafterTip(row)
     GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
     GameTooltip:AddLine(ns.shortName(m.name), 1, 1, 1)
     GameTooltip:AddLine(row.fee:GetText() or "", 1, 0.82, 0)
+    -- GF-042-A: the whole 所在地 (the line above may end in 「…」).
+    local CS = ns.ClassServices
+    if row.where and CS then GameTooltip:AddLine(string.format(CS.TEXT.whereTip, row.where), 0.85, 0.85, 0.85, true) end
     -- GF-006-K: 「成交 N 單（M 人）｜推薦 K」 (never used to sort the crafters).
     -- 0.16.54: an outside crafter (author key, no guid) uses X5's statTextKey.
     local R = ns.Recommend
@@ -2575,7 +2579,7 @@ function Recipes.fillDetail()
     sel.crafterOffset = math.max(0, math.min(sel.crafterOffset or 0, math.max(0, #people - c)))
     for k = 1, c do
         local row, m = f.crafters[k], people[sel.crafterOffset + k]
-        row.member = m
+        row.member, row.where = m, nil
         if row.xPick then if m and xon then row.xPick:Show() else row.xPick:Hide() end end
         if m and m.outside then
             Recipes.fillOutsideRow(row, m, data)
@@ -2587,7 +2591,10 @@ function Recipes.fillDetail()
             if m.online then row.name:SetTextColor(0.4, 1, 0.4) else row.name:SetTextColor(0.8, 0.8, 0.8) end
             local fee, withMats = nil, nil
             if ns.Orders then fee, withMats = ns.Orders.feeFor(m.guid, data.skill, data.id) end
-            row.fee:SetText(ns.OrdersUI.feeText(fee, withMats == true))
+            -- GF-042-A 地區: a service maker who is online and shares the location: 「免費  在 X」.
+            local where = service and CS.whereOf(m.guid, m.online) or nil
+            row.where = where
+            row.fee:SetText(ns.OrdersUI.feeText(fee, withMats == true) .. (where and ("  " .. string.format(CS.TEXT.where, where)) or ""))
             if sel.pick == pickId(m) then row.selFill:Show() else row.selFill:Hide() end
             row:Show()
         else

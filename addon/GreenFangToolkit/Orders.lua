@@ -518,6 +518,7 @@ function Orders.view(w, jobs, cust, web, recT)
         feeQuoted = w.fq, quote = w.qt, guild = w.cf == "*" or w.cf == nil, ext = w.ex,
         price = w.pr, feeMats = w.fm == 1 or nil,
         pricePublic = w.pp == "1", -- GF-006-G
+        dest = (type(w.ds) == "string" and w.ds ~= "") and w.ds or nil, -- GF-042-A: 要召到哪 (text)
         got = w.gt or 0, gave = 0, state = "waiting", since = w.cr or 0,
     }
     jobs = jobs or {}
@@ -793,7 +794,17 @@ end
 -- pricePublic (GF-006-G: true = 公開金額) }.
 -- Returns the id or nil, reason.
 -- GF-UI-B: an order to myself is a test order (only in the test mode).
+-- GF-042-A: 要召到哪 on a 召喚 order (the W field ds, text; 0.16.59 and older
+-- keep it as an unknown key). Never uploaded (wHalf lists its fields).
+Orders.DEST_MAX = 45 -- bytes, about 15 Chinese characters
+function Orders.cleanDest(s) return ns.cleanText(str(s), Orders.DEST_MAX) end
+
 function Orders.place(o)
+    -- GF-042-A: a class service is ordered inside the guild only (its makers
+    -- are shared on GFTKS, which never leaves the guild; notes §6).
+    local CS = ns.ClassServices
+    local service = CS and CS.isSkill(o.skill) or false
+    if service and (o.xgTo or (o.scope == "x" and ns.guildState() == "none")) then return nil, "guild-only" end
     -- GF-035-E: an order to a crafter outside the guild, or any order without a
     -- guild, lives in db.xg (never in the guild's ledger).
     if o.xgTo or (o.scope == "x" and ns.guildState() == "none") then return Orders.xgPlace(o) end
@@ -820,7 +831,11 @@ function Orders.place(o)
     -- GF-035-E (contract §3): 不限定 = the string field xg on W (older
     -- versions keep it as an unknown key). Only an order to the whole guild:
     -- an order to a named member never leaves the guild.
-    if o.scope == "x" and e.cf == "*" and Orders.xgOn() then e.xg = "1" end
+    if o.scope == "x" and e.cf == "*" and Orders.xgOn() and not service then e.xg = "1" end
+    if service then
+        local dest = Orders.cleanDest(o.dest)
+        if dest ~= "" then e.ds = dest end
+    end
     list[#list + 1] = e
     local r = saveList("W", list)
     if not saved(r) then return nil, r == "full" and "full" or r end
@@ -2125,6 +2140,14 @@ local function nameOf(a, code)
     return m and ns.shortName(m.name) or "有人"
 end
 function Orders.notifyItemName(v)
+    -- GF-042-A: a class service by its own name (法師解讀 and the portals have
+    -- no item), 「召喚儀式（到 X）」 with 要召到哪.
+    local CS = ns.ClassServices
+    if CS and CS.isService(v.recipe) and (CS.get(v.recipe).item == nil) then
+        local name = CS.name(v.recipe)
+        if v.dest then name = name .. "（到 " .. v.dest .. "）" end
+        return name
+    end
     local name = v.item and ns.itemInfo(v.item)
     if type(name) ~= "string" or name == "" then name = v.item and ("物品 #" .. tostring(v.item)) or "委託" end
     if (v.qty or 1) > 1 then name = name .. " x" .. v.qty end
