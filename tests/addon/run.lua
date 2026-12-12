@@ -5324,6 +5324,7 @@ assert(loadfile(ROOT .. "/tests/addon/gf039a_tests.lua"))()({ test = test, eq = 
 assert(loadfile(ROOT .. "/tests/addon/gf040a_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow, ADDON_DIR = ADDON_DIR, shareLogin = shareLogin, shareFrom = shareFrom, rMsg = rMsg, PEER = PEER, A_PEER = A_PEER, A_THIRD = A_THIRD }) -- GF-040-A: 部位／屬性 篩選 (工匠配方, 調貨看板)
 assert(loadfile(ROOT .. "/tests/addon/gf038a_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow, ADDON_DIR = ADDON_DIR, realPrint = realPrint, shareLogin = shareLogin, shareFrom = shareFrom, rMsg = rMsg, PEER = PEER, A_PEER = A_PEER, A_THIRD = A_THIRD }) -- GF-038-A: 位面顯示與探測
 assert(loadfile(ROOT .. "/tests/addon/gf041a_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow, ADDON_DIR = ADDON_DIR, shareLogin = shareLogin, shareFrom = shareFrom, PEER = PEER, A_PEER = A_PEER, A_THIRD = A_THIRD }) -- GF-041-A: 職業技能服務（盜賊開鎖、法師解讀）
+assert(loadfile(ROOT .. "/tests/addon/gf042a_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow, ADDON_DIR = ADDON_DIR, shareLogin = shareLogin, shareFrom = shareFrom, PEER = PEER, A_PEER = A_PEER, A_THIRD = A_THIRD }) -- GF-042-A: 法師傳送門、術士召喚
 
 local passed = 0
 for _, t in ipairs(tests) do

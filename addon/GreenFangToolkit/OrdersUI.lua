@@ -384,7 +384,7 @@ function UI.ownCraftSkills()
     local CS = ns.ClassServices
     if CS and a then
         local mine = CS.expand(S().decoded(a, CS.GROUP))
-        for _, skill in ipairs({ CS.ROGUE, CS.MAGE }) do if mine[skill] then list[#list + 1] = skill end end
+        for _, skill in ipairs(CS.SKILL_ORDER) do if mine[skill] then list[#list + 1] = skill end end -- GF-042-A: and portals, 召喚
     end
     return list
 end
@@ -461,7 +461,19 @@ local function newRow(i)
     row.att = row:CreateTexture(nil, "ARTWORK"); row.att:SetSize(20, 20); row.att:SetPoint("LEFT", row, "LEFT", 2, 0)
     row.item = iconButton(row, 32, "unknown", nil)
     row.item:SetPoint("LEFT", row, "LEFT", 24, 0)
-    row.item:SetScript("OnEnter", function(self) itemTooltip(self, self:GetParent().view and self:GetParent().view.item) end)
+    row.item:SetScript("OnEnter", function(self)
+        local v = self:GetParent().view
+        -- GF-042-A: a class service: its name, and 要召到哪 on a 召喚 order.
+        local CS = ns.ClassServices
+        if v and CS and CS.isService(v.recipe) then
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:AddLine(CS.name(v.recipe) or "", 1, 1, 1)
+            if v.dest then GameTooltip:AddLine(UI.DEST_LABEL .. "：" .. v.dest, 1, 0.82, 0, true) end
+            GameTooltip:Show()
+            return
+        end
+        itemTooltip(self, v and v.item)
+    end)
     ns.Theme.infoOnly(row.item) -- GF-002-D: shows the item on hover, nothing to click; GF-UI-D2: no light
     row.qty = row:CreateFontString(nil, "ARTWORK", ns.LABEL_FONT)
     row.qty:SetPoint("LEFT", row, "LEFT", 62, 0); row.qty:SetWidth(84); row.qty:SetJustifyH("LEFT"); row.qty:SetWordWrap(false)
@@ -1270,6 +1282,7 @@ local draft
 UI.MAT_ROWS = 4      -- material rows in view; more scroll (a recipe has at most 12)
 UI.MAT_ROW_H = 34
 UI.TEXT = {
+    shareWhere = "讓會友看到我在哪個地區", -- GF-042-A
     productLoading = "物品資料載入中",
     noList = "還不知道要哪些材料：已向線上會友詢問，有人回答就會自動補上",
     noPrice = "沒有價格",
@@ -1318,6 +1331,8 @@ UI.TEXT = {
     guildOpen = "公會單，等人接",
 }
 UI.HINT = {
+    -- GF-042-A: the 分享位置 switch in 我的服務.
+    shareWhere = { "讓會友看到我在哪個地區", "打勾：在線時，看你服務的會友看得到你在哪個地區（不含座標）。", "和「同步與診斷」的「分享位置」是同一個設定。" },
     product = { "成品", "這張單要做的東西。滑鼠移上去看物品說明。" },
     guild = { "公會單", "所有會做這個配方的會友都看得到，最先接單的人負責做。點一下改成公會單。" },
     named = { "指定工匠", "只有你選的那位工匠會收到這張單。點一下從會做的人裡選一位。",
@@ -1524,7 +1539,7 @@ function UI.submit(d)
     local quote = (not est.noList and not est.unknown) and est.total or nil
     local id, why = O().place({ recipe = d.recipe, item = d.item, skill = d.skill, qty = d.qty, crafter = d.crafter,
         mats = mats, price = d.price, feeQuoted = d.feeQuoted, feeMats = d.feeMats, quote = quote,
-        pricePublic = d.pricePublic == true,
+        pricePublic = d.pricePublic == true, dest = d.dest, -- GF-042-A: 要召到哪
         scope = d.scope, xgTo = d.xgTo }) -- GF-035-E (nil while the switch is off)
     if not id then
         -- Review 1-2: never pretend; the popup stays open with a red cross.
@@ -1775,6 +1790,45 @@ local function drawMats(f, d, est, keepBoxes)
     f.matEmpty:SetText(est.noList and UI.TEXT.noList or "")
 end
 
+-- GF-042-A (owner 2026-12-12: 「可以提供地區」): a 召喚 order has no materials;
+-- their box holds 「要召到哪」 instead (one line of text, Orders.DEST_MAX bytes).
+UI.DEST_LABEL = "要召到哪"
+UI.HINT.dest = { "要召到哪", "寫你想被召到的地方，例如副本門口；術士會先到那裡再召你。", "可以不寫；只有公會的人看得到。" }
+function UI.destRow(f)
+    f.destLabel = ns.freeText(f:CreateFontString(nil, "ARTWORK", ns.LABEL_FONT))
+    f.destLabel:SetPoint("TOPLEFT", f.matBox, "TOPLEFT", 4, -8)
+    f.destLabel:SetText(UI.DEST_LABEL)
+    f.destBox = ns.Theme.editBox(f, 300, 26)
+    f.destBox:SetPoint("TOPLEFT", f.matBox, "TOPLEFT", 4 + ns.labelWidth(UI.DEST_LABEL) + 14, -2)
+    if f.destBox.SetMaxBytes then f.destBox:SetMaxBytes(O().DEST_MAX + 1) else f.destBox:SetMaxLetters(15) end
+    f.destBox.fieldNamed = UI.DEST_LABEL
+    f.destBox:SetScript("OnTextChanged", function(self, user)
+        if f.filling or user == false or not draft then return end
+        draft.dest = str(self:GetText())
+    end)
+    f.destBox:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+    f.destBox:SetScript("OnEnter", function(self) UI.hint(self, UI.HINT.dest) end)
+    f.destBox:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    f.destLabel:Hide(); f.destBox:Hide()
+end
+function UI.drawDest(f, d)
+    if not (f and f.destBox) then return end
+    local CS = ns.ClassServices
+    local service = CS and CS.isSkill(d.skill) or false
+    local summon = service and d.skill == CS.WARLOCK
+    for _, h in pairs(f.matHead or {}) do if service then h:Hide() else h:Show() end end
+    if summon then
+        f.destLabel:Show(); f.destBox:Show()
+        if not (f.destBox.HasFocus and f.destBox:HasFocus()) then
+            f.filling = true; f.destBox:SetText(d.dest or ""); f.filling = false
+        end
+        f.matEmpty:SetText("")
+    else
+        f.destLabel:Hide(); f.destBox:Hide()
+        if service then f.matEmpty:SetText(CS.TEXT.noMats) end
+    end
+end
+
 local function drawPopup(keepBoxes)
     if not (popup and draft) then return end
     local d = draft
@@ -1804,6 +1858,7 @@ local function drawPopup(keepBoxes)
     popup.named.hintExtra = m and { "目前選的是：" .. ns.shortName(m.name) } or nil
     local est = UI.estimateOf(d)
     drawMats(popup, d, est, keepBoxes)
+    UI.drawDest(popup, d) -- GF-042-A
     popup.matsCost:SetText(UI.matsCostText(est))
     popup.matsIcon.hintExtra = est.unknown and { UI.TEXT.lowerBound } or nil
     UI.drawPrice(d, est)
@@ -1953,6 +2008,7 @@ local function createPopup()
     f.matBox:SetScript("OnMouseWheel", function(_, delta) f.matBar.scrollBy(-(tonumber(delta) or 0)) end)
     f.matEmpty = ns.freeText(f:CreateFontString(nil, "ARTWORK", ns.DISABLED_FONT))
     f.matEmpty:SetPoint("TOPLEFT", f.matBox, "TOPLEFT", 4, -8)
+    UI.destRow(f)
     UI.fieldLabel(f, "材料費", UI.FIELD_X, y(5) - 8)
     f.matsIcon = UI.hintIcon(f, 22, UI.HINT.matsCost)
     f.matsIcon:SetPoint("TOPLEFT", f, "TOPLEFT", X, y(5) - 6)
@@ -2529,6 +2585,13 @@ function UI.drawServices()
         for _, w in ipairs({ r.icon, r.name, r.active, r.active.label, r.feeTex, r.fee, r.edit }) do w:Hide() end
     end
     f.none:SetText(#skills == 0 and "沒有可以接單的專業" or "")
+    -- GF-042-A: 分享位置 only when I offer a class service (portals, 召喚 ...).
+    local hasService = false
+    for _, skill in ipairs(skills) do if ns.ClassServices and ns.ClassServices.isSkill(skill) then hasService = true end end
+    if f.where then
+        if hasService then f.where.set(ns.Sync.shareLocation()); f.where:Show(); f.where.label:Show()
+        else f.where:Hide(); f.where.label:Hide() end
+    end
     f:SetHeight(160 + math.max(1, #skills) * ns.WINDOW_ROW)
 end
 
@@ -2554,6 +2617,16 @@ function UI.openServices()
         f.recipeFees:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", UI.FIELD_X, 16)
         f.close = UI.textButton(f, "完成", function() f:Hide() end, 96)
         f.close:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -20, 16)
+        -- GF-042-A 地區: the same switch as 「分享位置」 in 同步與診斷 (one setting):
+        -- on, members who see my class services see which area I am in.
+        f.where = ns.checkBox(f, UI.TEXT.shareWhere, UI.FIELD_X + 140, -46, function(on)
+            ns.Sync.setShareLocation(on)
+            UI.drawServices()
+        end)
+        f.where:ClearAllPoints()
+        f.where:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", UI.FIELD_X + 140, 18)
+        f.where:SetScript("OnEnter", function(self) UI.hint(self, UI.HINT.shareWhere) end)
+        f.where:SetScript("OnLeave", function() GameTooltip:Hide() end)
         f:Hide()
         UI.servicesPopup = f
     end
@@ -2931,6 +3004,8 @@ end
 -- Orders.openNew), his quoted fee.
 function UI.xgDraft(d, opts)
     if not xgOn() then return end
+    -- GF-042-A: a class service stays in the guild (no 不限定 box on its form).
+    if ns.ClassServices and ns.ClassServices.isSkill(d.skill) then return end
     local X = XG()
     d.scope = (opts.scope == "x" or opts.scope == "g") and opts.scope or X.defaultScope("O")
     if opts.xgTo then
