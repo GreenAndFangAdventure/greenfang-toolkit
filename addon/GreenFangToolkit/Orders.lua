@@ -1353,6 +1353,9 @@ end
 -- Does the viewer know this recipe (guild orders they could take)?
 function Orders.canMake(v, guid)
     if not (v.recipe and v.skill) then return false end
+    -- GF-041-A: a class service: the member's shared CS value says.
+    local CS = ns.ClassServices
+    if CS and CS.isSkill(v.skill) then return CS.canDo(guid, v.recipe) end
     local r = ns.Recipes and ns.Recipes.of(guid, v.skill)
     if not r then return false end
     for _, id in ipairs(r.ids) do if id == v.recipe then return true end end

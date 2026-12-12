@@ -251,6 +251,8 @@ end
 local nameCache = {}
 function Recipes.name(id)
     if nameCache[id] then return nameCache[id] end
+    local CS = ns.ClassServices
+    if CS and CS.isService(id) then return CS.name(id) end -- GF-041-A (not cached: the item name may load later)
     local name
     if C_Spell and type(C_Spell.GetSpellName) == "function" then name = ns.call(C_Spell.GetSpellName, id) end
     name = str(name)
@@ -261,6 +263,8 @@ end
 
 -- The client's name for a recipe, or nil while it does not know it.
 function Recipes.knownName(id)
+    local CS = ns.ClassServices
+    if CS and CS.isService(id) then return CS.name(id) end -- GF-041-A
     local name = Recipes.name(id)
     if nameCache[id] then return name end
     return nil
@@ -273,6 +277,8 @@ local iconCache = {}
 function Recipes.icon(id)
     local cached = iconCache[id]
     if cached then return cached end
+    local CS = ns.ClassServices
+    if CS and CS.isService(id) then return CS.icon(id) end -- GF-041-A
     local icon
     local t = T()
     if type(t) == "table" and type(t.GetRecipeSchematic) == "function" then
@@ -367,23 +373,29 @@ local function work(b, budget)
         b.pos = b.pos + 1
         local a = m.guid and Share.authorOf(m.guid)
         local recs = a and Share.records(a)
+        local function add(skill, ids, rec)
+            local p = b.out[skill] or { crafters = {}, recipes = {}, idsOf = {} }
+            b.out[skill] = p
+            local who = { name = m.name, guid = m.guid, online = m.online == true, t = rec.t,
+                relayed = not rec.fromAuthor and m.guid ~= b.selfGuid, self = m.guid == b.selfGuid }
+            p.crafters[#p.crafters + 1] = who
+            if m.guid then p.idsOf[m.guid] = ids end -- GF-006-E: the same list, no copy
+            for _, id in ipairs(ids) do
+                local list = p.recipes[id]
+                if not list then list = {}; p.recipes[id] = list end
+                list[#list + 1] = who
+            end
+            done = done + #ids
+        end
+        local CS = ns.ClassServices
         for g, rec in pairs(recs or {}) do
             local skill = tonumber(g:match("^R(%d+)$"))
             local ids = skill and Share.decoded(a, g)
             if ids and b.check then ids = Recipes.onlySkill(ids, skill) end -- D21
-            if ids and #ids > 0 then
-                local p = b.out[skill] or { crafters = {}, recipes = {}, idsOf = {} }
-                b.out[skill] = p
-                local who = { name = m.name, guid = m.guid, online = m.online == true, t = rec.t,
-                    relayed = not rec.fromAuthor and m.guid ~= b.selfGuid, self = m.guid == b.selfGuid }
-                p.crafters[#p.crafters + 1] = who
-                if m.guid then p.idsOf[m.guid] = ids end -- GF-006-E: the same list, no copy
-                for _, id in ipairs(ids) do
-                    local list = p.recipes[id]
-                    if not list then list = {}; p.recipes[id] = list end
-                    list[#list + 1] = who
-                end
-                done = done + #ids
+            if ids and #ids > 0 then add(skill, ids, rec) end
+            -- GF-041-A: class services (盜賊開鎖, 法師卷軸) as recipes of their own "professions".
+            if CS and g == CS.GROUP then
+                for cskill, cids in pairs(CS.expand(Share.decoded(a, g))) do add(cskill, cids, rec) end
             end
         end
         if budget and done >= budget then return b.pos > #b.ordered end
@@ -1246,6 +1258,8 @@ Recipes.state = current
 
 professionName = function(skill)
     if not skill then return nil end
+    local CS = ns.ClassServices
+    if CS and CS.isSkill(skill) then return CS.skillName(skill) end -- GF-041-A
     return ns.Data.skillName(nil, skill) or ("專業 " .. skill)
 end
 
@@ -1514,7 +1528,11 @@ end
 function Recipes.professionsInIndex(index)
     local list = {}
     for skill in pairs(index) do list[#list + 1] = skill end
+    local CS = ns.ClassServices
     table.sort(list, function(a, b)
+        -- GF-041-A: the class services after every profession.
+        local ca, cb = CS and CS.isSkill(a) or false, CS and CS.isSkill(b) or false
+        if ca ~= cb then return cb end
         local sa, sb = ns.Professions.isSecondary({ skillLineID = a }), ns.Professions.isSecondary({ skillLineID = b })
         if sa ~= sb then return not sa end
         return a < b
@@ -1966,6 +1984,8 @@ end
 local descCache = {}
 function Recipes.description(id)
     if not id then return "" end
+    local CS = ns.ClassServices
+    if CS and CS.isService(id) then return CS.description(id) end -- GF-041-A
     if descCache[id] then return descCache[id] end
     local lines = {}
     local TI = rawget(_G, "C_TooltipInfo")
@@ -2413,7 +2433,10 @@ function Recipes.fillDetail()
     end
     f.matBar.sync(sel.matOffset, #list, n)
     -- Not known yet: the words, and no scroll bar beside them.
-    if r then f.matEmpty:SetText(""); f.matEmpty:Hide(); f.matBar:Show()
+    local CS = ns.ClassServices
+    local service = CS and CS.isService(data.id) or false
+    if service then f.matEmpty:SetText(CS.TEXT.noMats); f.matEmpty:Show(); f.matBar:Hide() -- GF-041-A
+    elseif r then f.matEmpty:SetText(""); f.matEmpty:Hide(); f.matBar:Show()
     else f.matEmpty:SetText(TX.matsUnknown); f.matEmpty:Show(); f.matBar:Hide() end
     -- The game's text.
     local desc = Recipes.description(data.id)
@@ -2448,7 +2471,8 @@ function Recipes.fillDetail()
         elseif m then
             local active = ns.Orders and ns.Orders.isActive(m.guid, data.skill)
             if active then ns.OrdersUI.setIcon(row.hammer, "hammer") else row.hammer:Hide() end
-            row.name:SetText(ns.shortName(m.name) .. (m.online and (" " .. ns.OrdersUI.tex("online", 16)) or ""))
+            row.name:SetText(ns.shortName(m.name) .. (service and CS.skillTag(m.guid, data.skill) or "")
+                .. (m.online and (" " .. ns.OrdersUI.tex("online", 16)) or ""))
             if m.online then row.name:SetTextColor(0.4, 1, 0.4) else row.name:SetTextColor(0.8, 0.8, 0.8) end
             local fee, withMats = nil, nil
             if ns.Orders then fee, withMats = ns.Orders.feeFor(m.guid, data.skill, data.id) end
@@ -2479,7 +2503,7 @@ function Recipes.fillDetail()
     else
         f.order:Hide()
     end
-    if data.mine then f.craft:Show() else f.craft:Hide() end
+    if data.mine and not service then f.craft:Show() else f.craft:Hide() end -- GF-041-A: nothing to make
     local RL = ns.RecipeLink
     if RL and RL.canFind(data) then f.pattern:Show() else f.pattern:Hide() end
 end

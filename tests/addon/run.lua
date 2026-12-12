@@ -5322,6 +5322,7 @@ assert(loadfile(ROOT .. "/tests/addon/gf036a_tests.lua"))()({ test = test, eq = 
 assert(loadfile(ROOT .. "/tests/addon/gf037a_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow, ADDON_DIR = ADDON_DIR, shareLogin = shareLogin, shareFrom = shareFrom, PEER = PEER, A_PEER = A_PEER }) -- GF-037-A: 續期／修改後 L 不再整份被拒收
 assert(loadfile(ROOT .. "/tests/addon/gf039a_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow, ADDON_DIR = ADDON_DIR }) -- GF-039-A: 職工名冊「所有人」
 assert(loadfile(ROOT .. "/tests/addon/gf038a_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow, ADDON_DIR = ADDON_DIR, realPrint = realPrint, shareLogin = shareLogin, shareFrom = shareFrom, rMsg = rMsg, PEER = PEER, A_PEER = A_PEER, A_THIRD = A_THIRD }) -- GF-038-A: 位面顯示與探測
+assert(loadfile(ROOT .. "/tests/addon/gf041a_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow, ADDON_DIR = ADDON_DIR, shareLogin = shareLogin, shareFrom = shareFrom, PEER = PEER, A_PEER = A_PEER, A_THIRD = A_THIRD }) -- GF-041-A: 職業技能服務（盜賊開鎖、法師解讀）
 
 local passed = 0
 for _, t in ipairs(tests) do

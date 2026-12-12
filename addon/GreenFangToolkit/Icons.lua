@@ -38,6 +38,8 @@ Icons.PROFESSION = {
 function Icons.professionIcon(nameOrID)
     local id = ns.num(nameOrID)
     if not id then id = ns.Data.skillLineIDFor(ns.str(nameOrID)) end
+    local CS = ns.ClassServices -- GF-041-A: 盜賊開鎖 / 法師卷軸
+    if id and CS and CS.isSkill(id) then return CS.skillIcon(id) end
     return id and Icons.PROFESSION[id] or nil
 end
 

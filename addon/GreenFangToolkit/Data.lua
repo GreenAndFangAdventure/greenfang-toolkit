@@ -33,6 +33,8 @@ local function isZH() return GetLocale and GetLocale() == "zhTW" end
 function Data.skillName(givenName, skillID)
     if type(givenName) == "string" and givenName ~= "" then return givenName end
     if type(skillID) ~= "number" or skillID < 1 then return nil end
+    local CS = ns.ClassServices -- GF-041-A: 盜賊開鎖 / 法師卷軸 (no such skill line in the game)
+    if CS and CS.isSkill(skillID) then return CS.skillName(skillID) end
     if C_TradeSkillUI and type(C_TradeSkillUI.GetTradeSkillDisplayName) == "function" then
         local ok, found = pcall(C_TradeSkillUI.GetTradeSkillDisplayName, skillID)
         if ok and type(found) == "string" and found ~= "" then return found end
