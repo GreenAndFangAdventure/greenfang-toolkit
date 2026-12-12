@@ -829,6 +829,8 @@ function Prices.decodeReagents(s)
 end
 
 function Prices.cachedReagents(recipe)
+    local CS = ns.ClassServices
+    if CS and CS.isService(recipe) then return CS.reagents(recipe) end -- GF-041-A
     local s = Prices.db().reagents[recipe]
     return s and Prices.decodeReagents(s) or nil
 end
@@ -862,6 +864,9 @@ end
 
 -- Cache → schematic → ask the guild (answer arrives later) → nil.
 function Prices.reagents(recipe)
+    -- GF-041-A: a class service needs no materials (never asked of the guild).
+    local CS = ns.ClassServices
+    if CS and CS.isService(recipe) then return CS.reagents(recipe), "service" end
     local r = Prices.cachedReagents(recipe)
     if r then return r, "cache" end
     r = Prices.schematic(recipe)

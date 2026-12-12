@@ -380,7 +380,25 @@ function UI.ownCraftSkills()
         local id = ns.num(p.skillLineID)
         if id and ns.Recipes.CRAFTS[id] then list[#list + 1] = id end
     end
+    -- GF-041-A: and my class services (盜賊開鎖, 法師卷軸), after the professions.
+    local CS = ns.ClassServices
+    if CS and a then
+        local mine = CS.expand(S().decoded(a, CS.GROUP))
+        for _, skill in ipairs({ CS.ROGUE, CS.MAGE }) do if mine[skill] then list[#list + 1] = skill end end
+    end
     return list
+end
+-- GF-041-A: the bar over the order list has room for four groups; a fifth
+-- (a class service after four professions) stays in 「我的服務」 only.
+UI.PROF_BAR_MAX = 4
+function UI.barSkills()
+    local list = UI.ownCraftSkills()
+    if #list <= UI.PROF_BAR_MAX then return list end
+    local out = {}
+    for _, s in ipairs(list) do
+        if #out < UI.PROF_BAR_MAX and not (ns.ClassServices and ns.ClassServices.isSkill(s)) then out[#out + 1] = s end
+    end
+    return out
 end
 
 -- The list the page draws: header rows and order rows (R-10.3: only rows in view get frames).
@@ -904,6 +922,8 @@ end
 -- order to myself too). Opens my profession window, the recipe selected
 -- when the client can; nothing is crafted for the player.
 function UI.showsCraft(v, me)
+    -- GF-041-A: a class service is not made in a profession window.
+    if ns.ClassServices and ns.ClassServices.isSkill(v.skill) then return false end
     return v.state == "making" and v.skill ~= nil and (v.crafter == me or v.test == true)
 end
 local function craftClick(self)
@@ -1014,7 +1034,7 @@ function UI.profGroupWidth(b)
 end
 local function refreshProfBar()
     if not profBar then return end
-    local skills = UI.ownCraftSkills()
+    local skills = UI.barSkills()
     local sv = O().services(S().selfAuthor())
     for i, skill in ipairs(skills) do
         local b = profButtons[i]
@@ -1763,6 +1783,8 @@ local function drawPopup(keepBoxes)
     itemIcon(popup.item.tex, d.item, d.skill)
     local name = d.item and UI.itemName(d.item) or nil
     if not name then name = d.item and UI.TEXT.productLoading or ns.Recipes.name(d.recipe) end
+    local CS = ns.ClassServices
+    if CS and CS.isService(d.recipe) then name = CS.name(d.recipe) end -- GF-041-A: 「開鎖：鐵質保險箱」
     setLabel(popup.item, name)
     popup.qty:SetText(tostring(d.qty))
     popup.publicCheck.set(d.pricePublic == true) -- GF-006-G
