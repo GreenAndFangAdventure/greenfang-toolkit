@@ -101,7 +101,8 @@ function XGUI.window() return window end
 -- Filter bar (contract §1 filter, §10.1): four check boxes in one row.
 ---------------------------------------------------------------------------
 
-function XGUI.filterBar(parent, x, y, onChange)
+-- gap: px between a box's text and the next box (16; 調貨看板 uses less to fit before 手動刊登).
+function XGUI.filterBar(parent, x, y, onChange, gap)
     local bar = CreateFrame("Frame", nil, parent)
     bar:SetPoint("TOPLEFT", parent, "TOPLEFT", x or 0, y or 0)
     bar.boxes = {}
@@ -113,7 +114,7 @@ function XGUI.filterBar(parent, x, y, onChange)
             if onChange then onChange(k, v) end
         end)
         bar.boxes[k] = c
-        cx = cx + 28 + ns.labelWidth(f.text) + 16
+        cx = cx + 28 + ns.labelWidth(f.text) + (gap or 16)
     end
     bar:SetSize(cx, 30)
     function bar.refresh()

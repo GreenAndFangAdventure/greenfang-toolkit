@@ -500,6 +500,9 @@ return function(T)
         UI.refresh()
         ok(UI.xgBar and UI.xgBar:IsShown(), "the filter bar on 調貨看板")
         ok(not UI.xgOffHint or not UI.xgOffHint:IsShown(), "no off hint while on")
+        -- 0.16.58 (owner screenshot): the bar ends before 手動刊登 (labelWidth is the upper estimate).
+        ok(UI.XG_BAR_X + UI.xgBar:GetWidth() - UI.XG_BAR_GAP + UI.XG_BAR_ROOM <= UI.SWITCH_X.name,
+            "filter bar ends " .. UI.XG_BAR_ROOM .. " px before 手動刊登: " .. (UI.XG_BAR_X + UI.xgBar:GetWidth()))
         local idx
         for i, d in ipairs(UI.state.items) do if d.itemID == ITEM3 then idx = i end end
         ok(idx, "the outside row")

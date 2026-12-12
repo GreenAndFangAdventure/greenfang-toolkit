@@ -2350,15 +2350,21 @@ end
 
 -- The 只看公會／全部／只看外面 choice at the right end of the list's header
 -- line (made the first time the switch is on; hidden while it is off).
+Recipes.SCOPE_LABEL = "來源"
 function Recipes.syncScope()
     local XR = ns.XgRecipes
     local on = XR and XR.enabled()
     if on and not Recipes.scopeChoice and panel then
         Recipes.scopeChoice = ns.choiceButton(panel, 100, 20 + Recipes.ROW_WIDTH - 104, -113,
             function() return XR.SCOPES end, function(v) XR.setScope(v); Recipes.refresh() end)
+        -- 0.16.58 (owner screenshot): a field name, so it does not read as a second 工錢 choice.
+        Recipes.scopeLabel = ns.freeText(panel:CreateFontString(nil, "ARTWORK", ns.FIELD_FONT))
+        Recipes.scopeLabel:SetPoint("TOPRIGHT", panel, "TOPLEFT", 20 + Recipes.ROW_WIDTH - 104 - 8, -122)
+        Recipes.scopeLabel:SetText(Recipes.SCOPE_LABEL)
     end
     local b = Recipes.scopeChoice
     if not b then return end
+    if Recipes.scopeLabel then if on then Recipes.scopeLabel:Show() else Recipes.scopeLabel:Hide() end end
     if on then
         b.value = XR.scope()
         b.refreshText()
