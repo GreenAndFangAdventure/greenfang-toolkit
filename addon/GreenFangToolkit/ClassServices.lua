@@ -28,6 +28,23 @@
 -- is the customer's own; a box goes in the trade window's 「不交易」 slot,
 -- a scroll is handed to the mage, who gives the read scroll back).
 -- Offline tests only (tests/addon/gf041a_tests.lua); not checked in game.
+--
+-- GF-042-A (owner 2026-12-12: 「法師傳送門與術士招人服務我覺得也可以／可以提供
+-- 地區，與是否要費用等等」): two services asked for 「現在」.
+--   法師傳送門: one row per city portal of my own faction (傳送門：暴風城 …);
+--               the mages who know that portal make it.
+--   術士召喚:   one row, 召喚儀式 (Ritual of Summoning 698); the warlocks who
+--               know it make it. The customer may write 要召到哪 on the order
+--               (W field ds, text, Orders.DEST_MAX bytes).
+-- New keys at the end of the same CS value (0.16.58/59 skip unknown keys):
+--   pg=<n>   the portals known, a bit per CS.PORTALS entry (1..63)
+--   sm=1     knows 召喚儀式
+-- 地區 is not a new field: the member's shared location (group Z, the
+-- 「分享位置」 switch, D-015 / D-019) is shown next to a service maker who is
+-- online. On the recipe page:
+--   profession = CS.PORTAL (90018) and CS.WARLOCK (90009)
+--   recipe     = CS.ID_BASE + spell ID (900010059 = 傳送門：暴風城, 900000698 = 召喚儀式)
+-- Offline tests: tests/addon/gf042a_tests.lua; not checked in game.
 
 local _, ns = ...
 local str = ns.str
@@ -46,14 +63,37 @@ CS.PICK_LOCK_LEVEL = 16
 CS.MAX_SKILL = 400
 CS.MAX_VALUE = 64
 
-CS.SKILL_NAMES = { [CS.ROGUE] = "盜賊開鎖", [CS.MAGE] = "法師解讀" }
+-- GF-042-A: a class's second service is SKILL_BASE + 10 + class ID (the mage's
+-- portals beside its scrolls); a warlock's first is SKILL_BASE + 9.
+CS.PORTAL = CS.SKILL_BASE + 10 + 8
+CS.WARLOCK = CS.SKILL_BASE + 9
+CS.SUMMON = 698              -- 召喚儀式 (Ritual of Summoning)
+CS.SUMMON_LEVEL = 20
+
+CS.SKILL_NAMES = { [CS.ROGUE] = "盜賊開鎖", [CS.MAGE] = "法師解讀", [CS.PORTAL] = "法師傳送門", [CS.WARLOCK] = "術士召喚" }
+-- The order the services are listed in (after every profession).
+CS.SKILL_ORDER = { CS.ROGUE, CS.MAGE, CS.PORTAL, CS.WARLOCK }
 CS.COMPREHEND = 1296017      -- 解讀卷軸 (Comprehend Scroll, Forever only)
 CS.COMPREHEND_LEVEL = 6
 CS.SKILL_ICONS = {
     [CS.ROGUE] = "Interface\\Icons\\Spell_Nature_MoonKey",
     [CS.MAGE] = "Interface\\Icons\\INV_Scroll_05",
+    [CS.PORTAL] = "Interface\\Icons\\Spell_Arcane_PortalIronForge",
+    [CS.WARLOCK] = "Interface\\Icons\\Spell_Shadow_Twilight",
 }
-CS.CLASS_OF = { [CS.ROGUE] = "ROGUE", [CS.MAGE] = "MAGE" }
+CS.CLASS_OF = { [CS.ROGUE] = "ROGUE", [CS.MAGE] = "MAGE", [CS.PORTAL] = "MAGE", [CS.WARLOCK] = "WARLOCK" }
+
+-- GF-042-A: the city portals (Forever tooltips, docs/research/GF-042-A_notes.md
+-- §1). bit = the pg bit; faction = who can use the row (UnitFactionGroup).
+CS.PORTALS = {
+    { spell = 10059, level = 40, faction = "Alliance", city = "暴風城", bit = 1, icon = "Spell_Arcane_PortalStormWind" },
+    { spell = 11416, level = 40, faction = "Alliance", city = "鐵爐堡", bit = 2, icon = "Spell_Arcane_PortalIronForge" },
+    { spell = 11419, level = 50, faction = "Alliance", city = "達納蘇斯", bit = 4, icon = "Spell_Arcane_PortalDarnassus" },
+    { spell = 11417, level = 40, faction = "Horde", city = "奧格瑪", bit = 8, icon = "Spell_Arcane_PortalOrgrimmar" },
+    { spell = 11418, level = 40, faction = "Horde", city = "幽暗城", bit = 16, icon = "Spell_Arcane_PortalUnderCity" },
+    { spell = 11420, level = 50, faction = "Horde", city = "雷霆崖", bit = 32, icon = "Spell_Arcane_PortalThunderBluff" },
+}
+CS.PORTAL_BITS = 63
 
 -- Lockboxes anyone may find (the junkboxes come from 搜索 only, so only
 -- rogues have them: not listed). need = the 開鎖 skill the lock asks for.
@@ -89,10 +129,26 @@ local function index()
         byId[CS.ID_BASE + s.need] = { id = CS.ID_BASE + s.need, skill = CS.MAGE, need = s.need, level = s.level,
             kind = "scroll" }
     end
+    -- GF-042-A: spell IDs (698, 10059 ...) never meet a box item or a 理解 level.
+    for _, p in ipairs(CS.PORTALS) do
+        local id = CS.ID_BASE + p.spell
+        assert(not byId[id], "ClassServices: two services share an ID")
+        byId[id] = { id = id, skill = CS.PORTAL, spell = p.spell, level = p.level, bit = p.bit, faction = p.faction,
+            city = p.city, iconPath = "Interface\\Icons\\" .. p.icon, kind = "portal" }
+    end
+    local sid = CS.ID_BASE + CS.SUMMON
+    assert(not byId[sid], "ClassServices: two services share an ID")
+    byId[sid] = { id = sid, skill = CS.WARLOCK, spell = CS.SUMMON, level = CS.SUMMON_LEVEL, kind = "summon",
+        iconPath = CS.SKILL_ICONS[CS.WARLOCK] }
 end
 index()
 CS.reindex = index -- tests (after changing BOXES / SCROLLS)
 
+-- GF-042-A: where a service "profession" sorts among the services (CS.SKILL_ORDER).
+function CS.order(skill)
+    for i, s in ipairs(CS.SKILL_ORDER) do if s == skill then return i end end
+    return #CS.SKILL_ORDER + 1
+end
 function CS.isSkill(skill) return skill ~= nil and CS.SKILL_NAMES[tonumber(skill) or -1] ~= nil end
 function CS.isService(id) return id ~= nil and byId[tonumber(id) or -1] ~= nil end
 function CS.get(id) return byId[tonumber(id) or -1] end
@@ -126,12 +182,15 @@ function CS.name(id)
     local s = CS.get(id)
     if not s then return nil end
     if s.kind == "lock" then return "開鎖：" .. CS.itemName(id) end
+    if s.kind == "portal" then return "傳送門：" .. s.city end
+    if s.kind == "summon" then return CS.TEXT.summonName end
     return string.format(CS.TEXT.scrollName, s.need)
 end
 
 function CS.icon(id)
     local s = CS.get(id)
     if not s then return nil end
+    if s.iconPath then return s.iconPath end -- GF-042-A: the spell's own icon
     local info = s.item and ns.Widgets and ns.Widgets.itemInfo and ns.Widgets.itemInfo(s.item)
     local icon = info and info.icon
     if icon ~= nil and icon ~= "" and icon ~= 0 then return icon end
@@ -145,12 +204,22 @@ CS.TEXT = {
     how = "不用準備材料：交易時把箱子放在「不交易」那一格，或交給對方開好再還你。",
     howScroll = "不用準備材料：把卷軸交給法師，法師解讀後交還給你。",
     noMats = "不需要材料",
+    -- GF-042-A
+    portal = "法師開一道到%s的傳送門，和法師同隊的人點一下就過去。",
+    howPortal = "不用準備材料：傳送符文由法師自備。先和法師組隊，到法師身邊。",
+    summonName = "召喚儀式",
+    summon = "術士用「召喚儀式」把你拉到術士身邊，要再兩位隊友一起點。",
+    howSummon = "不用準備材料：靈魂碎片由術士自備。先和術士組隊，不能在戰鬥中；下單時可以寫要召到哪。",
+    where = "在 %s",
+    whereTip = "所在地：%s",
 }
 function CS.description(id)
     local s = CS.get(id)
     if not s then return nil end
     local T = CS.TEXT
     if s.kind == "lock" then return string.format(T.lock, s.need) .. "\n" .. T.how end
+    if s.kind == "portal" then return string.format(T.portal, s.city) .. "\n" .. T.howPortal end
+    if s.kind == "summon" then return T.summon .. "\n" .. T.howSummon end
     return string.format(T.scroll, s.need) .. "\n" .. T.howScroll
 end
 
@@ -178,6 +247,10 @@ function CS.encode(d)
         out[#out + 1] = "cp=" .. math.min(CS.MAX_SKILL, math.floor(cp))
         if d.ce then out[#out + 1] = "ce=1" end
     end
+    -- GF-042-A: new keys after the old ones.
+    local pg = ns.num(d.pg)
+    if pg and pg >= 1 and pg <= CS.PORTAL_BITS then out[#out + 1] = "pg=" .. math.floor(pg) end
+    if d.sm then out[#out + 1] = "sm=1" end
     if #out == 0 then return nil end
     return table.concat(out, ",")
 end
@@ -198,19 +271,44 @@ function CS.decode(v)
             if n < 1 or n > CS.MAX_SKILL then return nil end
             d.cp = n
         elseif k == "ce" then d.ce = n == 1 or nil
+        elseif k == "pg" then -- GF-042-A
+            if n < 1 or n > CS.PORTAL_BITS then return nil end
+            d.pg = n
+        elseif k == "sm" then d.sm = n == 1 or nil
         end
     end
     return d
+end
+
+-- GF-042-A: does the portal bitmask pg hold bit b? (Lua 5.1: no bit ops.)
+local function hasBit(pg, b) return pg ~= nil and math.floor(pg / b) % 2 == 1 end
+CS.hasBit = hasBit
+
+-- GF-042-A: my faction ("Alliance" / "Horde"), or nil: unknown (every portal shown).
+function CS.myFaction()
+    local f = str((ns.call(rawget(_G, "UnitFactionGroup"), "player")))
+    if f == "Alliance" or f == "Horde" then return f end
+    return nil
+end
+
+-- Can a member with value d do service s?
+local function canDoService(d, s, mine)
+    if s.kind == "lock" then return d.lp ~= nil and d.lp >= s.need end
+    if s.kind == "scroll" then return d.cp ~= nil and d.cp >= s.need end
+    if s.kind == "portal" then
+        return hasBit(d.pg, s.bit) and (mine == nil or mine == s.faction)
+    end
+    if s.kind == "summon" then return d.sm == true end
+    return false
 end
 
 -- What a member's value lets them do: { [skill] = { ids } } (pure).
 function CS.expand(d)
     local out = {}
     if type(d) ~= "table" then return out end
+    local mine = (d.pg ~= nil) and CS.myFaction() or nil -- once, and only when there are portals
     for id, s in pairs(byId) do
-        local have = s.kind == "lock" and d.lp or d.cp
-        local can = have and have >= s.need
-        if can then
+        if canDoService(d, s, mine) then
             out[s.skill] = out[s.skill] or {}
             table.insert(out[s.skill], id)
         end
@@ -242,6 +340,19 @@ function CS.skillOf(guid, skill)
     if skill == CS.ROGUE and d.lp then return d.lp, d.le == true end
     if skill == CS.MAGE and d.cp then return d.cp, d.ce == true end
     return nil
+end
+
+-- GF-042-A 地區: where a service maker is, from the location they share (group
+-- Z, the 「分享位置」 switch), only while they are online (an old one says
+-- nothing about now). "zone" or "zone - subzone"; nil = not shared / offline.
+function CS.whereOf(guid, online)
+    if not (guid and online) then return nil end
+    local S = ns.Share
+    local a = S.authorOf(guid)
+    local z = a and S.decoded(a, "Z")
+    if type(z) ~= "table" or str(z.zone) == "" then return nil end
+    if str(z.subZone) ~= "" then return z.zone .. " - " .. z.subZone end
+    return z.zone
 end
 
 -- GF-041-A: after a name in the detail pane: 「 225」, or 「 約300」 when the
@@ -330,7 +441,16 @@ function CS.ownData()
         if rank then d.cp = rank
         else d.cp, d.ce = math.min(CS.MAX_SKILL, level * 5), true end
     end
-    if not d.lp and not d.cp then return nil end
+    -- GF-042-A: the portals and 召喚儀式 this character has learnt.
+    if p.classToken == "MAGE" then
+        local pg = 0
+        for _, portal in ipairs(CS.PORTALS) do
+            if level >= portal.level and knows(portal.spell) then pg = pg + portal.bit end
+        end
+        if pg > 0 then d.pg = pg end
+    end
+    if p.classToken == "WARLOCK" and level >= CS.SUMMON_LEVEL and knows(CS.SUMMON) then d.sm = true end
+    if not d.lp and not d.cp and not d.pg and not d.sm then return nil end
     return d
 end
 function CS.ownValue() return CS.encode(CS.ownData()) end
