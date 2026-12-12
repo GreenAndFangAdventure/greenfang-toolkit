@@ -248,6 +248,14 @@ UI.CLASS_W = 130
 UI.FILTER_X.classLabel, UI.FILTER_X.class = 822, 866
 UI.FILTER_X.mineClassLabel, UI.FILTER_X.mineClass = UI.FILTER_X.scopeLabel, UI.FILTER_X.scope
 UI.OTHER_CLASS = -1 -- items whose class is not known (yet): 其他
+-- GF-040-A (owner 2026-12-12: 「物品屬性沒有可選與篩選」): 部位 and 屬性 on the
+-- tab row (BAR_Y), after the two tabs and before 自動集料 (the filter row is
+-- full to 類別 at 996). Both tabs. Choices and the item check are 工匠配方's
+-- (Recipes.ATTR_MENU, Recipes.itemFitsAll). Something not worn (材料, 藥水)
+-- has no 部位 and no 屬性: hidden while either is chosen; 全部 shows it again.
+UI.ATTR_W = 100
+UI.ATTR_X = { slotLabel = 250, slot = 294, statLabel = 410, stat = 454 } -- the stat choice ends at 554
+UI.ATTR_ROOM = 16 -- at least this much between the stat choice and 自動集料 (SWITCH_X.name)
 UI.UNKNOWN_AGAIN = 2 -- seconds: a list with a class not loaded yet is built again after this
 UI.KIND_ITEMS = {
     guild = { { value = "all", text = "全部" }, { value = "need", text = "徵求" }, { value = "offer", text = "供應" },
@@ -703,6 +711,12 @@ end
 -- Does a row pass the filters f = { search, kind, scope, group } on tab?
 local unknownSeen = false -- a row's class not loaded yet (UI.filteredItems builds again later)
 function UI.rowPass(d, f, tab, rule)
+    if f.slot or f.stat then -- GF-040-A
+        local R = ns.Recipes
+        local fit = R.itemFitsAll(d.itemID, R.attrConcepts(f.slot, f.stat))
+        if fit == nil then unknownSeen = true end
+        if not fit then return false end
+    end
     if f.classes then
         local c, unknown = UI.classOf(d.itemID)
         if unknown then unknownSeen = true end
@@ -740,7 +754,7 @@ function UI.filterRows(base, f, tab, rule)
 end
 function UI.filtersOn()
     local f = state.filter
-    return f.search ~= "" or f.kind ~= "all" or f.classes ~= nil
+    return f.search ~= "" or f.kind ~= "all" or f.classes ~= nil or f.slot ~= nil or f.stat ~= nil
         or (state.tab ~= "mine" and (f.scope ~= "all" or state.group ~= nil))
 end
 -- The filtered rows of the page, kept until the rows or a filter change.
@@ -749,7 +763,7 @@ function UI.filteredItems()
     local f = state.filter
     local rule = state.tab ~= "mine" and UI.groupRule() or nil
     local key = table.concat({ state.tab, f.search, f.kind, state.tab == "mine" and "all" or f.scope, tostring(rule and rule.collectionID),
-        UI.classKey(f.classes) }, "\2")
+        UI.classKey(f.classes), f.slot or "*", f.stat or "*" }, "\2")
     if filtered.base == state.base and filtered.key == key
         and (not filtered.at or ns.now() - filtered.at < UI.UNKNOWN_AGAIN) then
         UI.filterStats.hits = UI.filterStats.hits + 1
@@ -762,6 +776,19 @@ function UI.filteredItems()
     filtered.at = unknownSeen and ns.now() or nil
     return out
 end
+
+-- GF-040-A: an item 部位／屬性 waited for arrived: filter again (at most every 0.5 s).
+UI.ATTR_REDRAW = 0.5
+function UI.attrItemArrived()
+    local f = state.filter
+    if not (f.slot or f.stat) or not filtered.at then return false end
+    ns.coalesce("supply-attr", UI.ATTR_REDRAW, function()
+        filtered.base = nil
+        if panel and panel:IsShown() then UI.applyFilters() end
+    end)
+    return true
+end
+if ns.Widgets and ns.Widgets.onItemAnswer then ns.Widgets.onItemAnswer(function() UI.attrItemArrived() end) end
 
 -- The rows of a tab the way UI.setTab(kind) shows them (no filter but the
 -- one the old tab stood for): "need" / "offer" are 調貨看板 with 範圍 set.
@@ -1080,9 +1107,23 @@ function UI.setScope(scope)
     UI.applyFilters()
     return true
 end
+-- GF-040-A: 部位 / 屬性 (nil = 全部; an unknown key = 全部). Returns true when it changed.
+function UI.setAttr(kind, key)
+    local R = ns.Recipes
+    if not R.concept(key) then key = nil end
+    if state.filter[kind] == key then return false end
+    state.filter[kind] = key
+    local b = kind == "slot" and UI.slotChoice or UI.statChoice
+    if b then b.value = key; b.refreshText() end
+    UI.applyFilters()
+    return true
+end
 -- Every filter off (a jump from a notice, 職工檔案).
 function UI.clearFilters()
     state.filter.search, state.filter.kind, state.filter.scope = "", "all", "all"
+    state.filter.slot, state.filter.stat = nil, nil -- GF-040-A
+    if UI.slotChoice then UI.slotChoice.value = nil; UI.slotChoice.refreshText() end
+    if UI.statChoice then UI.statChoice.value = nil; UI.statChoice.refreshText() end
     state.group = nil
     if groupButton then groupButton.value = nil end
     state.filter.classes = nil
@@ -2091,6 +2132,16 @@ local function build(p)
     classButton.gfParent = p
     classButton.refreshText()
     UI.classLabel, UI.classButton = classLabel, classButton
+    -- GF-040-A: 部位 and 屬性 on the tab row (UI.ATTR_X).
+    local R, AX, BY = ns.Recipes, UI.ATTR_X, UI.BAR_Y
+    UI.slotLabel = label(p, R.ATTR_LABEL.slot, ns.FIELD_FONT)
+    UI.slotLabel:SetPoint("TOPLEFT", p, "TOPLEFT", AX.slotLabel, BY - 6)
+    UI.slotChoice = ns.choiceButton(p, UI.ATTR_W, AX.slot, BY, function() return R.attrOptions("slot") end,
+        function(v) UI.setAttr("slot", v) end, R.ATTR_ALL)
+    UI.statLabel = label(p, R.ATTR_LABEL.stat, ns.FIELD_FONT)
+    UI.statLabel:SetPoint("TOPLEFT", p, "TOPLEFT", AX.statLabel, BY - 6)
+    UI.statChoice = ns.choiceButton(p, UI.ATTR_W, AX.stat, BY, function() return R.attrOptions("stat") end,
+        function(v) UI.setAttr("stat", v) end, R.ATTR_ALL)
     -- The list's column header: a faint bar, gold names; the quantity right-aligned.
     header = CreateFrame("Frame", nil, p)
     header:SetPoint("TOPLEFT", p, "TOPLEFT", UI.LIST_X, UI.HEAD_Y)

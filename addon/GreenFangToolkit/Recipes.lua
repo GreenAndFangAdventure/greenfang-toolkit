@@ -873,6 +873,92 @@ function Recipes.resetUse() -- tests
     askWindow.at, askWindow.n = 0, 0
 end
 
+---------------------------------------------------------------------------
+-- GF-040-A (owner 2026-12-12: 「物品屬性沒有可選與篩選」, both pages): 部位 and
+-- 屬性 menus. The same concepts and item check as 用途搜尋 (USE_WORDS,
+-- itemFacts): a menu choice is one concept. Used here (the crafted item; the
+-- recipe's own name counts too, as in 用途搜尋) and by 調貨看板 (SupplyUI:
+-- the listed item only). Screen state only: 「全部」 is no filter.
+---------------------------------------------------------------------------
+
+-- The menus' items (concept keys of USE_WORDS) and their words.
+Recipes.ATTR_MENU = {
+    slot = { { "head", "頭部" }, { "neck", "頸部" }, { "shoulder", "肩部" }, { "back", "背部" }, { "chest", "胸部" },
+        { "shirt", "襯衣" }, { "wrist", "手腕" }, { "hand", "手部" }, { "waist", "腰部" }, { "legs", "腿部" },
+        { "feet", "腳部" }, { "finger", "戒指" }, { "trinket", "飾品" }, { "shield", "盾牌" }, { "twohand", "雙手武器" },
+        { "offhand", "副手" }, { "weapon", "武器" }, { "ranged", "遠程" } },
+    stat = { { "str", "力量" }, { "agi", "敏捷" }, { "sta", "耐力" }, { "int", "智力" }, { "spi", "精神" },
+        { "armor", "護甲" }, { "ap", "攻擊強度" }, { "fire", "火焰抗性" }, { "nature", "自然抗性" },
+        { "frost", "冰霜抗性" }, { "shadow", "暗影抗性" }, { "arcane", "秘法抗性" } },
+}
+Recipes.ATTR_ALL = "全部"
+Recipes.ATTR_LABEL = { slot = "部位", stat = "屬性" }
+-- The concept of a USE_WORDS key (nil: unknown key).
+function Recipes.concept(key)
+    if not key then return nil end
+    wordList() -- makes invSet
+    for _, c in ipairs(Recipes.USE_WORDS) do if c.key == key then return c end end
+    return nil
+end
+-- The choices of a menu: 全部 (nil) first.
+local attrOptions = {}
+function Recipes.attrOptions(kind)
+    if attrOptions[kind] then return attrOptions[kind] end
+    local list = { { value = nil, text = Recipes.ATTR_ALL } }
+    for _, e in ipairs(Recipes.ATTR_MENU[kind] or {}) do list[#list + 1] = { value = e[1], text = e[2] } end
+    attrOptions[kind] = list
+    return list
+end
+-- The chosen concepts (slot first), or nil when both are 全部.
+function Recipes.attrConcepts(slot, stat)
+    local list = {}
+    local a, b = Recipes.concept(slot), Recipes.concept(stat)
+    if a then list[#list + 1] = a end
+    if b then list[#list + 1] = b end
+    return #list > 0 and list or nil
+end
+-- Does an item fit a concept? true / false, or nil while the client does not
+-- know the item yet (it is asked for: Recipes.itemFacts).
+function Recipes.itemFits(item, c)
+    local facts = Recipes.itemFacts(item)
+    if c.inv then
+        if facts.loc == nil then return nil end
+        return c.invSet[facts.loc] == true
+    end
+    if facts.loc == "" then return false end -- not something worn (材料, 藥水): no stats
+    local stats = facts.stats
+    if not stats then return nil end
+    for _, k in ipairs(c.stat) do
+        if (tonumber(stats[k]) or 0) > 0 then return true end
+    end
+    return false
+end
+-- An item and every concept: true / false / nil (not known yet).
+function Recipes.itemFitsAll(item, concepts)
+    if not concepts then return true end
+    if not item then return false end
+    local unknown = false
+    for _, c in ipairs(concepts) do
+        local v = Recipes.itemFits(item, c)
+        if v == false then return false end
+        if v == nil then unknown = true end
+    end
+    if unknown then return nil end
+    return true
+end
+-- The rows whose crafted item fits the menus (the recipe's name counts too,
+-- as in 用途搜尋). A row whose item is not known yet is left out; it comes
+-- back when the item arrives (Recipes.useItemArrived draws the page again).
+function Recipes.applyAttr(rows, slot, stat)
+    local cs = Recipes.attrConcepts(slot, stat)
+    if not cs then return rows end
+    local out = {}
+    for _, r in ipairs(rows) do
+        if Recipes.usageMatch(r.id, r.name, cs) then out[#out + 1] = r end
+    end
+    return out
+end
+
 -- 個人最愛 ------------------------------------------------------------------
 Recipes.FAV_UNDO = 5
 Recipes.STAR = "Interface\\TargetingFrame\\UI-RaidTargetingIcon_1"
@@ -1762,6 +1848,8 @@ function Recipes.refresh()
     -- GF-035-H: the crafters outside the guild (switch on; 只看公會／全部／只看外面).
     local XR = ns.XgRecipes
     if XR then rows = XR.mergeRows(rows, chosen, current.query, opts, current.guid) end
+    -- GF-040-A: 部位／屬性 (全部 = no filter).
+    rows = Recipes.applyAttr(rows, current.slot, current.stat)
     -- GF-036-A: starred first; 只看最愛 (nothing starred and the box off: unchanged).
     rows = Recipes.applyFav(rows, current.favOnly)
     Recipes.syncScope()
@@ -1770,7 +1858,7 @@ function Recipes.refresh()
     content:SetHeight(math.max(1, #rows * ROW_HEIGHT))
     Recipes.layoutRows()
     local filtered = current.query ~= "" or current.online or opts.who ~= nil or current.active or current.fee ~= nil
-        or current.favOnly
+        or current.favOnly or current.slot ~= nil or current.stat ~= nil
     if #skills == 0 then
         setEmpty(Recipes.EMPTY_TEXT.none)
     elseif #chosen == 0 then
@@ -1791,6 +1879,7 @@ function Recipes.refresh()
         else
             Recipes.unrecordedLine:SetText(""); Recipes.unrecordedLine:Hide(); Recipes.openButton:Hide()
         end
+        Recipes.placeList(#missing > 0)
     end
     if current.guid then
         local name
@@ -1816,6 +1905,16 @@ function Recipes.show(guid, skill)
     if skill and Recipes.skillChoice then Recipes.skillChoice.selected = { [skill] = true } end
     Recipes.refresh()
 end
+
+-- GF-040-A: set 部位 / 屬性 (nil = 全部; an unknown key = 全部), as the menus do.
+function Recipes.setAttr(slot, stat)
+    current.slot = Recipes.concept(slot) and slot or nil
+    current.stat = Recipes.concept(stat) and stat or nil
+    if Recipes.slotChoice then Recipes.slotChoice.value = current.slot; Recipes.slotChoice.refreshText() end
+    if Recipes.statChoice then Recipes.statChoice.value = current.stat; Recipes.statChoice.refreshText() end
+    Recipes.refresh()
+end
+function Recipes.attrState() return current.slot, current.stat end
 
 -- GF-UI-S (owner 2026-11-28): 製作委託's ＋下單 comes here (the 選配方 window is
 -- gone): every member's recipes, the other filters as they were, the cursor in 搜尋.
@@ -1850,6 +1949,12 @@ local FILTER_Y2 = FILTER_Y - 38
 -- further (room for 4 characters); check boxes at the column's x.
 Recipes.COLS, Recipes.CONTROL_DX = { 22, 272, 522, 772 }, 80
 Recipes.CRAFTER_W = 130
+-- GF-040-A: 部位／屬性 in column 4 of the second line, each a 2-character field
+-- name (labelWidth 40) and a 100 px choice; ends at 1072, inside the pane's 1076.
+Recipes.ATTR_W = 100
+Recipes.ATTR_X = { slotLabel = 772, slot = 816, statLabel = 928, stat = 972 }
+-- 「…還沒記到配方」 under the list: the list ends UNRECORDED_ROOM higher while it shows.
+Recipes.LIST_BOTTOM, Recipes.UNRECORDED_ROOM, Recipes.UNRECORDED_Y = 24, 36, -636
 
 ---------------------------------------------------------------------------
 -- GF-006-H (owner 0.16.36: 「讓右邊有一個細節窗 點選時，不在用子視窗，而是為有
@@ -2490,6 +2595,23 @@ function Recipes.fillDetail()
     if RL and RL.canFind(data) then f.pattern:Show() else f.pattern:Hide() end
 end
 
+-- The list's scroll frame: from under the header to LIST_BOTTOM (and a line
+-- higher while 「…還沒記到配方」 shows under it). Redraws the rows when it moved.
+function Recipes.placeList(short)
+    if not scroll then return false end
+    short = short and true or false
+    if scroll.gfShort == short then return false end
+    scroll.gfShort = short
+    local p = scroll.gfParent
+    scroll:ClearAllPoints()
+    scroll:SetPoint("TOPLEFT", 20, -144)
+    -- GF-006-H: the list ends at 20 + ROW_WIDTH; its scroll bar sits after it, before the pane.
+    scroll:SetPoint("BOTTOMRIGHT", p, "BOTTOMLEFT", 20 + Recipes.ROW_WIDTH,
+        Recipes.LIST_BOTTOM + (short and Recipes.UNRECORDED_ROOM or 0))
+    if panel then Recipes.layoutRows() end
+    return true
+end
+
 local function build(p)
     local C, DX = Recipes.COLS, Recipes.CONTROL_DX
     label(p, "搜尋", C[1])
@@ -2562,9 +2684,18 @@ local function build(p)
     clearFilter:SetPoint("TOPLEFT", p, "TOPLEFT", 960, FILTER_Y - 1)
     clearFilter:Hide()
     Recipes.clearFilterButton = clearFilter
-    -- GF-001-D16: 「製皮還沒記到配方」 and 「打開專業」 on the second filter line.
+    -- GF-040-A: 部位 and 屬性 in the fourth column of the second line (under 工匠).
+    local AX, AW = Recipes.ATTR_X, Recipes.ATTR_W
+    Recipes.slotLabel = label(p, Recipes.ATTR_LABEL.slot, AX.slotLabel, FILTER_Y2)
+    Recipes.slotChoice = ns.choiceButton(p, AW, AX.slot, FILTER_Y2, function() return Recipes.attrOptions("slot") end,
+        function(v) current.slot = v; Recipes.refresh() end, Recipes.ATTR_ALL)
+    Recipes.statLabel = label(p, Recipes.ATTR_LABEL.stat, AX.statLabel, FILTER_Y2)
+    Recipes.statChoice = ns.choiceButton(p, AW, AX.stat, FILTER_Y2, function() return Recipes.attrOptions("stat") end,
+        function(v) current.stat = v; Recipes.refresh() end, Recipes.ATTR_ALL)
+    -- GF-001-D16: 「製皮還沒記到配方」 and 「打開專業」; GF-040-A: under the list
+    -- (was the fourth column of the second line), the list a line shorter while shown.
     Recipes.unrecordedLine = ns.freeText(p:CreateFontString(nil, "ARTWORK", ns.FIELD_FONT))
-    Recipes.unrecordedLine:SetPoint("TOPLEFT", p, "TOPLEFT", C[4], FILTER_Y2 - 6)
+    Recipes.unrecordedLine:SetPoint("TOPLEFT", p, "TOPLEFT", C[1], Recipes.UNRECORDED_Y)
     ns.setTextColor(Recipes.unrecordedLine, "warn")
     Recipes.unrecordedLine:Hide()
     Recipes.openButton = ns.OrdersUI.textButton(p, Recipes.OPEN_TEXT, function() Recipes.openUnrecorded() end)
@@ -2579,9 +2710,8 @@ local function build(p)
         fs:SetText(h[1])
     end
     scroll = ns.createFrame("ScrollFrame", nil, p, "UIPanelScrollFrameTemplate")
-    scroll:SetPoint("TOPLEFT", 20, -144)
-    -- GF-006-H: the list ends at 20 + ROW_WIDTH; its scroll bar sits after it, before the pane.
-    scroll:SetPoint("BOTTOMRIGHT", p, "BOTTOMLEFT", 20 + Recipes.ROW_WIDTH, 24)
+    scroll.gfParent = p
+    Recipes.placeList(false)
     content = CreateFrame("Frame", nil, scroll)
     content:SetSize(Recipes.ROW_WIDTH, 1)
     scroll:SetScrollChild(content)
