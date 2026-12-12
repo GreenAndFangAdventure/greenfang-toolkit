@@ -57,7 +57,7 @@ H.TEXT = {
     -- 委託業務｜製作委託
     orders_new = { "＋下單", "請公會工匠幫你做東西：按了切到「工匠配方」，在要的配方那列按「下單」，再填數量和下單價格送出。" },
     orders_services = { "我的服務", "設定你接哪些專業的委託、工錢多少。" },
-    orders_prof = { "接單設定", "你會的專業：點圖示切換接單或不接，按「工錢」設定收多少、含不含材料。" },
+    orders_prof = { "接單設定", "你會的專業：點圖示切換接單或不接，按「工錢」設定收多少、含不含材料。盜賊的開鎖、法師的解讀卷軸也在這裡，和專業一樣設定。" }, -- GF-041-A
     orders_list = { "委託清單", "你下的單和別人交給你的單都在這裡；每一列右邊是能做的下一步。工匠可以按「修改」提出改價格或材料，下單人按「看修改」回覆；點對方的名字（後面有對話圖示）是「密語」。" },
     orders_others = { "別人的單", "勾起來，清單最下面多列出其他會友之間的委託，只能看、不能操作；點名字可以密語下單人或工匠。沒公開金額的單寫「不公開」，只有下單人、工匠和會做這個配方的人看得到金額。" },
     orders_history = { "歷史", "看已經結束的委託。" },
@@ -69,11 +69,13 @@ H.TEXT = {
     -- 0.16.55 (GF-036-A): 個人最愛.
     recipes_favOnly = { "只看最愛", "只列出你加了星星的配方和有星工匠會做的配方，有星的也排在前面；配方在細節右上點星星，工匠點名字旁的星星（一顆、兩顆、取消）。星星只存在這台電腦，別人看不到。" },
     recipes_favClear = { "清除最愛", "清掉全部星星；5 秒內按「復原」可以拿回來。" },
-    recipes_skill = { "專業", "只看某些專業的配方，可以複選。" },
+    recipes_skill = { "專業", "只看某些專業的配方，可以複選。最後的「盜賊開鎖」「法師解讀」是職業技能：會的人自動列出（名字後面是技能點，「約」是照等級估的），不用材料也能下單。" }, -- GF-041-A
     recipes_who = { "會做的人", "依會做的人篩選，例如只看在公會裡有人會的。" },
     recipes_online = { "只看在線", "只列出現在有人在線上能做的配方。" },
     recipes_active = { "接單中", "只看有工匠開放接單的配方。" },
     recipes_fee = { "工錢", "依工錢篩選，例如只看免費的。" },
+    recipes_slot = { "部位", "只看做出來的東西是這個部位的配方，例如手部、胸部。選回「全部」就不篩。" }, -- GF-040-A
+    recipes_stat = { "屬性", "只看做出來的東西有這個屬性的配方，例如敏捷、耐力；和部位可以一起選。有些物品資料要等遊戲載入，過一下會自己補上。" }, -- GF-040-A
     recipes_crafter = { "工匠", "只看某位工匠會做的配方；接單中（前面有錘子）和在線的排前面，人多時用滾輪捲動，或在搜尋打名字比較快。選了再按「下單」會直接指定他。" },
     recipes_list = { "配方清單", "公會裡有人會做的配方、第一位會做的人（等 N 人＝共幾人）、工錢；滑鼠移上去在視窗旁邊看配方的基本說明，點一列在右邊看細節。按列上的「下單」直接下單（在搜尋按 Enter＝第一列下單）。" },
     recipes_detail = { "細節", "點左邊一列，這裡顯示那個配方的材料（背包有幾個）、遊戲的說明；滑鼠移到成品或材料的圖示上看物品說明。" },
@@ -108,6 +110,8 @@ H.TEXT = {
     supply_scope = { "範圍", "只看你缺的、你可能有多的，或和你有關的。" },
     supply_group = { "收集組", "只看某一組收集規則（例如某個任務線）要的物品。關掉「自動集料」也能用；按鈕灰的時候是公會還沒有啟用的收集規則。" },
     supply_class = { "類別", "只看某些種類的物品，可以複選。" },
+    supply_slot = { "部位", "只看這個部位的裝備，材料、藥水這類不是穿戴的東西會先不列。選回「全部」就都回來。" }, -- GF-040-A
+    supply_stat = { "屬性", "只看有這個屬性的裝備，例如敏捷、耐力；和部位可以一起選。有些物品資料要等遊戲載入，過一下會自己補上。" }, -- GF-040-A
     supply_detail_contact = { "聯絡", "密語這一位；臨時黑箱那一列會先讓你選要找哪位保管人。" },
     supply_detail_ask = { "申領", "向臨時黑箱的保管人申請這個物品（和臨時黑箱頁的「申領」一樣），按鈕灰的時候滑鼠移上去會寫原因。送出後到「臨時黑箱」的「申領」看進度，還沒交付前可以按「取消」。" },
     supply_list = { "物品清單", "每一列寫出誰徵求、誰供應、臨時黑箱有幾個可申領、交易條件；點一列會在工具箱右邊開「細項」小視窗，列出每一位和「聯絡」，你自己的刊登可以在那裡修改、續期或結束；臨時黑箱那一列下面會寫出保管人寫的備註、可申領幾個、誰保管。" },
@@ -377,6 +381,8 @@ H.register("recipes", {
     { key = "recipes_online", get = function() return withLabel(ns.Recipes.onlineCheck) end },
     { key = "recipes_active", get = function() return withLabel(ns.Recipes.activeCheck) end },
     { key = "recipes_fee", get = function() return ns.Recipes.feeChoice end },
+    { key = "recipes_slot", get = function() return { ns.Recipes.slotLabel, ns.Recipes.slotChoice } end }, -- GF-040-A
+    { key = "recipes_stat", get = function() return { ns.Recipes.statLabel, ns.Recipes.statChoice } end }, -- GF-040-A
     { key = "recipes_crafter", get = function() return ns.Recipes.crafterChoice end },
     { key = "recipes_favOnly", get = function() return withLabel(ns.Recipes.favCheck) end }, -- 0.16.55 (GF-036-A)
     { key = "recipes_favClear", get = function() local b = ns.Recipes.favClear; return b and b:IsShown() and b or nil end },
@@ -448,6 +454,8 @@ H.register("supply", {
     { key = "supply_scope", get = function() return { ns.SupplyUI.scopeLabel, ns.SupplyUI.scopeDrop } end },
     { key = "supply_group", get = function() return { ns.SupplyUI.groupLabel, ns.SupplyUI.groupButton } end },
     { key = "supply_class", get = function() return { ns.SupplyUI.classLabel, ns.SupplyUI.classButton } end },
+    { key = "supply_slot", get = function() return { ns.SupplyUI.slotLabel, ns.SupplyUI.slotChoice } end }, -- GF-040-A
+    { key = "supply_stat", get = function() return { ns.SupplyUI.statLabel, ns.SupplyUI.statChoice } end }, -- GF-040-A
     { key = "supply_list", area = function()
         local U = ns.SupplyUI
         return panel(U.ID), U.LIST_X, U.HEAD_Y, U.listWidth(), U.HEAD_Y - U.TOP + U.ROWS * U.ROW_H

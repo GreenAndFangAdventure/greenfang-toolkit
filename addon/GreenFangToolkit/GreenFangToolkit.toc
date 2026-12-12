@@ -2,7 +2,7 @@
 ## Title: 爐邊的綠皮箱
 ## Notes: 公會工具箱｜公會名冊、製作委託、調貨所、臨時倉庫、睡袋路線
 ## Author: GreenAndFangAdventure
-## Version: 0.16.58
+## Version: 0.16.59
 ## IconTexture: Interface\Icons\INV_Misc_Wrench_01
 ## SavedVariables: GreenFangToolkitDB
 ## OptionalDeps: GFGuildRoster
@@ -84,3 +84,4 @@ RecipeListData.lua
 XgRecipes.lua
 Everyone.lua
 Layer.lua
+ClassServices.lua
