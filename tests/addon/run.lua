@@ -5326,9 +5326,52 @@ assert(loadfile(ROOT .. "/tests/addon/gf038a_tests.lua"))()({ test = test, eq = 
 assert(loadfile(ROOT .. "/tests/addon/gf041a_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow, ADDON_DIR = ADDON_DIR, shareLogin = shareLogin, shareFrom = shareFrom, PEER = PEER, A_PEER = A_PEER, A_THIRD = A_THIRD }) -- GF-041-A: 職業技能服務（盜賊開鎖、法師解讀）
 assert(loadfile(ROOT .. "/tests/addon/gf042a_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow, ADDON_DIR = ADDON_DIR, shareLogin = shareLogin, shareFrom = shareFrom, PEER = PEER, A_PEER = A_PEER, A_THIRD = A_THIRD }) -- GF-042-A: 法師傳送門、術士召喚
 
+-- GF-043-A: every test starts from the globals as they are here. A test that
+-- sets a global (WorldMapFrame, a named frame, a stub API) no longer leaves it
+-- for the next ones: before, each later login hooked a frame left by an earlier
+-- test (WorldMapFrame:HookScript("OnShow", ...)), chaining every old copy of
+-- the AddOn to it, and the whole run grew to ~15 GB. Raw reads and writes, so
+-- the Forever profile's _G metatable (mock.lua) is not involved.
+-- The mock's own API (what wow.installGlobals sets: CreateFrame, UIParent,
+-- C_Timer, print ...) still carries over as before: a few tests load the AddOn
+-- without a wow.reset of their own and use the one the test before them made.
+-- GF_TEST_KEEP_GLOBALS=1: the old way (every global carries over).
+-- GF_TEST_MEM=N: print the Lua memory every N tests.
+local keepGlobals = os.getenv("GF_TEST_KEEP_GLOBALS") == "1"
+local memEvery = tonumber(os.getenv("GF_TEST_MEM") or "")
+local baseGlobals, mockKeys = {}, {}
+for k, v in next, _G do baseGlobals[k] = v end
+if not keepGlobals then
+    local plainInstall = wow.installGlobals
+    wow.installGlobals = function(...)
+        local before = {}
+        for k, v in next, _G do before[k] = v end
+        local r = { plainInstall(...) }
+        for k, v in next, _G do if before[k] ~= v then mockKeys[k] = true end end
+        for k in next, before do if rawget(_G, k) == nil then mockKeys[k] = true end end
+        return unpack(r)
+    end
+end
+local function restoreGlobals()
+    local extra = {}
+    for k in next, _G do
+        if baseGlobals[k] == nil and not mockKeys[k] then extra[#extra + 1] = k end
+    end
+    for _, k in ipairs(extra) do rawset(_G, k, nil) end
+    for k, v in next, baseGlobals do
+        if not mockKeys[k] and rawget(_G, k) ~= v then rawset(_G, k, v) end
+    end
+end
+
 local passed = 0
-for _, t in ipairs(tests) do
+for i, t in ipairs(tests) do
     local okRun, err = pcall(t.fn)
+    if not keepGlobals then restoreGlobals() end
+    if memEvery and memEvery > 0 and i % memEvery == 0 then
+        local before = collectgarbage("count")
+        collectgarbage("collect")
+        realPrint(string.format("mem  %d: %.0f KB, %.0f KB after a full collect", i, before, collectgarbage("count")))
+    end
     if okRun then
         passed = passed + 1
         realPrint("ok   " .. t.name)
