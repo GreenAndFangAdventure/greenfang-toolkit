@@ -800,11 +800,19 @@ Orders.DEST_MAX = 45 -- bytes, about 15 Chinese characters
 function Orders.cleanDest(s) return ns.cleanText(str(s), Orders.DEST_MAX) end
 
 function Orders.place(o)
-    -- GF-042-A: a class service is ordered inside the guild only (its makers
+    -- GF-042-A: a class service was ordered inside the guild only (its makers
     -- are shared on GFTKS, which never leaves the guild; notes §6).
+    -- GF-044-A (owner 2026-12-13): an order to the whole guild may also go to
+    -- anyone (不限定): the crafter outside checks for himself (Orders.canMake).
+    -- Still never to a named crafter outside (nobody outside shares services).
     local CS = ns.ClassServices
     local service = CS and CS.isSkill(o.skill) or false
-    if service and (o.xgTo or (o.scope == "x" and ns.guildState() == "none")) then return nil, "guild-only" end
+    if service and o.xgTo then return nil, "guild-only" end
+    -- GF-044-A: 要召到哪 that leaves the guild passes the notes' filter (cross-guild §10.3).
+    if service and Orders.cleanDest(o.dest) ~= "" and o.scope == "x" and (Orders.xgOn() or ns.guildState() == "none") then
+        local XG = ns.CrossGuild
+        if XG and not XG.noteCheck(Orders.cleanDest(o.dest)) then return nil, "dest-blocked" end
+    end
     -- GF-035-E: an order to a crafter outside the guild, or any order without a
     -- guild, lives in db.xg (never in the guild's ledger).
     if o.xgTo or (o.scope == "x" and ns.guildState() == "none") then return Orders.xgPlace(o) end
@@ -831,7 +839,7 @@ function Orders.place(o)
     -- GF-035-E (contract §3): 不限定 = the string field xg on W (older
     -- versions keep it as an unknown key). Only an order to the whole guild:
     -- an order to a named member never leaves the guild.
-    if o.scope == "x" and e.cf == "*" and Orders.xgOn() and not service then e.xg = "1" end
+    if o.scope == "x" and e.cf == "*" and Orders.xgOn() then e.xg = "1" end -- GF-044-A: services too
     if service then
         local dest = Orders.cleanDest(o.dest)
         if dest ~= "" then e.ds = dest end
@@ -2288,7 +2296,8 @@ end
 -- The O item (contract §6.3; X0 notes §2.1: XG.esc on every value)
 ---------------------------------------------------------------------------
 
-Orders.XG_ITEM_KEYS = { "id", "cr", "rc", "it", "sk", "q", "pr", "m", "cf", "st", "sa", "rt", "gt", "tk", "ts" }
+Orders.XG_ITEM_KEYS = { "id", "cr", "rc", "it", "sk", "q", "pr", "m", "cf", "st", "sa", "rt", "gt", "tk", "ts",
+    "ds" } -- GF-044-A: 要召到哪 of a service order (older versions keep it as an unknown key)
 local ITEM_NUM = { cr = true, rc = true, it = true, sk = true, q = true, pr = true, sa = true, rt = true, gt = true, ts = true }
 local ITEM_ST = { o = true, x = true, d = true, r = true, p = true }
 
@@ -2444,10 +2453,16 @@ function Orders.xgCrafterViews()
                 local w = { id = f.id, src = "g", cr = f.cr, rc = f.rc, it = f.it, sk = f.sk, q = f.q,
                     pr = f.pr, fe = f.pr, pp = f.pr and "1" or nil, m = f.m, cf = named and f.cf or "*",
                     st = f.st or "o", sa = f.sa, rt = f.rt, gt = f.gt }
+                -- GF-044-A: 要召到哪 from outside passes the notes' filter; a blocked one hides the order.
+                local blocked = false
+                if f.ds ~= nil and f.ds ~= "" then
+                    local ds = XG.note(f.ds)
+                    if ds then w.ds = ds ~= "" and Orders.cleanDest(ds) or nil else blocked = true end
+                end
                 local jobs = {}
                 if type(wrap) == "table" and type(wrap.j) == "table" then jobs[myKey] = wrap.j end
-                local v = Orders.view(w, jobs, author)
-                if named or jobs[myKey] or Orders.canMake(v, myGuid) then
+                local v = not blocked and Orders.view(w, jobs, author) or nil
+                if v and (named or jobs[myKey] or Orders.canMake(v, myGuid)) then
                     v.xg, v.xgAuthor = true, author
                     v.xgRelayed, v.xgBy = it.relayed == true, it.by
                     v.xgCustomerKey, v.xgCrafterKey = author, v.crafter
@@ -2487,6 +2502,13 @@ function Orders.xgItemOf(e, v)
     if e.m == "" then f.m = nil end
     if e.pp == "1" then f.pr = e.pr or e.fe end -- 出價 only when 公開金額
     if e.cf and e.cf ~= "*" then f.cf = e.cf end
+    -- GF-044-A: 要召到哪, only on a service order and only when it passes the notes' filter.
+    local CS = ns.ClassServices
+    if e.ds and CS and CS.isSkill(e.sk) then
+        local XG = XGc()
+        local ds = XG and XG.noteCheck(e.ds) or nil
+        if ds and ds ~= "" then f.ds = ds end
+    end
     if v and v.crafter then
         if isOutside(v.crafter) then
             f.tk = v.crafter
@@ -2551,6 +2573,11 @@ function Orders.xgParse(s, msg)
     if f.m and (#f.m > 200 or not f.m:match("^[%d%*%+]*$")) then return nil end
     if f.cf and (f.cf == "" or #f.cf > 120) then f.cf = nil end
     if f.tk and #f.tk > 120 then f.tk = nil end
+    -- GF-044-A: 要召到哪 (a service order only; at most the sender's limit).
+    if f.ds ~= nil then
+        local CS = ns.ClassServices
+        if not (CS and CS.isSkill(f.sk)) or #f.ds > Orders.DEST_MAX then f.ds = nil end
+    end
     return f.id, f
 end
 
@@ -2670,6 +2697,12 @@ function Orders.xgPlace(o)
     }
     if e.m == "" then e.m = nil end
     Orders.priceFields(e, o)
+    -- GF-044-A: 要召到哪 on a service order (Orders.place checked it).
+    local CS = ns.ClassServices
+    if CS and CS.isSkill(o.skill) then
+        local dest = Orders.cleanDest(o.dest)
+        if dest ~= "" then e.ds = dest end
+    end
     x.own.O[e.id] = e
     if to then
         e.pa = t
