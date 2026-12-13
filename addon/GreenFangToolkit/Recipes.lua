@@ -1548,6 +1548,7 @@ end
 -- GF-UI-B: in the order test mode (同步與診斷 → 測試) my own recipe can be ordered too.
 function Recipes.rowAction(data)
     if not data then return nil end
+    if data.unclaimed then return "order" end -- GF-044-A: nobody shares it: an order to the whole guild
     for _, m in ipairs(data.crafters or {}) do if not m.self then return "order" end end
     if data.mine and ns.Orders and ns.Orders.testOn() then return "order" end
     if data.mine then return "fee" end
@@ -1640,6 +1641,13 @@ function Recipes.pageSkills(index)
             for _, s in ipairs(extra) do all[s] = true end
             skills = Recipes.professionsInIndex(all)
         end
+    end
+    -- GF-044-A: 全部: every profession with a list and every class service too.
+    if not current.guid and current.all then
+        local all = {}
+        for _, s in ipairs(skills) do all[s] = true end
+        for _, s in ipairs(Recipes.allSkills()) do all[s] = true end
+        skills = Recipes.professionsInIndex(all)
     end
     if not current.guid then return skills end
     local mine = {}
@@ -1773,6 +1781,10 @@ function Recipes.layoutRows()
                 local fee, withMats = Recipes.rowFee(data)
                 ns.OrdersUI.showFee(row.feeTex, row.fee, fee)
                 row.fee:SetText(ns.OrdersUI.feeText(fee, withMats == true))
+                if data.unclaimed then -- GF-044-A: 「還沒人登記」, no fee
+                    row.who:SetText(Recipes.ALL_TEXT.nobody); row.who:SetTextColor(0.6, 0.6, 0.6)
+                    row.feeTex:Hide(); row.fee:SetText("")
+                end
                 local action = Recipes.rowAction(data)
                 if action then
                     row.order:SetText(action == "order" and "下單" or "我的工錢")
@@ -1871,6 +1883,8 @@ function Recipes.refresh()
     rows = Recipes.applyAttr(rows, current.slot, current.stat)
     -- GF-036-A: starred first; 只看最愛 (nothing starred and the box off: unchanged).
     rows = Recipes.applyFav(rows, current.favOnly)
+    -- GF-044-A: 全部, or a search: the recipes and services nobody shares, after the others.
+    rows = Recipes.withUnclaimed(index, rows, opts)
     Recipes.syncScope()
     Recipes.syncFav()
     shownRows = rows
@@ -1878,7 +1892,9 @@ function Recipes.refresh()
     Recipes.layoutRows()
     local filtered = current.query ~= "" or current.online or opts.who ~= nil or current.active or current.fee ~= nil
         or current.favOnly or current.slot ~= nil or current.stat ~= nil
-    if #skills == 0 then
+    if #rows > 0 then
+        setEmpty("") -- GF-044-A: rows nobody shares, on a page with no profession shared
+    elseif #skills == 0 then
         setEmpty(Recipes.EMPTY_TEXT.none)
     elseif #chosen == 0 then
         setEmpty(Recipes.EMPTY_TEXT.noSkill, ns.RECIPE_ICON or "Interface\\Icons\\INV_Scroll_04")
@@ -1908,7 +1924,7 @@ function Recipes.refresh()
         -- GF-006-E: the 工匠 drop-down shows the name (and has 全部); the
         -- line keeps the count (was 「只看：名字」 and a 「全部」 button).
     end
-    filterLine:SetText(#chosen > 0 and string.format("%d 個配方", #rows) or "")
+    filterLine:SetText((#chosen > 0 or #rows > 0) and string.format("%d 個配方", #rows) or "")
     clearFilter:Hide()
     Recipes.syncDetail()
 end
@@ -1950,6 +1966,306 @@ function Recipes.orderFirst()
         if Recipes.rowAction(data) == "order" then return Recipes.pressOrder({ data = data }) end
     end
     return nil
+end
+
+---------------------------------------------------------------------------
+-- GF-044-A (owner 2026-12-13: 「下單的部分，因為可以用不指定的訂單（公會或公共），
+-- 所以不應該是只有在已知配方中選擇，包含職業服務也是一樣」): recipes and class
+-- services nobody in the guild has shared can be ordered too, as an order
+-- to the whole guild (不指定; 不限定 too while the cross-guild switch is on).
+--   * 「有人會做／全部」 on the list's header line (default 有人會做: the page
+--     as in 0.16.60). 全部 adds every recipe of RecipeListData and every class
+--     service (portals of my own faction) nobody shares, after the others.
+--   * A search always looks through them all (the ones nobody shares after
+--     the others); with 有人會做 nothing changes while the box is empty.
+--   * An item dragged onto 搜尋, or an item / recipe link put into it: the
+--     recipes that make that item (the crafted item from GetRecipeSchematic,
+--     Recipes.product, looked up the first time it is asked), or that recipe
+--     (also one not on the list, 清單外).
+-- Nothing of this runs while the list is 有人會做 and the box is empty: the
+-- default page builds its index as before (GF-001-D14).
+---------------------------------------------------------------------------
+
+Recipes.ALL_TEXT = {
+    mine = "有人會做", all = "全部", nobody = "還沒人登記",
+    pick = "還沒人登記會做：下單是不指定的公會單",
+}
+Recipes.ALL_OPTIONS = { { value = nil, text = Recipes.ALL_TEXT.mine }, { value = "all", text = Recipes.ALL_TEXT.all } }
+-- On the list's header line, after 工錢 (x 422) and before 來源 (from x 562).
+Recipes.ALL_X, Recipes.ALL_W, Recipes.ALL_Y = 466, 92, -113
+
+function Recipes.allOn() return current.all == true end
+function Recipes.setAll(on)
+    current.all = on and true or nil
+    if Recipes.allChoice then Recipes.allChoice.value = current.all and "all" or nil; Recipes.allChoice.refreshText() end
+    Recipes.refresh()
+    return current.all == true
+end
+
+-- Every profession with a fixed recipe list, then the class services.
+function Recipes.allSkills()
+    local set = {}
+    local RL = ns.RecipeList
+    for _, s in ipairs(RL and RL.skills() or {}) do set[s] = true end
+    local CS = ns.ClassServices
+    for _, s in ipairs(CS and CS.SKILL_ORDER or {}) do set[s] = true end
+    return Recipes.professionsInIndex(set)
+end
+
+-- Every recipe of a profession (the fixed list), or every service of a class
+-- service "profession" (portals: only my faction's; every one when unknown).
+function Recipes.allIdsOf(skill)
+    local CS = ns.ClassServices
+    if CS and CS.isSkill(skill) then
+        local mine = CS.myFaction()
+        local out = {}
+        for _, id in ipairs(CS.ids(skill)) do
+            local s = CS.get(id)
+            if not (mine and s.faction and s.faction ~= mine) then out[#out + 1] = id end
+        end
+        return out
+    end
+    local D = ns.RecipeListData
+    return (D and D.lists and D.lists[skill]) or {}
+end
+
+-- The rows nobody in the guild shares are added only with no filter about
+-- crafters (只看在線, 接單中, 工錢, 會做的人 我／別人, 工匠, 只看外面).
+function Recipes.unclaimedWanted(opts)
+    if not (current.all or current.query ~= "" or current.item or current.link) then return false end
+    opts = opts or {}
+    if current.guid or opts.online or opts.active or opts.fee ~= nil or opts.who ~= nil then return false end
+    local XR = ns.XgRecipes
+    if XR and XR.enabled() and XR.scope() == "x" then return false end
+    return true
+end
+
+-- Item and recipe links in 搜尋 --------------------------------------------
+-- A recipe link: |Henchant:id| (the trade skill window), |Hspell:id| or |Htrade:...:id|.
+function Recipes.recipeFromText(text)
+    text = str(text)
+    local id = text:match("|Henchant:(%d+)") or text:match("|Hspell:(%d+)") or text:match("|Htrade:[^:|]*:(%d+)")
+    id = tonumber(id)
+    if id and id > 0 then return id end
+    return nil
+end
+function Recipes.itemFromText(text)
+    local id = tonumber(str(text):match("|Hitem:(%d+)"))
+    if id and id > 0 then return id end
+    return nil
+end
+
+-- The profession of a recipe: the client's word, the fixed list, the guild's index, a class service.
+function Recipes.skillForRecipe(id)
+    local CS = ns.ClassServices
+    local s = CS and CS.get(id)
+    if s then return s.skill end
+    local skill = Recipes.skillOfRecipe(id)
+    if skill then return skill end
+    local RL = ns.RecipeList
+    for _, sk in ipairs(RL and RL.skills() or {}) do if RL.index(sk, id) then return sk end end
+    for sk, p in pairs(lastIndex or {}) do if p.recipes and p.recipes[id] then return sk end end
+    return nil
+end
+
+-- The recipes that make an item: { [skill] = { [id] = true } }. The crafted
+-- items are asked once per recipe (Recipes.product keeps them).
+function Recipes.recipesOfItem(itemID, index)
+    local out, n = {}, 0
+    if not itemID then return out, n end
+    local function try(skill, id)
+        if Recipes.product(id) == itemID then
+            out[skill] = out[skill] or {}
+            if not out[skill][id] then out[skill][id] = true; n = n + 1 end
+        end
+    end
+    local CS = ns.ClassServices
+    for _, skill in ipairs(Recipes.allSkills()) do
+        if not (CS and CS.isSkill(skill)) then
+            for _, id in ipairs(Recipes.allIdsOf(skill)) do try(skill, id) end
+        end
+    end
+    for skill, p in pairs(index or lastIndex or {}) do
+        if not (CS and CS.isSkill(skill)) then
+            for id in pairs(p.recipes or {}) do try(skill, id) end
+        end
+    end
+    return out, n
+end
+
+-- What 搜尋 holds (the box's text; links become the name, the link kept aside).
+-- Returns "item", "recipe" or nil.
+function Recipes.takeSearchText(text)
+    local recipe = Recipes.recipeFromText(text)
+    local item = not recipe and Recipes.itemFromText(text) or nil
+    if not (recipe or item) then return nil end
+    local name
+    if recipe then
+        current.link = { id = recipe, skill = Recipes.skillForRecipe(recipe) }
+        current.item = nil
+        name = Recipes.knownName(recipe) or str(text):match("|h%[(.-)%]|h") or ""
+    else
+        local info = ns.Widgets.itemInfo(item)
+        name = str(info and info.name)
+        if name == "" then name = str(text):match("|h%[(.-)%]|h") or "" end
+        current.item = { id = item, name = name, skills = Recipes.recipesOfItem(item) }
+        current.link = nil
+    end
+    current.linkName = name
+    current.query = name
+    if search and search.SetText then search:SetText(name) end
+    Recipes.refresh()
+    return recipe and "recipe" or "item"
+end
+
+-- An item on the cursor dropped onto 搜尋 (from the bags, a bank, a link).
+function Recipes.takeCursorItem()
+    if type(GetCursorInfo) ~= "function" then return false end
+    local kind, itemID = GetCursorInfo()
+    if kind ~= "item" or type(itemID) ~= "number" then return false end
+    if type(ClearCursor) == "function" then ClearCursor() end
+    local info = ns.Widgets.itemInfo(itemID)
+    local link = info and info.link
+    Recipes.takeSearchText((type(link) == "string" and link:find("|Hitem:", 1, true)) and link
+        or ("|Hitem:" .. itemID .. "|h[" .. str(info and info.name) .. "]|h"))
+    return true
+end
+
+-- The text in 搜尋 changed: a typed text forgets the item / recipe it came from.
+function Recipes.searchChanged(text)
+    text = str(text)
+    if text:find("|H", 1, true) then return Recipes.takeSearchText(text) end
+    if (current.item or current.link) and text ~= current.linkName then
+        current.item, current.link, current.linkName = nil, nil, nil
+    end
+    return nil
+end
+
+-- Shift-click on an item or a recipe while 搜尋 has focus (the game puts links into the chat box).
+local linksHooked = false
+function Recipes.hookSearchLinks()
+    if linksHooked or type(hooksecurefunc) ~= "function" then return end
+    linksHooked = true
+    local function onLink(link)
+        if search and search.HasFocus and search:HasFocus() and ns.Framework.isModuleShown("recipes") then
+            Recipes.takeSearchText(link)
+        end
+    end
+    if type(ChatEdit_InsertLink) == "function" then pcall(hooksecurefunc, "ChatEdit_InsertLink", onLink) end
+    if type(ChatFrameUtil) == "table" and type(ChatFrameUtil.InsertLink) == "function" then
+        pcall(hooksecurefunc, ChatFrameUtil, "InsertLink", onLink)
+    end
+end
+
+-- The rows ------------------------------------------------------------------
+
+-- A row of a recipe the guild's index has (no filter: unclaimedWanted says none is on).
+local function indexRow(p, skill, id, name)
+    local list = {}
+    local mine = false
+    for _, m in ipairs(p.recipes[id] or {}) do
+        list[#list + 1] = m
+        if m.self then mine = true end
+    end
+    if ns.Orders and #list > 1 then ns.Orders.sortCrafters(list, skill) end
+    return { id = id, name = name, crafters = list, mine = mine, skill = skill }
+end
+
+-- The rows of recipes nobody shares (and, for an item or a recipe link, the
+-- shared ones the name search missed), by name. have = { ["skill:id"] = true }
+-- of the rows already in the list.
+function Recipes.unclaimedRows(index, query, have)
+    local out = {}
+    local b = Recipes.skillChoice
+    local q = ns.keyName(query or "")
+    local use = q ~= "" and Recipes.parseUse(query) or nil
+    local item, link = current.item, current.link
+    local CS = ns.ClassServices
+    local function add(skill, id, name, p)
+        local k = skill .. ":" .. id
+        if have[k] then return end
+        have[k] = true
+        local row
+        if p and p.recipes and p.recipes[id] then
+            if not (item or link) then return end -- shared: the name search already decided
+            row = indexRow(p, skill, id, name)
+        else
+            row = { id = id, name = name, crafters = {}, mine = false, skill = skill, unclaimed = true }
+        end
+        out[#out + 1] = row
+    end
+    for _, skill in ipairs(Recipes.allSkills()) do
+        if not b or b.isOn(skill) then
+            local p = index and index[skill]
+            local hits = item and item.skills and item.skills[skill]
+            -- An item the client named no recipe for: the name search (below) decides.
+            local byItem = item and next(item.skills or {}) ~= nil
+            for _, id in ipairs((not byItem or hits) and Recipes.allIdsOf(skill) or {}) do
+                local known = p and p.recipes and p.recipes[id]
+                if not known or hits then
+                    local name = Recipes.name(id)
+                    local match
+                    if byItem then match = hits[id]
+                    elseif link then match = link.id == id
+                    elseif q == "" then match = true
+                    else
+                        -- an unknown name ("配方 #id") is never a match for a search
+                        match = (Recipes.knownName(id) ~= nil and searchKey(name):find(q, 1, true) ~= nil)
+                            or (use ~= nil and Recipes.usageMatch(id, name, use))
+                    end
+                    if match then add(skill, id, name, p) end
+                end
+            end
+            -- An item made by a recipe outside the list that a member shares.
+            if hits and p then
+                for id in pairs(hits) do add(skill, id, Recipes.name(id), p) end
+            end
+        end
+    end
+    -- A recipe link: that recipe, even outside the list (its profession known).
+    if link and link.skill and (not b or b.isOn(link.skill)) then
+        add(link.skill, link.id, Recipes.name(link.id), index and index[link.skill])
+    end
+    table.sort(out, function(x, y)
+        if (x.unclaimed == true) ~= (y.unclaimed == true) then return not x.unclaimed end
+        if x.name ~= y.name then return x.name < y.name end
+        if x.id ~= y.id then return x.id < y.id end
+        return x.skill < y.skill
+    end)
+    return out
+end
+
+-- rows (as the page made them) and the ones nobody shares after them.
+function Recipes.withUnclaimed(index, rows, opts)
+    if not Recipes.unclaimedWanted(opts) then return rows end
+    local have = {}
+    for _, r in ipairs(rows) do have[r.skill .. ":" .. r.id] = true end
+    -- An item or a recipe link: only what makes it (the name search may have found others of that name).
+    if current.item or current.link then
+        local keep = {}
+        for _, r in ipairs(rows) do
+            local hits = current.item and current.item.skills and current.item.skills[r.skill]
+            local okRow = (hits and hits[r.id]) or (current.link and current.link.id == r.id)
+            if okRow or (current.item and Recipes.product(r.id) == current.item.id) then keep[#keep + 1] = r end
+        end
+        -- Nothing makes it as far as the client knows: the name search stays.
+        if #keep > 0 or (current.item and next(current.item.skills or {}) ~= nil) or current.link then rows = keep end
+    end
+    local extra = Recipes.unclaimedRows(index, current.query, have)
+    if #extra == 0 then return rows end
+    -- Shared ones an item search found first, then the ones nobody shares;
+    -- 部位／屬性 and 最愛 on each part, so a star never lifts one above the other.
+    local more, nobody = {}, {}
+    for _, r in ipairs(extra) do if r.unclaimed then nobody[#nobody + 1] = r else more[#more + 1] = r end end
+    local out = {}
+    for _, r in ipairs(rows) do out[#out + 1] = r end
+    for _, part in ipairs({ more, nobody }) do
+        if #part > 0 then
+            part = Recipes.applyFav(Recipes.applyAttr(part, current.slot, current.stat), current.favOnly)
+            for _, r in ipairs(part) do out[#out + 1] = r end
+        end
+    end
+    return out
 end
 
 -- GF-001-D20 layout: one filter line at the top, like the roster's:
@@ -2612,7 +2928,8 @@ function Recipes.fillDetail()
     end
     local picked
     for _, m in ipairs(people) do if pickId(m) == sel.pick then picked = m; break end end
-    f.pickLine:SetText(picked and string.format(TX.picked, ns.shortName(picked.name)) or TX.pickHint)
+    f.pickLine:SetText(picked and string.format(TX.picked, ns.shortName(picked.name))
+        or (data.unclaimed and Recipes.ALL_TEXT.pick) or TX.pickHint) -- GF-044-A
     -- Buttons.
     local action = Recipes.rowAction(data)
     if action then
@@ -2663,6 +2980,11 @@ local function build(p)
         self:ClearFocus(); Recipes.orderFirst()
     end)
     Recipes.searchBox = search
+    -- GF-044-A: an item dropped on 搜尋, or an item / recipe link put into it.
+    search:HookScript("OnTextChanged", function(self) Recipes.searchChanged(self:GetText()) end)
+    search:SetScript("OnReceiveDrag", function() Recipes.takeCursorItem() end)
+    search:HookScript("OnMouseDown", function() Recipes.takeCursorItem() end)
+    Recipes.hookSearchLinks()
     -- GF-006-E: a grey hint in the empty box: names of crafters work too.
     Recipes.searchHint = ns.freeText(search:CreateFontString(nil, "ARTWORK", ns.FIELD_FONT))
     Recipes.searchHint:SetPoint("LEFT", search, "LEFT", 8, 0)
@@ -2740,6 +3062,11 @@ local function build(p)
         fs:SetPoint("TOPLEFT", p, "TOPLEFT", h[2], HEAD_Y)
         fs:SetText(h[1])
     end
+    -- GF-044-A: 有人會做／全部, on the header line after 工錢.
+    Recipes.allChoice = ns.choiceButton(p, Recipes.ALL_W, Recipes.ALL_X, Recipes.ALL_Y,
+        function() return Recipes.ALL_OPTIONS end,
+        function(v) current.all = (v == "all") or nil; Recipes.refresh() end, Recipes.ALL_TEXT.mine)
+    Recipes.allChoice.refreshText()
     scroll = ns.createFrame("ScrollFrame", nil, p, "UIPanelScrollFrameTemplate")
     scroll.gfParent = p
     Recipes.placeList(false)

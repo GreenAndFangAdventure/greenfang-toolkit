@@ -328,7 +328,10 @@ end
 function CS.canDo(guid, id)
     local s = CS.get(id)
     if not s then return false end
-    for _, x in ipairs(CS.expand(CS.of(guid))[s.skill] or {}) do if x == s.id then return true end end
+    local d = CS.of(guid)
+    -- GF-044-A: my own value when it was never shared (an order from outside the guild).
+    if not d and guid and ns.Data and guid == ns.Data.player().guid and CS.ownData then d = CS.ownData() end
+    for _, x in ipairs(CS.expand(d)[s.skill] or {}) do if x == s.id then return true end end
     return false
 end
 

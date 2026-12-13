@@ -77,6 +77,7 @@ H.TEXT = {
     recipes_slot = { "部位", "只看做出來的東西是這個部位的配方，例如手部、胸部。選回「全部」就不篩。" }, -- GF-040-A
     recipes_stat = { "屬性", "只看做出來的東西有這個屬性的配方，例如敏捷、耐力；和部位可以一起選。有些物品資料要等遊戲載入，過一下會自己補上。" }, -- GF-040-A
     recipes_crafter = { "工匠", "只看某位工匠會做的配方；接單中（前面有錘子）和在線的排前面，人多時用滾輪捲動，或在搜尋打名字比較快。選了再按「下單」會直接指定他。" },
+    recipes_listAll = { "有人會做／全部", "預設只列公會裡有人會做的配方；選「全部」也列出還沒人登記的配方和職業服務，一樣可以下不指定的公會單。搜尋一律找全部（沒人登記的排後面），也可以把物品拖到搜尋框，或在搜尋框貼物品、配方連結。" }, -- GF-044-A
     recipes_list = { "配方清單", "公會裡有人會做的配方、第一位會做的人（等 N 人＝共幾人）、工錢；滑鼠移上去在視窗旁邊看配方的基本說明，點一列在右邊看細節。按列上的「下單」直接下單（在搜尋按 Enter＝第一列下單）。" },
     recipes_detail = { "細節", "點左邊一列，這裡顯示那個配方的材料（背包有幾個）、遊戲的說明；滑鼠移到成品或材料的圖示上看物品說明。" },
     recipes_people = { "會做的人", "會做這個配方的全部會友，接單中、在線的排前面，後面是各自的工錢；點一位＝指定他，右鍵可以密語。" },
@@ -390,11 +391,14 @@ H.register("recipes", {
     -- list's frame stops left of it so both get a frame.
     { key = "recipes_list", area = function()
         local p, w = panel("recipes"), ns.Recipes.ROW_WIDTH + 20
-        local c = ns.Recipes.scopeChoice
-        local pr, cr = H.rectOf(p), c and c:IsShown() and H.rectOf(c)
-        if pr and cr then
-            local s = (p.GetEffectiveScale and p:GetEffectiveScale()) or 1
-            w = math.min(w, (cr.l - pr.l) / s - 20 - 8)
+        local pr = H.rectOf(p)
+        -- GF-044-A: and left of 有人會做／全部 (the header line, after 工錢).
+        for _, c in ipairs({ ns.Recipes.scopeChoice or false, ns.Recipes.allChoice or false }) do
+            local cr = c and c:IsShown() and H.rectOf(c)
+            if pr and cr then
+                local s = (p.GetEffectiveScale and p:GetEffectiveScale()) or 1
+                w = math.min(w, (cr.l - pr.l) / s - 20 - 8)
+            end
         end
         return p, 20, -118, w, 536
     end },
@@ -403,6 +407,7 @@ H.register("recipes", {
     { key = "recipes_order", get = function() local d = ns.Recipes.detail; return d and d.order end },
     -- 0.16.54 (GF-035-H): only while the cross-guild switch is on (hidden otherwise: no frame).
     { key = "recipes_xscope", get = function() return ns.Recipes.scopeChoice end },
+    { key = "recipes_listAll", get = function() return ns.Recipes.allChoice end }, -- GF-044-A
     { key = "recipes_xall", get = function() local d = ns.Recipes.detail; return d and d.xAll end },
 })
 

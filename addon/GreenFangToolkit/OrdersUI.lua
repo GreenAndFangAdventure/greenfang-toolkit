@@ -1544,6 +1544,7 @@ function UI.submit(d)
     if not id then
         -- Review 1-2: never pretend; the popup stays open with a red cross.
         if popup and popup.priceNote then popup.priceNote:SetText(UI.tex("cancel", 16)) end
+        if why == "dest-blocked" then UI.priceProblem(UI.TEXT.destBlocked) end -- GF-044-A (cross-guild §10.3)
         return nil, why
     end
     if popup then popup:Hide() end
@@ -1793,6 +1794,10 @@ end
 -- GF-042-A (owner 2026-12-12: 「可以提供地區」): a 召喚 order has no materials;
 -- their box holds 「要召到哪」 instead (one line of text, Orders.DEST_MAX bytes).
 UI.DEST_LABEL = "要召到哪"
+-- GF-044-A: an order to anyone (不限定) shows it outside the guild too.
+UI.HINT.destX = { "要召到哪", "寫你想被召到的地方，例如副本門口；術士會先到那裡再召你。",
+    "可以不寫；勾了不限定時公會外的人也看得到，不能寫網址或買賣字眼。" }
+UI.TEXT.destBlocked = "「要召到哪」不能有網址或買賣字眼"
 UI.HINT.dest = { "要召到哪", "寫你想被召到的地方，例如副本門口；術士會先到那裡再召你。", "可以不寫；只有公會的人看得到。" }
 function UI.destRow(f)
     f.destLabel = ns.freeText(f:CreateFontString(nil, "ARTWORK", ns.LABEL_FONT))
@@ -1807,7 +1812,9 @@ function UI.destRow(f)
         draft.dest = str(self:GetText())
     end)
     f.destBox:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
-    f.destBox:SetScript("OnEnter", function(self) UI.hint(self, UI.HINT.dest) end)
+    f.destBox:SetScript("OnEnter", function(self)
+        UI.hint(self, (draft and draft.scope == "x") and UI.HINT.destX or UI.HINT.dest) -- GF-044-A
+    end)
     f.destBox:SetScript("OnLeave", function() GameTooltip:Hide() end)
     f.destLabel:Hide(); f.destBox:Hide()
 end
@@ -1856,6 +1863,7 @@ local function drawPopup(keepBoxes)
     if popup.named.label then popup.named.label:SetAlpha(1) end
     popup.guild.hintExtra = d.crafter == "*" and { "目前選的是這個" } or nil
     popup.named.hintExtra = m and { "目前選的是：" .. ns.shortName(m.name) } or nil
+    UI.drawNobody(d) -- GF-044-A
     local est = UI.estimateOf(d)
     drawMats(popup, d, est, keepBoxes)
     UI.drawDest(popup, d) -- GF-042-A
@@ -2082,6 +2090,7 @@ end
 -- Choose a crafter: active ones first (R-4.2), each with their fee.
 function UI.pickCrafter(owner)
     if not draft then return end
+    if #(draft.crafters or {}) == 0 then return nil end -- GF-044-A: nobody shares it: 公會單 only
     local items = {}
     for _, m in ipairs(draft.crafters) do
         local a = S().authorOf(m.guid)
@@ -3004,11 +3013,12 @@ end
 -- Orders.openNew), his quoted fee.
 function UI.xgDraft(d, opts)
     if not xgOn() then return end
-    -- GF-042-A: a class service stays in the guild (no 不限定 box on its form).
-    if ns.ClassServices and ns.ClassServices.isSkill(d.skill) then return end
+    -- GF-042-A: a class service stayed in the guild. GF-044-A: an order to the
+    -- whole guild may go to anyone (不限定) too; never to a named outsider.
+    local service = ns.ClassServices and ns.ClassServices.isSkill(d.skill) or false
     local X = XG()
     d.scope = (opts.scope == "x" or opts.scope == "g") and opts.scope or X.defaultScope("O")
-    if opts.xgTo then
+    if opts.xgTo and not service then
         d.xgTo, d.crafter, d.scope = opts.xgTo, opts.xgTo, "x"
         d.feeQuoted, d.feeMats = opts.fee, opts.feeMats and true or false
         d.price, d.priceEdited = nil, false
@@ -3027,6 +3037,21 @@ function UI.xgPopupCheck(f, y)
     f.xgCheck:SetScript("OnEnter", function(self) UI.hint(self, UI.HINT.xgScope) end)
     f.xgCheck:SetScript("OnLeave", function() GameTooltip:Hide() end)
     f.xgCheck:Hide(); f.xgCheck.label:Hide()
+end
+
+-- GF-044-A: nobody shares the recipe (and no crafter outside was chosen): 指定工匠
+-- is greyed out and opens nothing; the order is 公會單 (不限定 too, when ticked).
+UI.TEXT.nobodyNamed = "還沒人登記會做這個，只能下公會單"
+function UI.drawNobody(d)
+    if not (popup and popup.named) then return false end
+    local none = #(d.crafters or {}) == 0 and not d.xgTo
+    popup.named.nobody = none or nil
+    if none then
+        if popup.named.tex.SetDesaturated then popup.named.tex:SetDesaturated(true) end
+        if popup.named.label then popup.named.label:SetAlpha(0.5) end
+        popup.named.hintExtra = { UI.TEXT.nobodyNamed }
+    end
+    return none
 end
 
 function UI.drawXg(d)
