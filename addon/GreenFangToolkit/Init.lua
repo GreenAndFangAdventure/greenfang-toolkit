@@ -324,7 +324,7 @@ ns.orderEventFrame = orderEvents
 ns.missingEvents = {}
 local questLogLoaded = false -- GF-FIX-C (review mid-12)
 for _, e in ipairs({ "TRADE_SHOW", "TRADE_CLOSED", "TRADE_ACCEPT_UPDATE", "TRADE_PLAYER_ITEM_CHANGED",
-    "TRADE_TARGET_ITEM_CHANGED", "TRADE_REQUEST_CANCEL", "UI_INFO_MESSAGE", "UI_ERROR_MESSAGE",
+    "TRADE_TARGET_ITEM_CHANGED", "TRADE_MONEY_CHANGED", "TRADE_REQUEST_CANCEL", "UI_INFO_MESSAGE", "UI_ERROR_MESSAGE",
     "BAG_UPDATE_DELAYED", "MAIL_SEND_SUCCESS", "MAIL_FAILED", "MAIL_INBOX_UPDATE", "MERCHANT_SHOW", "MERCHANT_UPDATE",
     "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED", "PLAYER_INTERACTION_MANAGER_FRAME_SHOW",
     "PLAYER_INTERACTION_MANAGER_FRAME_HIDE", "REPLICATE_ITEM_LIST_UPDATE",
@@ -345,7 +345,8 @@ orderEvents:SetScript("OnEvent", function(_, event, arg1, arg2)
     if AH_OPEN_CLOSE[event] then Prices.onAuctionEvent(event, arg1); return end
     if ns.guildState() ~= "guild" then return end
     if event == "TRADE_SHOW" then Delivery.onTradeShow()
-    elseif event == "TRADE_PLAYER_ITEM_CHANGED" or event == "TRADE_TARGET_ITEM_CHANGED" then Delivery.snapshot()
+    elseif event == "TRADE_PLAYER_ITEM_CHANGED" or event == "TRADE_TARGET_ITEM_CHANGED"
+        or event == "TRADE_MONEY_CHANGED" then Delivery.snapshot() -- GF-046-A: the money put in after TRADE_SHOW
     elseif event == "TRADE_ACCEPT_UPDATE" then Delivery.onAccept(arg1, arg2)
     elseif event == "UI_INFO_MESSAGE" or event == "UI_ERROR_MESSAGE" then Delivery.onInfoMessage(arg1, arg2)
     elseif event == "TRADE_CLOSED" or event == "TRADE_REQUEST_CANCEL" then

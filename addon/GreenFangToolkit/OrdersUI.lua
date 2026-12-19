@@ -34,6 +34,7 @@ UI.ICON = {
     online = "Interface\\FriendsFrame\\StatusIcon-Online",
     unknown = "Interface\\Icons\\INV_Misc_QuestionMark",
     talk = "Interface\\FriendsFrame\\UI-Toast-ChatInviteIcon", -- GF-006-F: 密語
+    any = "Interface\\Icons\\INV_Misc_GroupNeedMore", -- GF-046-A: 不限定 (as on the adventure tickets)
 }
 -- GF-FIX-B (owner, spec v2.0 §3): 待受理／已接單／待交付／已成交; 已取消 apart
 -- from 已成交. Display names only: the state keys (saved, wire) are unchanged.
@@ -1534,6 +1535,7 @@ function UI.submit(d)
         UI.priceProblem(UI.TEXT.priceMissing)
         return nil, "no-price"
     end
+    if UI.askDest(d) then return nil, "no-dest" end -- GF-046-A: once
     local est = UI.estimateOf(d)
     -- Review 5-1 (contract): no quote when it cannot be computed (no list, or a price missing).
     local quote = (not est.noList and not est.unknown) and est.total or nil
@@ -1796,7 +1798,7 @@ end
 UI.DEST_LABEL = "要召到哪"
 -- GF-044-A: an order to anyone (不限定) shows it outside the guild too.
 UI.HINT.destX = { "要召到哪", "寫你想被召到的地方，例如副本門口；術士會先到那裡再召你。",
-    "可以不寫；勾了不限定時公會外的人也看得到，不能寫網址或買賣字眼。" }
+    "可以不寫；選了不限定時公會外的人也看得到，不能寫網址或買賣字眼。" }
 UI.TEXT.destBlocked = "「要召到哪」不能有網址或買賣字眼"
 UI.HINT.dest = { "要召到哪", "寫你想被召到的地方，例如副本門口；術士會先到那裡再召你。", "可以不寫；只有公會的人看得到。" }
 function UI.destRow(f)
@@ -1810,13 +1812,30 @@ function UI.destRow(f)
     f.destBox:SetScript("OnTextChanged", function(self, user)
         if f.filling or user == false or not draft then return end
         draft.dest = str(self:GetText())
+        draft.destAsked = nil
+        f.destNote:Hide()
     end)
     f.destBox:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
     f.destBox:SetScript("OnEnter", function(self)
         UI.hint(self, (draft and draft.scope == "x") and UI.HINT.destX or UI.HINT.dest) -- GF-044-A
     end)
     f.destBox:SetScript("OnLeave", function() GameTooltip:Hide() end)
-    f.destLabel:Hide(); f.destBox:Hide()
+    f.destNote = ns.freeText(f:CreateFontString(nil, "ARTWORK", ns.LABEL_FONT))
+    f.destNote:SetPoint("TOPLEFT", f.matBox, "TOPLEFT", 4, -40)
+    f.destNote:SetText(UI.TEXT.destMissing)
+    ns.setTextColor(f.destNote, "warn")
+    f.destLabel:Hide(); f.destBox:Hide(); f.destNote:Hide()
+end
+-- GF-046-A (owner 2026-12-19: 「不用必填，給一個提醒就好」): a 召喚 order
+-- without a place: the first 下單 only says so, the next one sends it.
+UI.TEXT.destMissing = "還沒寫要召到哪。不寫也可以，再按一次「下單」就送出"
+function UI.askDest(d)
+    local CS = ns.ClassServices
+    if not CS or d.skill ~= CS.WARLOCK or d.destAsked then return false end
+    if O().cleanDest(d.dest):find("%S") then return false end
+    d.destAsked = true
+    if popup and popup.destNote then popup.destNote:Show() end
+    return true
 end
 function UI.drawDest(f, d)
     if not (f and f.destBox) then return end
@@ -1830,8 +1849,9 @@ function UI.drawDest(f, d)
             f.filling = true; f.destBox:SetText(d.dest or ""); f.filling = false
         end
         f.matEmpty:SetText("")
+        if d.destAsked then f.destNote:Show() else f.destNote:Hide() end
     else
-        f.destLabel:Hide(); f.destBox:Hide()
+        f.destLabel:Hide(); f.destBox:Hide(); f.destNote:Hide()
         if service then f.matEmpty:SetText(CS.TEXT.noMats) end
     end
 end
@@ -1859,10 +1879,10 @@ local function drawPopup(keepBoxes)
     -- icon's corner is gone; 「接單中」 after the name says the same in words.
     local active = m and O().isActive(m.guid, d.skill)
     setLabel(popup.named, m and ("指定工匠：" .. ns.shortName(m.name) .. (active and UI.TEXT.namedActive or "")) or "指定工匠")
-    UI.drawXg(d) -- GF-035-E
     if popup.named.label then popup.named.label:SetAlpha(1) end
     popup.guild.hintExtra = d.crafter == "*" and { "目前選的是這個" } or nil
     popup.named.hintExtra = m and { "目前選的是：" .. ns.shortName(m.name) } or nil
+    UI.drawXg(d) -- GF-035-E
     UI.drawNobody(d) -- GF-044-A
     local est = UI.estimateOf(d)
     drawMats(popup, d, est, keepBoxes)
@@ -1987,11 +2007,14 @@ local function createPopup()
     end
     -- Guild order or a named crafter.
     UI.fieldLabel(f, "對象", UI.FIELD_X, y(3) - 8)
-    f.guild = iconButton(f, ns.ICON, "guild", nil, function() draft.crafter = "*"; UI.applyFee(draft); drawPopup() end, "公會單")
+    f.guild = iconButton(f, ns.ICON, "guild", nil, function() UI.chooseAll("g") end, "公會單")
     f.named = iconButton(f, ns.ICON, "unknown", nil, function(self) UI.pickCrafter(self) end, "指定工匠")
-    UI.flow(f, { f.guild, f.named }, X, y(3), 28)
-    f.guild.hintLines, f.named.hintLines = UI.HINT.guild, UI.HINT.named
-    for _, b in ipairs({ f.guild, f.named }) do
+    f.anyone = iconButton(f, ns.ICON, "any", nil, function() UI.chooseAll("x") end, UI.TEXT.anyone) -- GF-046-A
+    f.anyone:Hide()
+    f.targetY = y(3)
+    UI.flow(f, { f.guild, f.named, f.anyone }, X, f.targetY, 28)
+    f.guild.hintLines, f.named.hintLines, f.anyone.hintLines = UI.HINT.guild, UI.HINT.named, UI.HINT.anyone
+    for _, b in ipairs({ f.guild, f.named, f.anyone }) do
         b:SetScript("OnEnter", function(self) UI.hint(self, self.hintLines, self.hintExtra) end)
     end
     -- 材料: one row per material; the column names above them.
@@ -2080,7 +2103,6 @@ local function createPopup()
     ns.Widgets.onItemAnswer(function()
         if popup and popup:IsShown() and draft then drawPopup(true) end
     end)
-    UI.xgPopupCheck(f, -(-y(8) + 30 + 16 + math.floor((ns.BUTTON_H - 28) / 2))) -- GF-035-E: 不限定（跨公會）, shown only while the switch is on
     f:Hide()
     popup = f
     return f
@@ -2954,12 +2976,13 @@ local function xgOn() return O().xgOn() end
 
 UI.BUTTON.xgwatch = { icon = "online", tip = "上線通知" }
 UI.HINT.xgwatch = { "等他上線時通知我", "這張委託是別人轉述的，未經本人確認，不能接單。", "他本人上線送出後就可以接。" }
-UI.TEXT.xgScope = "不限定（跨公會）"
+UI.TEXT.anyone = "不限定" -- GF-046-A
 UI.TEXT.xgRelayed = "轉述，未經本人確認"
 UI.TEXT.xgOutside = "（公會外）"
 UI.TEXT.xgPending = "等他上線"
-UI.HINT.xgScope = { "不限定（跨公會）", "勾選：有裝工具箱的人都看得到這張委託（公會外的人也可以接）。",
-    "不勾：只在公會內。指定公會外的工匠，或沒有公會時，一定是不限定。" }
+UI.HINT.anyone = { "不限定（跨公會）", "有裝工具箱的人都看得到這張委託，公會外的人也可以接。點一下改成不限定。",
+    "跨公會打開時才能選；沒有公會時一定是不限定。" }
+UI.TEXT.guildNone = "你沒有公會，只能選不限定"
 
 -- My side on a row: on an order from outside I am its crafter by my cross-guild key.
 function UI.rowMe(v)
@@ -3026,22 +3049,25 @@ function UI.xgDraft(d, opts)
     if ns.guildState() == "none" then d.scope = "x" end -- no guild: always 不限定 (D-030 補充)
 end
 
--- 不限定（跨公會）: on the 下單 button's line, after 公開金額.
-function UI.xgPopupCheck(f, y)
-    local x = UI.FIELD_X + 28 + ns.labelWidth(UI.TEXT.publicCheck) + 32
-    f.xgCheck = ns.checkBox(f, UI.TEXT.xgScope, x, y, function(on)
-        if not draft then return end
-        if draft.xgTo or ns.guildState() == "none" then f.xgCheck.set(true); return end -- always 不限定 then
-        draft.scope = on and "x" or "g"
-    end)
-    f.xgCheck:SetScript("OnEnter", function(self) UI.hint(self, UI.HINT.xgScope) end)
-    f.xgCheck:SetScript("OnLeave", function() GameTooltip:Hide() end)
-    f.xgCheck:Hide(); f.xgCheck.label:Hide()
+-- GF-046-A (owner: 「放在 指定、公會單那邊多一個選項」; was a check box at the
+-- bottom): 公會單 ("g") or 不限定 ("x"), nobody named. The order's fields are
+-- as before: scope only while the cross-guild switch is on; without a guild
+-- it is always 不限定 (D-030 補充).
+function UI.chooseAll(scope)
+    if not draft then return end
+    if draft.scope ~= nil then
+        if scope == "g" and ns.guildState() == "none" then return end
+        draft.scope = scope
+    end
+    draft.crafter = "*"
+    UI.applyFee(draft)
+    UI.drawPopup()
 end
 
 -- GF-044-A: nobody shares the recipe (and no crafter outside was chosen): 指定工匠
--- is greyed out and opens nothing; the order is 公會單 (不限定 too, when ticked).
+-- is greyed out and opens nothing; the order is 公會單 (or 不限定, while the switch is on).
 UI.TEXT.nobodyNamed = "還沒人登記會做這個，只能下公會單"
+UI.TEXT.nobodyNamedX = "還沒人登記會做這個，只能選公會單或不限定"
 function UI.drawNobody(d)
     if not (popup and popup.named) then return false end
     local none = #(d.crafters or {}) == 0 and not d.xgTo
@@ -3049,28 +3075,39 @@ function UI.drawNobody(d)
     if none then
         if popup.named.tex.SetDesaturated then popup.named.tex:SetDesaturated(true) end
         if popup.named.label then popup.named.label:SetAlpha(0.5) end
-        popup.named.hintExtra = { UI.TEXT.nobodyNamed }
+        popup.named.hintExtra = { d.scope ~= nil and UI.TEXT.nobodyNamedX or UI.TEXT.nobodyNamed }
     end
     return none
 end
 
 function UI.drawXg(d)
-    if not popup or not popup.xgCheck then return end
-    local c = popup.xgCheck
+    if not popup or not popup.anyone then return end
     if d.xgTo and d.crafter ~= d.xgTo then d.xgTo = nil end -- another crafter was chosen
-    -- Shown for an order to the whole guild or to someone outside; a named member's order never leaves.
-    local show = xgOn() and d.scope ~= nil and (d.crafter == "*" or d.xgTo ~= nil)
-    if show then
-        c.set(d.scope == "x" or d.xgTo ~= nil)
-        c:Show(); c.label:Show()
+    -- GF-046-A: the third choice of 對象; a named member's order never leaves the guild.
+    local c = popup.anyone
+    if xgOn() and d.scope ~= nil then
+        local any = d.crafter == "*" and d.scope == "x"
+        UI.setSelected(popup.guild, d.crafter == "*" and not any)
+        UI.setSelected(c, any)
+        popup.guild.hintExtra = d.crafter == "*" and not any and { "目前選的是這個" } or nil
+        c.hintExtra = any and { "目前選的是這個" } or nil
+        if ns.guildState() == "none" then
+            if popup.guild.label then popup.guild.label:SetAlpha(0.5) end
+            popup.guild.hintExtra = { UI.TEXT.guildNone }
+        end
+        c:Show()
     else
-        c:Hide(); c.label:Hide()
+        c:Hide()
     end
     if d.xgTo then
         local X = XG()
         setLabel(popup.named, "指定工匠：" .. (X and X.short(d.xgTo) or "?") .. UI.TEXT.xgOutside)
         popup.named.hintExtra = { "目前選的是：" .. (X and X.short(d.xgTo) or "?") .. UI.TEXT.xgOutside }
     end
+    -- 不限定 comes after the name of 指定工匠, closer when that is long.
+    local row = { popup.guild, popup.named, c }
+    local x = UI.flow(popup, row, popup.controlX, popup.targetY, 28)
+    if x - 28 > UI.POPUP_W - 16 then UI.flow(popup, row, popup.controlX, popup.targetY, 14) end
 end
 
 -- The page: X0's filter bar and channel hint at the bottom left.
