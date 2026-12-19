@@ -118,12 +118,15 @@ H.TEXT = {
     supply_list = { "物品清單", "每一列寫出誰徵求、誰供應、臨時黑箱有幾個可申領、交易條件；點一列會在工具箱右邊開「細項」小視窗，列出每一位和「聯絡」，你自己的刊登可以在那裡修改、續期或結束；臨時黑箱那一列下面會寫出保管人寫的備註、可申領幾個、誰保管。" },
     supply_detail = { "誰有誰要", "選到的物品有哪些職工徵求或供應、在不在線；你自己的刊登可以在這裡修改、續期或結束。" },
     -- 物資調度｜臨時黑箱
-    bank_views = { "臨時黑箱分頁", "庫存看臨時黑箱裡有什麼；申領處理領取申請；保管人與分享設定管理誰保管；公會銀行看存款與進出。" },
+    bank_views = { "臨時黑箱分頁", "庫存看臨時黑箱裡有什麼；申領處理領取申請；保管人與分享設定管理誰保管；公會銀行看存款與進出。公會倉庫的物品也列在庫存裡。" },
     bank_search = { "搜尋", "打物品名，只列出符合的。" },
     bank_class = { "分類", "只看某一類物品。" },
     bank_holder = { "保管人", "只看某一位保管人身上的東西。" },
     bank_online = { "只看在線", "只看現在在線上的保管人，比較快拿得到。" },
     bank_stock = { "庫存清單", "臨時黑箱裡的物品；每列右邊「聯絡」找保管人，「申領」填單請保管人給你。" },
+    bank_vault = { "公會倉庫", "看公會倉庫每一頁有沒有人看過、多久前看到；會長可以關掉某一頁不分享。" }, -- GF-045-A
+    vault_list = { "公會倉庫的分頁", "有人在遊戲裡打開公會倉庫，這裡就會更新。要拿東西自己去公會倉庫領，額度看階級。" },
+    vault_switch = { "停止分享、恢復分享", "只有會長能按。停止後，會友那邊這一頁的物品會清掉；恢復後要有人再打開公會倉庫才會出現。" },
     bank_todo = { "要我處理的", "別人申領你保管的東西，在這裡同意或拒絕；已核准、還沒交付的可以按「退回」並寫原因，預留的數量會放回去。" },
     bank_mine = { "我的申領", "你送出的申領和目前的狀態；保管人按了已交付但你沒拿到，可以按「沒收到」請他再交付。按「已收到」以後就不能退了。" },
     bank_guide = { "現在卡在哪一步", "臨時黑箱要三步別人才看得到：會長指定保管人、保管人勾範圍、保管人按「同意分享」。這裡寫現在做到哪一步，輪到你做時旁邊有按鈕，分享中按「停止分享」就停。" },
@@ -496,6 +499,9 @@ H.register("bank", {
         local U = ns.BankUI
         return bankC().stockView, U.X, U.Y.stockHead, U.STOCK_W, U.Y.stockHead - U.Y.stockRows + U.STOCK_ROWS * U.STOCK_ROW_H
     end },
+    { key = "bank_vault", get = function() return bankC().vault end }, -- GF-045-A
+    { key = "vault_list", get = function() return ns.GuildStockUI.c.heads end },
+    { key = "vault_switch", get = function() return ns.GuildStockUI.c.switches end },
     -- 申領
     { key = "bank_todo", area = function()
         local U = ns.BankUI

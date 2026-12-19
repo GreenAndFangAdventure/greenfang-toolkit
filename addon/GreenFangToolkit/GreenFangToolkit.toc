@@ -85,3 +85,5 @@ XgRecipes.lua
 Everyone.lua
 Layer.lua
 ClassServices.lua
+GuildStock.lua
+GuildStockUI.lua

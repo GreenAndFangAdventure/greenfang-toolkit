@@ -980,7 +980,7 @@ function Supply.view(kind, entries)
                 else it.mineOffer = e end
             else
                 if e.direction == "stock" then
-                    it.stock = e
+                    if e.vault then it.vault = e else it.stock = e end -- GF-045-A: 公會倉庫 on its own line
                 else
                     local list = e.direction == "need" and it.needs or it.offers
                     list[#list + 1] = e
@@ -994,7 +994,8 @@ function Supply.view(kind, entries)
         for _, e in ipairs(all) do
             if not e.own then
                 local it = itemFor(e.itemID)
-                if e.direction == "stock" then
+                if e.direction == "stock" and e.vault then it.vault = e -- GF-045-A
+                elseif e.direction == "stock" then
                     it.stock = e -- GF-012-C: 臨時黑箱 (one entry per item, SupplyUI.stockEntries)
                 else
                     local list = e.direction == "need" and it.needs or it.offers

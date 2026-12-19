@@ -654,6 +654,15 @@ function Stock.rows()
             end
         end
     end
+    -- GF-045-A: 公會倉庫 (the game's guild bank) is one more place of an item.
+    for id, p in pairs(ns.GuildStock and ns.GuildStock.places() or {}) do
+        local r = byId[id]
+        if not r then r = { itemID = id, total = 0, places = {} }; byId[id] = r; rows[#rows + 1] = r end
+        r.places[#r.places + 1] = p
+        r.total = r.total + p.bank
+        r.keepT = r.t -- the custodians' part alone (調貨看板 lists 公會倉庫 on its own line)
+        if not r.t or p.t < r.t then r.t = p.t end
+    end
     for _, r in ipairs(rows) do
         table.sort(r.places, function(x, y)
             local qx, qy = x.bags + x.bank, y.bags + y.bank
@@ -784,6 +793,7 @@ end
 
 -- 「阿綠 背包 5、銀行 20」
 function Stock.placeText(p)
+    if p.h.guild then return p.h.name .. " " .. ns.GuildStock.tabsText(p) end -- GF-045-A
     local s = {}
     if p.bags > 0 then s[#s + 1] = "背包 " .. p.bags end
     if p.bank > 0 then s[#s + 1] = "銀行 " .. p.bank end
@@ -796,11 +806,14 @@ function Stock.whereText(r)
     return table.concat(parts, "｜")
 end
 -- 「阿綠」 or 「阿綠 等 3 位」 (the first place: the most).
+-- GF-045-A: 公會倉庫 is named by itself: 「阿綠 等 3 位、公會倉庫」.
 function Stock.whoText(r)
-    local first = r.places[1]
-    if not first then return "" end
-    if #r.places == 1 then return first.h.name end
-    return first.h.name .. " 等 " .. #r.places .. " 位"
+    local first, n, vault = nil, 0, nil
+    for _, p in ipairs(r.places) do
+        if p.h.guild then vault = p.h.name else first = first or p.h.name; n = n + 1 end
+    end
+    if not first then return vault or "" end
+    return first .. (n > 1 and (" 等 " .. n .. " 位") or "") .. (vault and ("、" .. vault) or "")
 end
 
 -- GF-012-C: whom 聯絡 may whisper, best first: online first, then the most,
@@ -810,8 +823,10 @@ function Stock.contactChoices(r)
     local out = {}
     for _, p in ipairs(r.places) do
         local h = p.h
-        out[#out + 1] = { p = p, qty = p.bags + p.bank, online = isOnline(h), own = h.own, name = h.name,
-            entry = { member = h.member, own = h.own, itemID = r.itemID, direction = "stock" } }
+        if not h.guild then -- GF-045-A: 公會倉庫 is nobody to whisper or to ask
+            out[#out + 1] = { p = p, qty = p.bags + p.bank, online = isOnline(h), own = h.own, name = h.name,
+                entry = { member = h.member, own = h.own, itemID = r.itemID, direction = "stock" } }
+        end
     end
     table.sort(out, function(x, y)
         if x.own ~= y.own then return y.own end
