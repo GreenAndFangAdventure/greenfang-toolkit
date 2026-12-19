@@ -77,7 +77,7 @@ H.TEXT = {
     recipes_slot = { "部位", "只看做出來的東西是這個部位的配方，例如手部、胸部。選回「全部」就不篩。" }, -- GF-040-A
     recipes_stat = { "屬性", "只看做出來的東西有這個屬性的配方，例如敏捷、耐力；和部位可以一起選。有些物品資料要等遊戲載入，過一下會自己補上。" }, -- GF-040-A
     recipes_crafter = { "工匠", "只看某位工匠會做的配方；接單中（前面有錘子）和在線的排前面，人多時用滾輪捲動，或在搜尋打名字比較快。選了再按「下單」會直接指定他。" },
-    recipes_listAll = { "有人會做／全部", "預設只列公會裡有人會做的配方；選「全部」也列出還沒人登記的配方和職業服務，一樣可以下不指定的公會單。搜尋一律找全部（沒人登記的排後面），也可以把物品拖到搜尋框，或在搜尋框貼物品、配方連結。" }, -- GF-044-A
+    recipes_listAll = { "列出：有人會做／全部", "預設只列公會裡有人會做的配方；選「全部」也列出還沒人登記的配方和職業服務，一樣可以下不指定的公會單。搜尋一律找全部（沒人登記的排後面），也可以把物品拖到搜尋框，或在搜尋框貼物品、配方連結。" }, -- GF-044-A
     recipes_list = { "配方清單", "公會裡有人會做的配方、第一位會做的人（等 N 人＝共幾人）、工錢；滑鼠移上去在視窗旁邊看配方的基本說明，點一列在右邊看細節。按列上的「下單」直接下單（在搜尋按 Enter＝第一列下單）。" },
     recipes_detail = { "細節", "點左邊一列，這裡顯示那個配方的材料（背包有幾個）、遊戲的說明；滑鼠移到成品或材料的圖示上看物品說明。" },
     recipes_people = { "會做的人", "會做這個配方的全部會友，接單中、在線的排前面，後面是各自的工錢；點一位＝指定他，右鍵可以密語。" },
@@ -118,12 +118,15 @@ H.TEXT = {
     supply_list = { "物品清單", "每一列寫出誰徵求、誰供應、臨時黑箱有幾個可申領、交易條件；點一列會在工具箱右邊開「細項」小視窗，列出每一位和「聯絡」，你自己的刊登可以在那裡修改、續期或結束；臨時黑箱那一列下面會寫出保管人寫的備註、可申領幾個、誰保管。" },
     supply_detail = { "誰有誰要", "選到的物品有哪些職工徵求或供應、在不在線；你自己的刊登可以在這裡修改、續期或結束。" },
     -- 物資調度｜臨時黑箱
-    bank_views = { "臨時黑箱分頁", "庫存看臨時黑箱裡有什麼；申領處理領取申請；保管人與分享設定管理誰保管；公會銀行看存款與進出。" },
+    bank_views = { "臨時黑箱分頁", "庫存看臨時黑箱裡有什麼；申領處理領取申請；保管人與分享設定管理誰保管；公會銀行看存款與進出。公會倉庫的物品也列在庫存裡。" },
     bank_search = { "搜尋", "打物品名，只列出符合的。" },
     bank_class = { "分類", "只看某一類物品。" },
     bank_holder = { "保管人", "只看某一位保管人身上的東西。" },
     bank_online = { "只看在線", "只看現在在線上的保管人，比較快拿得到。" },
     bank_stock = { "庫存清單", "臨時黑箱裡的物品；每列右邊「聯絡」找保管人，「申領」填單請保管人給你。" },
+    bank_vault = { "公會倉庫", "看公會倉庫每一頁有沒有人看過、多久前看到；會長可以關掉某一頁不分享。" }, -- GF-045-A
+    vault_list = { "公會倉庫的分頁", "有人在遊戲裡打開公會倉庫，這裡就會更新。要拿東西自己去公會倉庫領，額度看階級。" },
+    vault_switch = { "停止分享、恢復分享", "只有會長能按。停止後，會友那邊這一頁的物品會清掉；恢復後要有人再打開公會倉庫才會出現。" },
     bank_todo = { "要我處理的", "別人申領你保管的東西，在這裡同意或拒絕；已核准、還沒交付的可以按「退回」並寫原因，預留的數量會放回去。" },
     bank_mine = { "我的申領", "你送出的申領和目前的狀態；保管人按了已交付但你沒拿到，可以按「沒收到」請他再交付。按「已收到」以後就不能退了。" },
     bank_guide = { "現在卡在哪一步", "臨時黑箱要三步別人才看得到：會長指定保管人、保管人勾範圍、保管人按「同意分享」。這裡寫現在做到哪一步，輪到你做時旁邊有按鈕，分享中按「停止分享」就停。" },
@@ -220,7 +223,7 @@ H.TEXT = {
     orders_xg = { "跨公會篩選", "跨公會打開時才有：勾同公會、其他公會、沒有公會，列出那些人的委託；黑名單的人要勾「顯示黑名單」才列出。公會外的列在名字上面有來源小字，「轉述，未經本人確認」的單不能接，按「上線通知」等他本人上線。" },
     supply_xg = { "跨公會篩選", "跨公會打開時才有：勾同公會、其他公會、沒有公會，列出那些人的刊登（每位公會外的人最多 10 筆）；黑名單的人要勾「顯示黑名單」才列出。公會外的刊登會寫來源（其他公會、沒有公會、轉述）。" },
     adv_xg = { "跨公會篩選", "跨公會打開時才有：勾同公會、其他公會、沒有公會，列出那些人的單；黑名單的人要勾「顯示黑名單」才列出。公會外的單按「申請」報名、「撤回」取消，團長按「收」「候補」「不收」，結果只有那個人知道。" },
-    form_xg = { "不限定（跨公會）", "跨公會打開時才有：勾了，公會外裝了工具箱的人也看得到、也可以接這張委託。指定公會外的工匠或沒有公會時一定是不限定；他不在線時先存在你的電腦，看到他上線才送出，5 天沒送到自動作廢。" },
+    form_xg = { "不限定（跨公會）", "跨公會打開時才有：選了，公會外裝了工具箱的人也看得到、也可以接這張委託。指定公會外的工匠或沒有公會時一定是不限定；他不在線時先存在你的電腦，看到他上線才送出，5 天沒送到自動作廢。" },
     ticket_xg = { "不限定（給公會外）", "跨公會打開時才有：勾了，不在公會、有裝工具箱的人也看得到這張單、可以申請，但看不到報名名單和紀錄。備註不能有網址、賣金、代練；沒有公會時一定是不限定。" },
     recipes_xscope = { "範圍", "跨公會打開時才有：只看公會、全部、只看外面（公會外的工匠）。外面的工匠後面寫「在線」「最後聽到」（多久前聽到）或「轉述」（別人轉的，不一定是最新的）。" },
     recipes_xall = { "發給所有會做的人", "按了是不指定工匠，公會和公會外會做的人都看得到這張單；要指定某位工匠，按他那一列右邊的「指定」。點公會外的工匠會向他本人要完整配方，他在線才拿得到。" },
@@ -387,27 +390,18 @@ H.register("recipes", {
     { key = "recipes_crafter", get = function() return ns.Recipes.crafterChoice end },
     { key = "recipes_favOnly", get = function() return withLabel(ns.Recipes.favCheck) end }, -- 0.16.55 (GF-036-A)
     { key = "recipes_favClear", get = function() local b = ns.Recipes.favClear; return b and b:IsShown() and b or nil end },
-    -- 0.16.54 (GF-035-H): while the 範圍 choice shows (header line, right end), the
-    -- list's frame stops left of it so both get a frame.
+    -- GF-046-A: the rows under the header line, so 列出 and 來源 on that line
+    -- (GF-035-H, GF-044-A) keep frames of their own.
     { key = "recipes_list", area = function()
-        local p, w = panel("recipes"), ns.Recipes.ROW_WIDTH + 20
-        local pr = H.rectOf(p)
-        -- GF-044-A: and left of 有人會做／全部 (the header line, after 工錢).
-        for _, c in ipairs({ ns.Recipes.scopeChoice or false, ns.Recipes.allChoice or false }) do
-            local cr = c and c:IsShown() and H.rectOf(c)
-            if pr and cr then
-                local s = (p.GetEffectiveScale and p:GetEffectiveScale()) or 1
-                w = math.min(w, (cr.l - pr.l) / s - 20 - 8)
-            end
-        end
-        return p, 20, -118, w, 536
+        local y = ns.Recipes.ALL_Y - ns.BUTTON_H - 8
+        return panel("recipes"), 20, y, ns.Recipes.ROW_WIDTH + 20, 654 + y
     end },
     { key = "recipes_detail", get = function() local d = ns.Recipes.detail; return d and { d.icon, d.name, d.matHead, d.mats, d.descHead, d.descScroll, d.hint } end },
     { key = "recipes_people", get = function() local d = ns.Recipes.detail; return d and { d.whoHead, d.crafters } end },
     { key = "recipes_order", get = function() local d = ns.Recipes.detail; return d and d.order end },
     -- 0.16.54 (GF-035-H): only while the cross-guild switch is on (hidden otherwise: no frame).
     { key = "recipes_xscope", get = function() return ns.Recipes.scopeChoice end },
-    { key = "recipes_listAll", get = function() return ns.Recipes.allChoice end }, -- GF-044-A
+    { key = "recipes_listAll", get = function() return { ns.Recipes.allLabel, ns.Recipes.allChoice } end }, -- GF-044-A
     { key = "recipes_xall", get = function() local d = ns.Recipes.detail; return d and d.xAll end },
 })
 
@@ -441,7 +435,7 @@ H.register("orderform", {
     { key = "form_market", get = function() local f = popup(ns.OrdersUI.POPUP_NAME); return { f.marketIcon, f.market } end },
     { key = "form_send", get = function() return popup(ns.OrdersUI.POPUP_NAME).send end },
     { key = "form_public", get = function() return withLabel(popup(ns.OrdersUI.POPUP_NAME).publicCheck) end },
-    { key = "form_xg", get = function() return withLabel(popup(ns.OrdersUI.POPUP_NAME).xgCheck) end }, -- 0.16.54 (hidden while off)
+    { key = "form_xg", get = function() return withLabel(popup(ns.OrdersUI.POPUP_NAME).anyone) end }, -- 0.16.54; GF-046-A: on 對象 (hidden while off)
 })
 
 ---------------------------------------------------------------------------
@@ -496,6 +490,9 @@ H.register("bank", {
         local U = ns.BankUI
         return bankC().stockView, U.X, U.Y.stockHead, U.STOCK_W, U.Y.stockHead - U.Y.stockRows + U.STOCK_ROWS * U.STOCK_ROW_H
     end },
+    { key = "bank_vault", get = function() return bankC().vault end }, -- GF-045-A
+    { key = "vault_list", get = function() return ns.GuildStockUI.c.heads end },
+    { key = "vault_switch", get = function() return ns.GuildStockUI.c.switches end },
     -- 申領
     { key = "bank_todo", area = function()
         local U = ns.BankUI

@@ -151,8 +151,8 @@ return function(T)
         eq(d.scope, nil, "the draft has no scope")
         eq(d.xgTo, nil, "no outside crafter")
         local f = _G[U.POPUP_NAME]
-        ok(f.xgCheck and not f.xgCheck:IsShown(), "no 不限定 box in the order window")
-        ok(not f.xgCheck.label:IsShown(), "nor its words")
+        ok(f.anyone and not f.anyone:IsShown(), "no 不限定 in the order window") -- GF-046-A: a choice of 對象, was a check box
+        ok(not f.anyone.label:IsShown(), "nor its words")
         -- openNew for an outside key while off: an ordinary guild draft.
         local d2 = O.openNew({ rc = RECIPE, sk = SKILL, cf = "外人 別的伺服器" })
         eq(d2.xgTo, nil, "no outside crafter while off")
@@ -248,7 +248,7 @@ return function(T)
         eq(#list, 0, "withdrawn")
     end))
 
-    test("GF-035-E the order window: 不限定 box only while on, default from settings, never for a member", done(function()
+    test("GF-035-E the order window: 不限定 only while on, default from settings, never for a member", done(function()
         chanAPI()
         local ns = login()
         local O, U = ns.Orders, ns.OrdersUI
@@ -256,22 +256,22 @@ return function(T)
         local d = U.openOrder({ recipe = RECIPE, skill = SKILL, crafters = {} })
         local f = _G[U.POPUP_NAME]
         eq(d.scope, "g", "default 只在公會內")
-        ok(f.xgCheck:IsShown(), "box shown")
-        eq(f.xgCheck.checked, false, "unchecked")
+        ok(f.anyone:IsShown(), "不限定 shown")
+        eq(f.anyone.selected, false, "not chosen")
         ns.CrossGuild.setScope("O", "x")
         d = U.openOrder({ recipe = RECIPE, skill = SKILL, crafters = {} })
         eq(d.scope, "x", "the setting's default")
-        eq(f.xgCheck.checked, true, "checked")
-        f.xgCheck:GetScript("OnClick")(f.xgCheck)
-        eq(d.scope, "g", "unticked = 只在公會內")
-        -- A named member: the box goes away.
+        eq(f.anyone.selected, true, "chosen")
+        f.guild:GetScript("OnClick")(f.guild)
+        eq(d.scope, "g", "公會單 = 只在公會內")
+        -- A named member: 指定工匠 is the one chosen.
         d.crafter = "0000-0000000B"
         U.drawPopup()
-        ok(not f.xgCheck:IsShown(), "hidden for a member's named order")
+        ok(f.named.selected and not f.anyone.selected, "not 不限定 for a member's named order")
         -- Switch off: gone again.
         ns.CrossGuild.setOn(false)
         d = U.openOrder({ recipe = RECIPE, skill = SKILL, crafters = {} })
-        ok(not f.xgCheck:IsShown(), "hidden when off")
+        ok(not f.anyone:IsShown(), "hidden when off")
         eq(d.scope, nil, "no scope when off")
     end))
 
@@ -573,9 +573,7 @@ return function(T)
         eq(d.xgTo, k, "named outside crafter"); eq(d.crafter, k, "selected")
         eq(d.scope, "x", "不限定")
         eq(d.feeQuoted, 2500, "his fee"); eq(d.feeMats, true, "含料")
-        ok(f.xgCheck:IsShown() and f.xgCheck.checked, "不限定 shown and fixed")
-        f.xgCheck:GetScript("OnClick")(f.xgCheck)
-        eq(f.xgCheck.checked, true, "cannot be unticked for an outside crafter")
+        ok(f.named.selected and not f.anyone.selected, "指定工匠 chosen; the scope stays x")
         ok(f.named.label:GetText():find("公會外", 1, true), "named button says 公會外")
         d.price = 2500
         local id = U.submit(d)

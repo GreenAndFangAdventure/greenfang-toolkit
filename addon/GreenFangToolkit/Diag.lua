@@ -338,6 +338,8 @@ local SECTIONS = {
     -- GF-018-E: and one plain line on where its history is kept.
     { title = "公會銀行（GF-017）", text = function()
         return ns.GuildBank and (ns.GuildBank.diagText() .. "\n" .. ns.GuildBank.storageText()) or "" end },
+    -- GF-045-A: 公會倉庫's item tabs: what is known, what the last visit read.
+    { title = "公會倉庫物品（GF-045-A）", text = function() return ns.GuildStock and ns.GuildStock.diagText() or "" end },
 }
 
 -- GF-UI-B (GF-UI-A §2.11): 16 px text (18 px state line, gold section

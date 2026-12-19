@@ -452,14 +452,50 @@ end
 -- Trade (R-7.2)
 ---------------------------------------------------------------------------
 
-local trade -- current trade: { other, member, snap = { mine = {}, theirs = {} }, money }
+-- current trade: { other, member, snap = { mine, theirs, money } (the window now),
+-- final (its items, nil when none), agreed = { snap, final, accepted } (GF-046-A: as last
+-- accepted), complete, closed }
+local trade
 
+-- GF-046-A: the only member whose first name is `name` (no space in it), else nil.
+local function memberByFirstName(name)
+    local snap = ns.Roster.current()
+    if not snap or name:find(" ", 1, true) then return nil end
+    local want, found = ns.keyName(name), nil
+    for _, m in ipairs(snap.members) do
+        local bare = str(m.name):match("^([^-]+)") or ""
+        local first = bare:match("^([^ ]+) ")
+        if first and ns.keyName(first) == want then
+            if found then return nil end
+            found = m
+        end
+    end
+    return found
+end
+
+-- Who I trade with: author, member; nil when not a member of my guild.
+-- GF-046-A (owner 0.16.61: 2 silver traded, still 未付款): on Forever names are
+-- 「名字 姓氏」 and UnitName gives only 「名字」 (GF-001-D16), which no roster
+-- name equals, so no trade was followed. The GUID decides; a client that does
+-- not give it: the full name, then 「名字」 alone when only one member has it.
 local function partner()
+    local guid = str((ns.call(UnitGUID, "NPC")))
+    if guid:find("^Player%-") and guid ~= ns.selfGUID() then
+        local a = S().authorOf(guid)
+        local m = a and S().memberFor(a)
+        return m and a or nil, m
+    end
     local name, realm = ns.call(UnitName, "NPC")
     name = str(name)
     if name == "" then return nil end
     local full = (str(realm) ~= "" and (name .. "-" .. realm)) or name
     local m = ns.Comm.memberFor(full) or ns.Comm.memberFor(name)
+    if not m and fn(GetUnitName) then
+        local long = str((ns.call(GetUnitName, "NPC", true)))
+        if long ~= "" then m = ns.Comm.memberFor(long) end
+    end
+    if not m and str(realm) == "" then m = memberByFirstName(name) end
+    if not m and Delivery.anyOpenOrder() then Delivery.log("trade", "no-partner") end -- for 同步與診斷
     local a = m and S().authorOf(m.guid)
     return a, m
 end
@@ -477,8 +513,11 @@ local function readSlots(getLink, getInfo)
     return list
 end
 
-function Delivery.snapshot()
-    if not trade then return end
+-- accepted (GF-046-A): someone has pressed 交易 on exactly this. What was
+-- accepted last is what a completed trade moved: the client may empty the
+-- window (money 0) before or after it says 「交易完成」.
+function Delivery.snapshot(accepted)
+    if not trade or trade.complete or trade.closed then return end
     trade.snap = {
         mine = readSlots(GetTradePlayerItemLink, GetTradePlayerItemInfo),
         theirs = readSlots(GetTradeTargetItemLink, GetTradeTargetItemInfo),
@@ -493,6 +532,10 @@ function Delivery.snapshot()
         trade.final = { mine = trade.snap.mine, theirs = trade.snap.theirs, before = before }
     else
         trade.final = nil
+    end
+    local old = trade.agreed
+    if accepted == true or (trade.snap.money or 0) > 0 or trade.final or not (old and old.accepted) then
+        trade.agreed = { snap = trade.snap, final = trade.final, accepted = accepted == true }
     end
     if ns.OrdersUI and ns.OrdersUI.tradeChanged then ns.OrdersUI.tradeChanged() end
 end
@@ -510,9 +553,10 @@ function Delivery.onTradeShow()
 end
 
 function Delivery.onAccept(playerAccepted, targetAccepted)
-    if not trade then return end
-    Delivery.snapshot()
-    if trade.final and (ns.num(playerAccepted) == 1 or ns.num(targetAccepted) == 1) then
+    if not trade or trade.complete or trade.closed then return end
+    local accepted = ns.num(playerAccepted) == 1 or ns.num(targetAccepted) == 1
+    Delivery.snapshot(accepted)
+    if trade.final and accepted then
         -- Survives a disconnect or /reload (R-7.2): turned into reminders at login.
         O().local_().pendingTrade = { at = ns.now(), other = trade.other,
             mine = trade.snap.mine, theirs = trade.snap.theirs }
@@ -545,6 +589,7 @@ local function finish(complete)
     local t = trade
     trade = nil
     O().local_().pendingTrade = nil
+    if t and t.agreed then t.snap, t.final = t.agreed.snap, t.agreed.final end -- GF-046-A
     if not (t and t.final) then
         -- GF-006-I: a trade with only money in it (paying after the hand-over)
         -- has no items to judge: complete = the money came.
@@ -552,7 +597,7 @@ local function finish(complete)
             Delivery.log("trade", "paid", t.other)
             return "paid"
         end
-        if t then Delivery.log("trade", "cancelled") end
+        if t then Delivery.log("trade", complete and "no-pay" or "cancelled") end
         return "cancelled"
     end
     local given, received = Delivery.sum(t.final.mine), Delivery.sum(t.final.theirs)
@@ -581,6 +626,9 @@ function Delivery.onInfoMessage(a1, a2)
         Delivery.markVerified("trade")
         completeAt = ns.now()
         trade.complete = true
+        -- GF-046-A: only money: no bags to wait for (and another trade opened
+        -- within the wait would lose it).
+        if not (trade.agreed or trade).final then finish(true); return end
         -- Wait for the bags (BAG_UPDATE_DELAYED or a few seconds).
         trade.bagTimer = true
         ns.after(Delivery.BAG_WAIT, function()
@@ -598,6 +646,7 @@ end
 function Delivery.onTradeClosed()
     if not trade then return end
     if trade.complete then return end -- the bag wait finishes it
+    trade.closed = true -- GF-046-A: nothing read after this is the trade
     local t = trade
     ns.after(Delivery.CLOSE_WAIT, function()
         if trade == t and not t.complete then finish(false) end

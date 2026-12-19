@@ -1991,8 +1991,10 @@ Recipes.ALL_TEXT = {
     pick = "還沒人登記會做：下單是不指定的公會單",
 }
 Recipes.ALL_OPTIONS = { { value = nil, text = Recipes.ALL_TEXT.mine }, { value = "all", text = Recipes.ALL_TEXT.all } }
--- On the list's header line, after 工錢 (x 422) and before 來源 (from x 562).
-Recipes.ALL_X, Recipes.ALL_W, Recipes.ALL_Y = 466, 92, -113
+-- On the list's header line. GF-046-A (owner: read as a second 工錢 filter): at
+-- its left end with its own name, 「列出 [有人會做] 配方」; 配方 (was x 60) after it.
+Recipes.ALL_LABEL, Recipes.ALL_LABEL_X, Recipes.HEAD_NAME_X = "列出", 20, 168
+Recipes.ALL_X, Recipes.ALL_W, Recipes.ALL_Y = 66, 92, -113
 
 function Recipes.allOn() return current.all == true end
 function Recipes.setAll(on)
@@ -3057,12 +3059,17 @@ local function build(p)
     Recipes.openButton:HookScript("OnLeave", function() GameTooltip:Hide() end)
     Recipes.openButton:Hide()
     local HEAD_Y = -122
-    for _, h in ipairs({ { "配方", 60 }, { "會做的人", 20 + Recipes.COL_WHO }, { "工錢", 20 + Recipes.COL_FEE } }) do
+    Recipes.heads = {}
+    for _, h in ipairs({ { "配方", Recipes.HEAD_NAME_X }, { "會做的人", 20 + Recipes.COL_WHO }, { "工錢", 20 + Recipes.COL_FEE } }) do
         local fs = ns.freeText(p:CreateFontString(nil, "ARTWORK", ns.FIELD_FONT))
         fs:SetPoint("TOPLEFT", p, "TOPLEFT", h[2], HEAD_Y)
         fs:SetText(h[1])
+        Recipes.heads[h[1]] = fs
     end
-    -- GF-044-A: 有人會做／全部, on the header line after 工錢.
+    -- GF-044-A: 有人會做／全部, on the header line.
+    Recipes.allLabel = ns.freeText(p:CreateFontString(nil, "ARTWORK", ns.FIELD_FONT))
+    Recipes.allLabel:SetPoint("TOPLEFT", p, "TOPLEFT", Recipes.ALL_LABEL_X, HEAD_Y)
+    Recipes.allLabel:SetText(Recipes.ALL_LABEL)
     Recipes.allChoice = ns.choiceButton(p, Recipes.ALL_W, Recipes.ALL_X, Recipes.ALL_Y,
         function() return Recipes.ALL_OPTIONS end,
         function(v) current.all = (v == "all") or nil; Recipes.refresh() end, Recipes.ALL_TEXT.mine)
