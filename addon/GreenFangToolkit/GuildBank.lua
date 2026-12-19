@@ -1,7 +1,7 @@
 -- GuildBank (GF-017, owner 2026-11-28): the game's own guild bank, gold only
--- (the guild keeps no items there yet): the balance and the gold log
+-- (GF-045-A: the item tabs are GuildStock.lua's): the balance and the gold log
 -- (deposits, withdrawals, repairs ...), so members who did not go to the
--- bank can see them in the toolkit. Items in the guild bank are not read.
+-- bank can see them in the toolkit.
 --
 -- Reading: only while I have the guild bank open myself (the interaction
 -- event or GUILDBANKFRAME_OPENED; the toolkit never opens it). The money and
@@ -1200,6 +1200,7 @@ end
 function GB.setOpen(on)
     if on == GB.open then return end
     GB.open = on
+    if ns.GuildStock then ns.GuildStock.setOpen(on) end -- GF-045-A: the item tabs
     if on then
         stats.opens = stats.opens + 1
         queried, moneyEvent, GB.pending = false, false, false

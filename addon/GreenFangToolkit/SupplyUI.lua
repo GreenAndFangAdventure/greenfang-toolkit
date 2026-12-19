@@ -216,6 +216,7 @@ UI.STOCK_TEXT = "黑箱"
 UI.STOCK_NAME = "臨時黑箱"
 UI.STOCK_OWN_NAME = "我保管的臨時黑箱" -- GF-009-16: my own custody is listed too (聯絡 grey)
 UI.MY_NAME = "我" -- GF-009-16: my own 徵求／供應／缺／多 in the detail (聯絡 grey)
+UI.VAULT_NAME, UI.VAULT_SELF = "公會倉庫", "自取" -- GF-045-A: the game's guild bank
 UI.STOCK_ICON = "Interface\\Icons\\INV_Box_01"
 UI.STOCK_COLOR = { 0.78, 0.55, 1 }
 function UI.stockTag(text) return "|T" .. UI.STOCK_ICON .. ":16:16|t " .. (text or UI.STOCK_TEXT) end
@@ -262,7 +263,7 @@ UI.KIND_ITEMS = {
         { value = "stock", text = "黑箱" } },
     mine = { { value = "all", text = "全部" }, { value = "need", text = "徵求" }, { value = "offer", text = "供應" } },
 }
-UI.KIND_TIP = "徵求＝有人在找；供應＝會友可能有多或刊登供應；黑箱＝臨時黑箱的存貨"
+UI.KIND_TIP = "徵求＝有人在找；供應＝會友可能有多或刊登供應；黑箱＝臨時黑箱和公會倉庫的存貨"
 UI.SCOPE_ITEMS = { { value = "all", text = "全部" }, { value = "need", text = "我缺的" }, { value = "offer", text = "我可能有多的" },
     { value = "match", text = "和我有關的" } }
 UI.SCOPE_TIP = "我缺的／我可能有多的：自動集料算出的或我自己刊登的；和我有關的：我缺而有人供應或臨時黑箱有、我多而有人徵求"
@@ -370,6 +371,7 @@ function UI.listingTipLines(e, withName)
     return out
 end
 function UI.condText(e)
+    if e.vault then return "" end -- GF-045-A: the name says it
     if e.stock then return UI.stockTag() end -- GF-012-C
     local m = UI.manualOf(e)
     if not m then return "自動" end
@@ -382,6 +384,7 @@ function UI.personText(e)
         local on = 0
         for _, p in ipairs(e.stock.places) do if ns.BankStock.isOnline(p.h) then on = on + 1 end end
         if e.own then on = 1 end -- GF-009-16: my own custody (I am here)
+        if e.vault then return UI.VAULT_NAME, "共 " .. e.qty, UI.VAULT_SELF, Supply.FRESH_TEXT[e.fresh or "unknown"] or "未知" end -- GF-045-A
         return e.own and UI.STOCK_OWN_NAME or UI.STOCK_NAME, "共 " .. e.qty, on > 0 and (on .. " 位") or "離線", -- GF-009-17: 「在線 2」 was cut in its 44 px cell
             Supply.FRESH_TEXT[e.fresh or "unknown"] or "未知"
     end
@@ -535,14 +538,16 @@ end
 -- How many people ask / offer (me included), and the 黑箱 pieces (my custody included).
 function UI.needCount(it) return #it.needs + (it.mineNeed and 1 or 0) end
 function UI.offerCount(it) return #it.offers + (it.mineOffer and 1 or 0) end
-function UI.stockQty(it) return (it.stock and it.stock.qty or 0) + (it.stockOwn and it.stockOwn.qty or 0) end
+function UI.stockQty(it) return (it.stock and it.stock.qty or 0) + (it.stockOwn and it.stockOwn.qty or 0) + UI.vaultQty(it) end
+function UI.vaultQty(it) return it.vault and it.vault.qty or 0 end -- GF-045-A: 公會倉庫's part of it
 -- The cells of a 調貨看板 row: 徵求, 供應, 黑箱, 在線, 時效 (empty = none).
 -- GF-UI-V: then 可申領 (黑箱), 在線, 時效, 刊登人, 交易條件.
 function UI.boardCells(it)
     local n, o, k = UI.needCount(it), UI.offerCount(it), UI.stockQty(it)
     local on = ""
     if #it.others > 0 then on = it.onlineCount > 0 and (it.onlineCount .. " 位") or "離線" end
-    local avail = k > 0 and UI.stockAvail(it) or nil
+    if it.vault and #it.others == 1 then on = UI.VAULT_SELF end -- GF-045-A: nobody to ask
+    local avail = k > UI.vaultQty(it) and UI.stockAvail(it) or nil
     return { n > 0 and (n .. " 位") or "", o > 0 and (o .. " 位") or "", k > 0 and (k .. " 個") or "",
         avail and (avail .. " 個") or "", on, UI.freshShort(it), UI.whoText(it), UI.termsSummary(it) }
 end
@@ -595,7 +600,10 @@ function UI.boardSub(it)
     local n, o, k = UI.needCount(it), UI.offerCount(it), UI.stockQty(it)
     if n > 0 then parts[#parts + 1] = "徵求 " .. n .. " 位" end
     if o > 0 then parts[#parts + 1] = "供應 " .. o .. " 位" end
-    if k > 0 then parts[#parts + 1] = ns.Themes.tr("臨時黑箱") .. " " .. k .. " 個" end
+    local vq = UI.vaultQty(it) -- GF-045-A
+    if k > vq then parts[#parts + 1] = ns.Themes.tr("臨時黑箱") .. " " .. (k - vq) .. " 個" end
+    if vq > 0 then parts[#parts + 1] = UI.VAULT_NAME .. " " .. vq .. " 個" end
+    if vq > 0 and #it.others == 1 then return table.concat(parts, "｜") end
     if #it.others > 0 then parts[#parts + 1] = it.onlineCount > 0 and ("在線 " .. it.onlineCount .. " 位") or "都不在線" end
     return table.concat(parts, "｜")
 end
@@ -630,7 +638,12 @@ function UI.boardRows()
         -- GF-012-C: the 黑箱 mark (the row's second line when nothing of mine is
         -- there), and who holds it in the tooltip. GF-009-16: my custody counts.
         local stockLine
-        local k = UI.stockQty(it)
+        local vq = UI.vaultQty(it) -- GF-045-A
+        local k = UI.stockQty(it) - vq
+        if vq > 0 then
+            stockLine = UI.stockTag(UI.VAULT_NAME .. " " .. vq .. " 個（自己去領）")
+            for _, line in ipairs(ns.BankUI.tipLines(it.vault.stock)) do tip[#tip + 1] = line end
+        end
         if k > 0 then
             local holders, mineToo = 0, it.stockOwn ~= nil
             if it.stock then holders = #it.stock.stock.places end
@@ -638,7 +651,8 @@ function UI.boardRows()
             local avail = UI.stockAvail(it) or 0
             stockLine = UI.stockTag(UI.STOCK_NAME .. " " .. k .. " 個（" .. holders .. " 位保管人" .. (mineToo and "，含我" or "") .. "）"
                 -- GF-012-D: what may be asked for now (shared − reserved).
-                .. (ns.BankRequests and ("，可申領 " .. avail) or ""))
+                .. (ns.BankRequests and ("，可申領 " .. avail) or "")
+                .. (vq > 0 and ("｜" .. UI.VAULT_NAME .. " " .. vq .. " 個") or ""))
             tip[#tip + 1] = UI.STOCK_NAME .. "："
             for _, key in ipairs({ "stock", "stockOwn" }) do
                 local e = it[key]
@@ -735,7 +749,7 @@ function UI.rowPass(d, f, tab, rule)
         local s = f.scope
         if s == "need" and not it.mineNeed then return false end
         if s == "offer" and not it.mineOffer then return false end
-        if s == "match" and not ((it.mineNeed and (#it.offers > 0 or it.stock ~= nil)) or (it.mineOffer and #it.needs > 0)) then
+        if s == "match" and not ((it.mineNeed and (#it.offers > 0 or it.stock ~= nil or it.vault ~= nil)) or (it.mineOffer and #it.needs > 0)) then
             return false
         end
     end
@@ -826,21 +840,27 @@ function UI.stockEntries()
     if not K then return out end
     for _, r in ipairs((K.rows())) do
         local theirs, mine, qt, qm = {}, {}, 0, 0
+        local people = #r.places
         for _, p in ipairs(r.places) do
-            if p.h.own then mine[#mine + 1] = p; qm = qm + p.bags + p.bank
+            if p.h.guild then -- GF-045-A: 公會倉庫, a line of its own
+                people = people - 1
+                out[#out + 1] = { key = "vault|" .. r.itemID, a = "~vault", own = false, vault = true, itemID = r.itemID,
+                    direction = "stock", qty = p.bank, t = p.t, fresh = Supply.freshness(p.t, math.huge),
+                    stock = { itemID = r.itemID, total = p.bank, places = { p }, t = p.t } }
+            elseif p.h.own then mine[#mine + 1] = p; qm = qm + p.bags + p.bank
             else theirs[#theirs + 1] = p; qt = qt + p.bags + p.bank end
         end
-        local t = r.t or 0
+        local t = (people < #r.places and r.keepT or r.t) or 0
         local fresh = t > 0 and Supply.freshness(t, math.huge) or "unknown"
         if #theirs > 0 then
             -- GF-009-17: a cut row keeps only its own custodians' notes (as BankStock.filter).
-            local row = #theirs == #r.places and r or K.rowNotes({ itemID = r.itemID, total = qt, places = theirs, t = r.t, base = r })
+            local row = #theirs == people and people == #r.places and r or K.rowNotes({ itemID = r.itemID, total = qt, places = theirs, t = t, base = r })
             local entry = K.contactEntry(row)
             out[#out + 1] = { key = "stock|" .. r.itemID, a = "~stock", member = entry and entry.member or nil, own = false,
                 itemID = r.itemID, direction = "stock", qty = qt, t = t, fresh = fresh, stock = row }
         end
         if #mine > 0 then
-            local row = #mine == #r.places and r or K.rowNotes({ itemID = r.itemID, total = qm, places = mine, t = r.t, base = r })
+            local row = #mine == people and people == #r.places and r or K.rowNotes({ itemID = r.itemID, total = qm, places = mine, t = t, base = r })
             out[#out + 1] = { key = "stock-own|" .. r.itemID, a = "~stock-own", member = mine[1].h.member, own = true,
                 itemID = r.itemID, direction = "stock", qty = qm, t = t, fresh = fresh, stock = row }
         end
@@ -1456,7 +1476,7 @@ function UI.drawDetail()
             table.insert(r.tipLines, 1, name)
             if e.stock then for _, line in ipairs(ns.BankUI.tipLines(e.stock)) do r.tipLines[#r.tipLines + 1] = line end end
             r.contact.entry = e
-            r.contact:Show()
+            if e.vault then r.contact:Hide() else r.contact:Show() end -- GF-045-A: nobody to whisper
             W.setEnabled(r.contact, Supply.canContact(e))
             -- GF-009-17: 申領 on the others' 黑箱 line only (not on my own custody).
             if r.ask then
@@ -1533,7 +1553,7 @@ UI.ASK_GAP = 4
 UI.ASK_DONE = "已送出，到「臨時黑箱」的「申領」看進度、可取消"
 ns.Themes.register(UI, { "ASK_DONE" }) -- GF-026-A3
 function UI.askShown(e)
-    return e ~= nil and e.stock ~= nil and not e.own and ns.BankRequests ~= nil and ns.BankUI ~= nil
+    return e ~= nil and e.stock ~= nil and not e.own and not e.vault and ns.BankRequests ~= nil and ns.BankUI ~= nil
 end
 -- After 送出 in the form opened from here: the line under the people, the
 -- rows read again (可申領 went down).
@@ -1576,6 +1596,7 @@ function UI.stockInfoText(e)
     local row = e and e.stock
     if not row then return nil end
     local K = ns.BankStock
+    if e.vault then return ns.GuildStock.tabsText(row.places[1]) .. "｜" .. ns.GuildStock.TEXT.take end -- GF-045-A
     local parts = {}
     if ns.BankRequests then parts[#parts + 1] = "可申領 " .. (tonumber(ns.BankRequests.itemAvailable(row)) or 0) end
     local places = {}

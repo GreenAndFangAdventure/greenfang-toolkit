@@ -342,6 +342,11 @@ local function buildStock(p)
     c.holderDrop = W().dropdown(p, 180, function(v) UI.setFilter("holder", v) end)
     c.holderDrop:SetPoint("TOPLEFT", p, "TOPLEFT", X + 528, Y.filters)
     c.online = ns.checkBox(p, UI.ONLINE_LABEL, X + 730, Y.filters, function(on) UI.setFilter("online", on) end)
+    -- GF-045-A: the 公會倉庫 page (GuildStockUI) opens from here: the row of
+    -- page buttons has no room left beside the step line.
+    c.vault = ns.Theme.button(p, "公會倉庫", 96, ns.BUTTON_H)
+    c.vault:SetPoint("TOPRIGHT", p, "TOPLEFT", X + 1060, Y.filters)
+    c.vault:SetScript("OnClick", function() UI.setView("guildstock") end)
     c.filters = { class = "all", holder = "all", online = false }
     c.classDrop.setItems({ { value = "all", text = UI.CLASS_ALL } }); c.classDrop.setValue("all")
     c.holderDrop.setItems({ { value = "all", text = UI.HOLDER_ALL } }); c.holderDrop.setValue("all")
@@ -409,8 +414,10 @@ local function makeStrip()
     if c.views then for _, b in ipairs(c.views.buttons) do b:Hide() end end
     local items = {}
     for _, v in ipairs(UI.VIEWS) do
-        items[#items + 1] = { key = v.key, text = v.text,
-            w = v.key == "requests" and (ns.labelWidth(UI.REQ_TAB_WIDE) + 28) or nil }
+        if not v.hidden then -- GF-045-A: a page opened from a button of its own
+            items[#items + 1] = { key = v.key, text = v.text,
+                w = v.key == "requests" and (ns.labelWidth(UI.REQ_TAB_WIDE) + 28) or nil }
+        end
     end
     c.views = ns.Theme.tabStrip(panel, items, UI.X, UI.Y.views, function(key) UI.setView(key) end)
     c.viewButton = {}
@@ -421,7 +428,7 @@ end
 function UI.addView(def)
     if type(def) ~= "table" or type(def.key) ~= "string" or def.key == "" or str(def.text) == "" then return false end
     if UI.viewDef(def.key) then return false end
-    UI.VIEWS[#UI.VIEWS + 1] = { key = def.key, text = def.text, build = def.build, draw = def.draw,
+    UI.VIEWS[#UI.VIEWS + 1] = { key = def.key, text = def.text, build = def.build, draw = def.draw, hidden = def.hidden,
         order = tonumber(def.order) or (100 + #UI.VIEWS) }
     sortViews()
     if panel then makeStrip(); UI.drawBadge() end
@@ -531,10 +538,15 @@ function UI.tipLines(item)
     for _, p in ipairs(item.places) do
         local h = p.h
         local when = {}
+        if h.guild then -- GF-045-A
+            out[#out + 1] = K().placeText(p) .. "｜" .. ns.Recipes.agoText(p.t) .. "看到"
+            out[#out + 1] = ns.GuildStock.TEXT.take
+        else
         if p.bags > 0 and h.bagsT then when[#when + 1] = "背包 " .. ns.Recipes.agoText(h.bagsT) end
         if p.bank > 0 and h.bankT then when[#when + 1] = "銀行 " .. ns.Recipes.agoText(h.bankT) end
         out[#out + 1] = K().placeText(p) .. (K().isOnline(h) and "（在線）" or "（離線）")
             .. (#when > 0 and ("｜" .. table.concat(when, "、") .. "看到") or "")
+        end
     end
     -- GF-001-D18: every custodian's note, in full.
     for _, n in ipairs(item.notes or {}) do out[#out + 1] = "備註（" .. n.h.name .. "）：" .. n.s end
@@ -812,6 +824,8 @@ local function drawFilters()
     for _, h in ipairs((K().holders())) do
         holders[#holders + 1] = { value = h.a, text = h.name .. (h.own and UI.CONTACT_SELF or "") }
     end
+    local GS = ns.GuildStock -- GF-045-A
+    if GS and GS.view().count > 0 then holders[#holders + 1] = { value = GS.HOLDER_ID, text = GS.NAME } end
     for key, list in pairs({ class = classes, holder = holders }) do
         local found = false
         for _, o in ipairs(list) do if o.value == c.filters[key] then found = true end end
@@ -850,8 +864,10 @@ function UI.drawStock()
         if item then
             r.stockItem = item
             -- GF-012-D: 可申領 N (shared − reserved) under the name.
-            local avail = R() and R().itemAvailable(item) or nil
-            r.set(item.itemID, item.total, { stripe = c.stockOffset + i, sub = UI.subText(item, avail) })
+            local vault, only = nil, false -- GF-045-A: nothing to 申領 of what is only in 公會倉庫
+            if ns.GuildStock then vault, only = ns.GuildStock.placeOf(item) end
+            local avail = R() and not only and R().itemAvailable(item) or nil
+            r.set(item.itemID, item.total, { stripe = c.stockOffset + i, sub = UI.subText(item, avail, vault) })
             r.noteBtn.item = item
             shown(r.noteBtn, mayNote and UI.isMine(item))
             r.who:SetText(K().whoText(item))
@@ -880,10 +896,11 @@ end
 -- GF-001-D18: 備註
 ---------------------------------------------------------------------------
 
--- 「可申領 3｜備註：…」 (either part may be missing).
-function UI.subText(item, avail)
+-- 「可申領 3｜公會倉庫 5｜備註：…」 (any part may be missing).
+function UI.subText(item, avail, vault)
     local parts = {}
     if avail then parts[#parts + 1] = UI.AVAIL_TEXT .. avail end
+    if vault then parts[#parts + 1] = K().placeText(vault) end -- GF-045-A
     local note = K().noteText(item)
     if note ~= "" then parts[#parts + 1] = note end
     return #parts > 0 and table.concat(parts, "｜") or nil
@@ -1361,6 +1378,7 @@ end
 -- stock page and 調貨看板; the form and BankRequests.create still check again.
 UI.ASK_TIP = "申領：向保管人申請這個物品（選保管人、數量、用途）"
 UI.ASK_WHY = {
+    guild = "這個只在公會倉庫：不用申領，自己去公會倉庫領，額度看階級", -- GF-045-A
     list = "保管人名單還沒確認，暫時不能申領",
     none = "目前沒有可申領的數量（都已被預留，或保管人沒分享）",
     self = "只有你自己保管這個物品，不能向自己申領",
@@ -1371,6 +1389,7 @@ UI.ASK_WHY = {
 function UI.requestState(item)
     local Rq = R()
     if not (item and Rq) then return false, nil end
+    if ns.GuildStock and select(2, ns.GuildStock.placeOf(item)) then return false, "guild" end -- GF-045-A
     if B().current().state ~= "ok" then return false, "list" end
     if (tonumber(Rq.itemAvailable(item)) or 0) <= 0 then return false, "none" end
     if UI.requestChoiceCount(item) == 0 then

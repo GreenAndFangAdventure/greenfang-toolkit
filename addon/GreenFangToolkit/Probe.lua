@@ -476,6 +476,37 @@ local function bank(deep)
                 c.guildBankItemLink = Probe.typeOf(link)
             end
         end
+        -- GF-045-A: every tab as it is on this client now: may I see it, how many
+        -- slots have an item, how many of those have a link with an item ID. Counts
+        -- only, no names; the probe asks the server for nothing.
+        local _, nTabs = Probe.try("GetNumGuildBankTabs")
+        nTabs = plain(nTabs)
+        if type(nTabs) == "number" and nTabs > 0 then
+            local infoFn, itemFn, linkFn = Probe.resolve("GetGuildBankTabInfo"), Probe.resolve("GetGuildBankItemInfo"),
+                Probe.resolve("GetGuildBankItemLink")
+            local out = {}
+            for t = 1, math.min(nTabs, 8) do
+                local view, items, links = "?", 0, 0
+                if type(infoFn) == "function" then
+                    local okInfo, _, _, viewable = pcall(infoFn, t)
+                    if okInfo then view = tostring(plain(viewable)) end
+                end
+                for slot = 1, 98 do
+                    local okItem, tex
+                    if type(itemFn) == "function" then okItem, tex = pcall(itemFn, t, slot) end
+                    if okItem and tex ~= nil then
+                        items = items + 1
+                        local okLink, link
+                        if type(linkFn) == "function" then okLink, link = pcall(linkFn, t, slot) end
+                        link = okLink and plain(link) or nil
+                        if type(link) == "string" and link:find("item:%d") then links = links + 1 end
+                    end
+                end
+                out[t] = string.format("%d:%s,%d,%d", t, view, items, links)
+            end
+            c.guildBankTabs = table.concat(out, " ")
+        end
+        c.toolkitGuildStock = ns.GuildStock and ns.GuildStock.lastVisit or "nil"
         c.guildBankMoney = Probe.try("GetGuildBankMoney")
         c.guildBankWithdrawMoney = Probe.try("GetGuildBankWithdrawMoney")
         c.canWithdrawGuildBankMoney = Probe.try("CanWithdrawGuildBankMoney")
