@@ -344,7 +344,7 @@ return function(T)
         local d = UI.openOrder({ recipe = CS.ID_BASE + 698, skill = CS.WARLOCK, crafters = {} })
         eq(d.scope, nil, "no scope")
         local f = _G[UI.POPUP_NAME]
-        ok(not f.xgCheck:IsShown(), "no 不限定 box")
+        ok(not f.anyone:IsShown(), "no 不限定")
         d.dest = "www.example 門口"; d.price = 0
         local id = UI.submit(d)
         ok(id, "a guild order: no filter on 要召到哪")
@@ -359,10 +359,10 @@ return function(T)
         local d = UI.openOrder({ recipe = sid, skill = CS.WARLOCK, crafters = {} })
         eq(d.scope, "g", "default 只在公會內")
         local f = _G[UI.POPUP_NAME]
-        ok(f.xgCheck:IsShown(), "不限定 box on a service order")
+        ok(f.anyone:IsShown(), "不限定 on a service order")
         eq(f.named.nobody, true, "nobody shares 召喚: 公會單 only")
-        f.xgCheck:GetScript("OnClick")(f.xgCheck)
-        eq(d.scope, "x", "ticked")
+        f.anyone:GetScript("OnClick")(f.anyone)
+        eq(d.scope, "x", "chosen")
         -- A blocked 要召到哪: nothing placed, the form says why.
         d.dest = "加line買金 www"; d.price = 0
         local none, why = UI.submit(d)
@@ -534,6 +534,7 @@ return function(T)
             { "只看最愛", R.favCheck }, { "只看最愛 label", R.favCheck and R.favCheck.label },
             { "清除最愛", R.favClear }, { "工錢", R.feeChoice }, { "專業", R.skillChoice }, { "會做的人", R.whoChoice },
             { "工匠", R.crafterChoice }, { "搜尋", R.searchBox },
+            { "列出", R.allLabel }, { "配方", R.heads["配方"] }, { "會做的人 head", R.heads["會做的人"] }, { "工錢 head", R.heads["工錢"] }, -- GF-046-A
         }
         for _, o in ipairs(others) do
             local w = o[2]
