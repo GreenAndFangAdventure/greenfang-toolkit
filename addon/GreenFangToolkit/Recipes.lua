@@ -6,8 +6,9 @@
 -- Forever): C_TradeSkillUI.GetAllRecipeIDs() lists learned AND unlearned
 -- recipes, so only info.learned counts; the list loads after the window
 -- opens (read again at 2 s and 5 s); window filters can hide recipes, so a
--- smaller subset never replaces the saved list; someone else's window
--- (linked / guild / guild member) is never read.
+-- smaller subset never replaces the saved list (GF-047-A: except recipes the
+-- window lists as not learned); someone else's window (linked / guild /
+-- guild member / NPC) is never read.
 
 local _, ns = ...
 local str = ns.str
@@ -27,16 +28,25 @@ local skippedFiltered = {}
 
 local function T() return C_TradeSkillUI end
 
--- Whose window is open: true only for this character's own profession window.
-function Recipes.isOwnWindow()
+-- Whose window is open (GF-047-A): "own", or why it is not read: "linked",
+-- "guild", "guildMember", "npc" (Blizzard's Professions.InLocalCraftingMode
+-- counts these four as not mine), "changing" (the game is switching windows:
+-- flags and list may belong to different ones; Blizzard's window waits too),
+-- "loading", "none".
+local FOREIGN = { { "IsTradeSkillLinked", "linked" }, { "IsTradeSkillGuild", "guild" },
+    { "IsTradeSkillGuildMember", "guildMember" }, { "IsNPCCrafting", "npc" }, { "IsDataSourceChanging", "changing" } }
+function Recipes.windowKind()
     local t = T()
-    if type(t) ~= "table" then return false end
-    for _, fn in ipairs({ "IsTradeSkillLinked", "IsTradeSkillGuild", "IsTradeSkillGuildMember" }) do
-        if type(t[fn]) == "function" and ns.call(t[fn]) == true then return false end
+    if type(t) ~= "table" then return "none" end
+    for _, f in ipairs(FOREIGN) do
+        if type(t[f[1]]) == "function" and ns.call(t[f[1]]) == true then return f[2] end
     end
-    if type(t.IsTradeSkillReady) == "function" and ns.call(t.IsTradeSkillReady) == false then return false end
-    return true
+    if type(t.IsTradeSkillReady) == "function" and ns.call(t.IsTradeSkillReady) == false then return "loading" end
+    return "own"
 end
+
+-- True only for this character's own profession window.
+function Recipes.isOwnWindow() return Recipes.windowKind() == "own" end
 
 -- skillLineID of the open window, or nil.
 function Recipes.openSkillLine()
@@ -117,7 +127,8 @@ function Recipes.onlySkill(ids, skill)
     return out
 end
 
--- Learned recipe IDs in the open window (sorted), or nil when not readable.
+-- Learned recipe IDs in the open window (sorted), or nil when not readable;
+-- then how many the window lists and the set it lists as NOT learned (GF-047-A).
 function Recipes.readOpen()
     local t = T()
     if type(t) ~= "table" or type(t.GetAllRecipeIDs) ~= "function" or type(t.GetRecipeInfo) ~= "function" then
@@ -125,16 +136,16 @@ function Recipes.readOpen()
     end
     local all = ns.call(t.GetAllRecipeIDs)
     if type(all) ~= "table" then return nil end
-    local ids = {}
+    local ids, unlearned = {}, {}
     for _, id in ipairs(all) do
         local info = ns.call(t.GetRecipeInfo, id)
-        if type(info) == "table" and info.learned == true then
-            local rid = ns.num(info.recipeID) or ns.num(id)
-            if rid then ids[#ids + 1] = rid end
-        end
+        local rid = type(info) == "table" and (ns.num(info.recipeID) or ns.num(id)) or nil
+        if rid and info.learned == true then ids[#ids + 1] = rid
+        elseif rid and info.learned == false then unlearned[rid] = true end
     end
+    for _, id in ipairs(ids) do unlearned[id] = nil end
     table.sort(ids)
-    return ids
+    return ids, #all, unlearned
 end
 
 local function isSubset(small, big)
@@ -144,17 +155,62 @@ local function isSubset(small, big)
     return true
 end
 
+---------------------------------------------------------------------------
+-- GF-047-A: recipes leave the list again
+---------------------------------------------------------------------------
+-- Before, the saved list only ever grew, so a wrong entry stayed for good.
+-- Now a saved recipe that my own window lists with learned = false is taken
+-- out, but only after the window said so for DROP_AFTER seconds without a
+-- break (the reads are at 0, 2 and 5 s; a half-loaded list must not remove
+-- anything). A recipe the window does not list at all stays, as before. The
+-- members get the shorter list like any other change; a recipe the game calls
+-- learned later is added again at the next read.
+Recipes.DROP_AFTER, Recipes.DROP_GAP = 4, 4
+local doubts = {}   -- [skill] = { last = time, first = { [id] = time } }
+local readNotes = {} -- [skill] = the last read of my own window (this session only)
+local foreignNote   -- { kind, at }: the last window that was not mine
+
+local function confirmDrops(skill, saved, unlearned)
+    local now = ns.now()
+    local d = doubts[skill]
+    if not d or now - d.last > Recipes.DROP_GAP or now < d.last then d = { first = {} } end
+    doubts[skill] = d
+    d.last = now
+    local keep, dropped = {}, {}
+    for _, id in ipairs(saved) do
+        if not unlearned[id] then d.first[id] = nil; keep[#keep + 1] = id
+        else
+            d.first[id] = d.first[id] or now
+            local list = now - d.first[id] >= Recipes.DROP_AFTER and dropped or keep
+            list[#list + 1] = id
+        end
+    end
+    return keep, dropped
+end
+
+local function noteForeign(kind)
+    if kind == "linked" or kind == "guild" or kind == "guildMember" or kind == "npc" then
+        foreignNote = { kind = kind, at = ns.now() }
+    end
+end
+
 local reagentPass = {} -- [skill] = the list cacheOwn last went over (this session)
 
 -- Read the open window now. Returns a result string (tests, diagnostics):
 -- "stored", "same", "filtered", "not-own", "unknown", "empty", "combat", "no-api".
 function Recipes.scan()
     if ns.inCombat() then return "combat" end
-    if not Recipes.isOwnWindow() then return "not-own" end
+    local kind = Recipes.windowKind()
+    if kind ~= "own" then noteForeign(kind); return "not-own" end
     local skill = Recipes.openSkillLine()
     if not skill then return "unknown" end
-    local ids = Recipes.readOpen()
+    local ids, listed, unlearned = Recipes.readOpen()
     if not ids then return "no-api" end
+    local note = readNotes[skill] or { removed = {} }
+    readNotes[skill] = note
+    note.at, note.listed, note.learned, note.unlearned = ns.now(), listed, #ids, unlearned
+    note.has = {}
+    for _, id in ipairs(ids) do note.has[id] = true; note.removed[id] = nil end
     if #ids == 0 then return "empty" end -- not loaded yet
     ids = Recipes.onlySkill(ids, skill) -- D21: not the other professions' recipes
     if #ids == 0 then return "empty" end
@@ -166,10 +222,18 @@ function Recipes.scan()
     -- A list saved by 0.9.5 or older may hold other professions' recipes.
     local savedCount = oldIDs and #oldIDs or 0
     if oldIDs then oldIDs = Recipes.onlySkill(oldIDs, skill) end
+    local dropped = {}
+    if oldIDs then oldIDs, dropped = confirmDrops(skill, oldIDs, unlearned) end -- GF-047-A
+    for _, id in ipairs(dropped) do note.removed[id] = true end
     if oldIDs and #ids < #oldIDs and isSubset(ids, oldIDs) then
-        skippedFiltered[skill] = true
-        -- Keep the saved list, but without the mixed-in recipes.
-        if #oldIDs < savedCount then Share.ownRecord(g, Share.encodeValue(g, oldIDs)) end
+        for _, id in ipairs(oldIDs) do -- only a recipe the window does not list means a filter
+            if not note.has[id] and not unlearned[id] then skippedFiltered[skill] = true; break end
+        end
+        -- Keep the saved list, but without the mixed-in (and the removed) recipes.
+        if #oldIDs < savedCount then
+            local kept = Share.ownRecord(g, Share.encodeValue(g, oldIDs))
+            if kept == "stored" and #dropped > 0 and ns.XgRecipes then ns.XgRecipes.mineChanged() end
+        end
         return "filtered"
     end
     if oldIDs then
@@ -192,6 +256,56 @@ function Recipes.scan()
         ns.Prices.cacheOwn(ids)
     end
     return r
+end
+
+-- GF-047-A 「同步與診斷」: what my own windows said this session against what I
+-- share. Only this character's recipes. One screenshot answers 「我沒學過，為什麼
+-- 說我會」: "沒學過 0 筆" = the game itself reports every shared recipe as learned.
+Recipes.READ_NAMES = 5
+Recipes.FOREIGN_TEXT = { linked = "別人連結的專業", guild = "公會的專業", guildMember = "會友的專業", npc = "NPC 的專業" }
+local function namesText(ids)
+    local names = {}
+    for i = 1, math.min(#ids, Recipes.READ_NAMES) do names[i] = Recipes.name(ids[i]) end
+    return table.concat(names, "、") .. (#ids > Recipes.READ_NAMES and " 等" or "")
+end
+function Recipes.readText()
+    local a = Share.selfAuthor()
+    local skills, seen = {}, {}
+    local function add(id)
+        if id and Recipes.CRAFTS[id] and not seen[id] then seen[id] = true; skills[#skills + 1] = id end
+    end
+    for _, p in ipairs(ns.Data.ownProfessionsDetailed() or {}) do add(tonumber(p.skillLineID)) end
+    for skill in pairs(readNotes) do add(skill) end
+    table.sort(skills)
+    local out = {}
+    for _, skill in ipairs(skills) do
+        local shared = a and Share.decoded(a, "R" .. skill) or {}
+        local n = readNotes[skill]
+        local label = ns.Data.skillName(nil, skill) or ("專業 " .. skill)
+        if not n then
+            out[#out + 1] = string.format("%s：請先打開專業視窗（開著約 5 秒），再按「更新」｜我分享 %d 筆", label, #shared)
+        else
+            local unknown, absent, removed = {}, 0, {}
+            for _, id in ipairs(shared) do
+                if n.unlearned[id] then unknown[#unknown + 1] = id
+                elseif not n.has[id] then absent = absent + 1 end
+            end
+            for id in pairs(n.removed) do removed[#removed + 1] = id end
+            table.sort(removed)
+            local s = string.format("%s：%s讀的，自己的專業視窗，遊戲列出 %d 筆，學過 %d 筆｜我分享 %d 筆｜其中遊戲說沒學過 %d 筆",
+                label, Recipes.agoText(n.at - ns.now() + Share.serverNow()), n.listed, n.learned, #shared, #unknown)
+            if #unknown > 0 then s = s .. "：" .. namesText(unknown) .. "（專業視窗開著約 5 秒就會拿掉）" end
+            if absent > 0 then s = s .. string.format("｜視窗沒列出 %d 筆（先留著）", absent) end
+            if #removed > 0 then s = s .. string.format("｜這次登入拿掉 %d 筆：%s", #removed, namesText(removed)) end
+            out[#out + 1] = s
+        end
+    end
+    if #out == 0 then out[1] = "這個角色沒有會做東西的專業" end
+    if foreignNote then
+        out[#out + 1] = string.format("%s打開的是%s，沒有讀進來", Recipes.agoText(foreignNote.at - ns.now() + Share.serverNow()),
+            Recipes.FOREIGN_TEXT[foreignNote.kind])
+    end
+    return table.concat(out, "\n")
 end
 
 -- Names of the professions skipped because of a window filter (sorted).
@@ -232,7 +346,11 @@ local function scanNow()
     Recipes.scan()
 end
 function Recipes.scanSoon()
-    if not Recipes.isOwnWindow() then return end
+    if not Recipes.isOwnWindow() then
+        local kind = Recipes.windowKind()
+        noteForeign(kind)
+        if kind ~= "changing" then return end -- changing: the later reads look again
+    end
     local skill = Recipes.openSkillLine() or 0
     Recipes.soon("scan", Recipes.SCAN_GAP, scanNow)
     for _, delay in ipairs(Recipes.READ_AGAIN) do
