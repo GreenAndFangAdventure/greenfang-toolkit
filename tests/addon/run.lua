@@ -5328,6 +5328,7 @@ assert(loadfile(ROOT .. "/tests/addon/gf041a_tests.lua"))()({ test = test, eq = 
 assert(loadfile(ROOT .. "/tests/addon/gf042a_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow, ADDON_DIR = ADDON_DIR, shareLogin = shareLogin, shareFrom = shareFrom, PEER = PEER, A_PEER = A_PEER, A_THIRD = A_THIRD }) -- GF-042-A: 法師傳送門、術士召喚
 assert(loadfile(ROOT .. "/tests/addon/gf044a_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow, ADDON_DIR = ADDON_DIR, shareLogin = shareLogin, shareFrom = shareFrom, rMsg = rMsg, PEER = PEER, A_PEER = A_PEER, A_THIRD = A_THIRD }) -- GF-044-A: 沒人登記的配方與職業服務也能下不指定的單
 assert(loadfile(ROOT .. "/tests/addon/gf045a_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow, ADDON_DIR = ADDON_DIR }) -- GF-045-A: 公會倉庫的物品分頁
+assert(loadfile(ROOT .. "/tests/addon/gf047a_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow, shareLogin = shareLogin }) -- GF-047-A: 沒學的配方被當成學過
 
 -- GF-043-A: every test starts from the globals as they are here. A test that
 -- sets a global (WorldMapFrame, a named frame, a stub API) no longer leaves it

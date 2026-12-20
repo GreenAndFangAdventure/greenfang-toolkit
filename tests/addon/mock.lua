@@ -874,6 +874,8 @@ function wow.installGlobals()
             IsTradeSkillLinked = function() return ts.linked == true end,
             IsTradeSkillGuild = function() return ts.guild == true end,
             IsTradeSkillGuildMember = function() return ts.guildMember == true end,
+            IsNPCCrafting = function() return ts.npc == true end, -- GF-047-A
+            IsDataSourceChanging = function() return ts.changing == true end,
         }
         -- GF-001-D21: like Forever, GetAllRecipeIDs may list other
         -- professions' recipes; ts.recipeSkills = { [id] = skillLineID }.

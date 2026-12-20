@@ -300,6 +300,8 @@ local SECTIONS = {
     -- GF-UI-L: what the AddOn can see of GF Sync (the same line as the main window's corner).
     { title = "GF Sync 偵測", site = true, text = function() return ns.Framework.gfSyncDiagText() end },
     { title = "遊戲內分享（公會成員之間自動轉傳）", text = Diag.shareText },
+    -- GF-047-A: my shared recipes against what the game says I learned.
+    { title = "我分享的配方（GF-047-A）", text = function() return ns.Recipes and ns.Recipes.readText() or "" end },
     { title = "製作委託", text = Diag.ordersText },
     { title = "價格（拍賣場、商人、公會分享）", text = Diag.pricesText },
     { title = "冒險（冒險單與職工單）", text = function() return Diag.adventureText() .. (ns.NativeLFG and ("｜尋求組隊：" .. ns.NativeLFG.diagText()) or "")
