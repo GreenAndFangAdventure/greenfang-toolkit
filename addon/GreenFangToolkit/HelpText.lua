@@ -147,6 +147,12 @@ H.TEXT = {
     gb_export = { "匯出", "選 TSV 或 JSON 和範圍（本月、近三個月、全部明細、每月合計），按「開始匯出」後複製出來自己保存。資料存在這台電腦，明細最多留 " .. bankMax() .. "，再多時最舊的月份只留每月合計。" },
     gb_warn = { "清除提醒", "明細快滿 " .. bankMax() .. "時，這裡和業務通知會提醒哪個月的明細會先變成每月合計（每月最多一次）；要留明細請先匯出。" },
 
+    -- GF-049-A
+    gt_open = { "感謝名單", "打開捐款感謝名單：誰的公會捐款累積達到門檻。" },
+    gt_list = { "感謝名單", "只算存入公會銀行的金幣，依達成日期排，不寫實際金額。只認得名字，改名後會當成另一個人重新算。" },
+    gt_me = { "不要列出我", "按了以後，會友的名單上也不會有你；同一個按鈕可以隨時改回。每個角色各按各的。" },
+    gt_hide = { "隱藏、恢復", "只有會長看得到，用來拿掉算錯的一筆。會友那邊也會跟著不顯示，按「恢復」就會回來。" },
+
     -- 冒險業務｜業務大廳
     adv_new = { "＋冒險單", "開一張團，找人一起打地城或做任務。" },
     adv_worker = { "＋職工單", "登記你想參加什麼、什麼時候有空，讓開團的人找得到你。" },
@@ -521,6 +527,10 @@ H.register("bank", {
     { key = "gb_list", get = function() local c = ns.GuildBankUI.c; return { c.heads, c.rows } end },
     { key = "gb_month", get = function() local c = ns.GuildBankUI.c; return { c.monthLabel, c.monthDrop } end }, -- GF-018-E
     { key = "gb_export", get = function() return ns.GuildBankUI.c.export end },
+    { key = "gt_open", get = function() return ns.GuildBankUI.c.thanks end }, -- GF-049-A
+    { key = "gt_list", get = function() local c = ns.GuildThanksUI.c; return { c.heads, c.rows } end },
+    { key = "gt_me", get = function() return ns.GuildThanksUI.c.me end },
+    { key = "gt_hide", get = function() return ns.GuildThanksUI.c.hides end },
     { key = "gb_warn", get = function() local c = ns.GuildBankUI.c; return (c.warn and c.warn:GetText() ~= "") and c.warn or nil end },
 })
 
