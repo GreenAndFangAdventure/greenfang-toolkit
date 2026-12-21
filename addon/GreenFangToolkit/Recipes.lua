@@ -1097,6 +1097,7 @@ Recipes.FAV_TEXT = {
     clearTip = { "清除最愛", "清除這台電腦上所有配方與工匠的星星；5 秒內按「復原」可以拿回來。最愛只存在這台電腦，別人看不到。" },
     undoTip = { "復原", "拿回剛剛清除的最愛（5 秒內）" },
     recipeOn = "最愛配方：再按一次取消", recipeOff = "加入最愛配方（只存在這台電腦，別人看不到）",
+    menuAdd = "加入最愛", menuRemove = "移出最愛", -- GF-048-A: the row's right-click menu
     crafter = { [0] = "加一顆星（只存在這台電腦，別人看不到）", [1] = "一顆星：再按變兩顆星", [2] = "兩顆星：再按取消" },
 }
 local favMem = {} -- the last 「清除最愛」 (5 seconds)
@@ -1477,7 +1478,7 @@ function Recipes.whisperItems(data)
 end
 
 -- A click on a row (GF-001-D20): Shift = link in chat; right button = the
--- menu (下單, 尋找圖紙, whispers). GF-006-H (owner 0.16.36: the pinned recipe
+-- menu (下單, 尋找圖紙, 最愛, whispers). GF-006-H (owner 0.16.36: the pinned recipe
 -- window covered the list): a plain click selects the row and the detail
 -- pane on the right shows it; nothing pops up (my own recipe opens from the
 -- pane's 「製作」 instead of on the click).
@@ -1490,6 +1491,8 @@ function Recipes.click(row, button)
         -- GF-009-10: 「尋找圖紙」 when the row shows its button.
         local RL = ns.RecipeLink
         if RL and RL.canFind(data) then items[#items + 1] = { text = RL.LABEL, fn = function() RL.find(data) end } end
+        -- GF-048-A: before the whispers (one per online crafter: they can be many).
+        items[#items + 1] = Recipes.favItem(data)
         for _, it in ipairs(Recipes.whisperItems(data)) do items[#items + 1] = it end
         return ns.showMenu(row, items) and "menu" or "none"
     end
@@ -2630,6 +2633,20 @@ function Recipes.pressRecipeStar()
     local on = Recipes.toggleFav(sel.data.id)
     Recipes.refresh()
     return on
+end
+-- GF-048-A (owner 2026-12-21): 「加入最愛」/「移出最愛」 in the menu of every row
+-- (also one nobody shares, a class service, an outside one). It does what it
+-- says even when the star changed while the menu was open.
+function Recipes.setFav(id, on)
+    if not id then return false end
+    if Recipes.isFav(id) ~= on then Recipes.toggleFav(id) end
+    Recipes.refresh()
+    return Recipes.isFav(id)
+end
+function Recipes.favItem(data)
+    if not (data and data.id) then return nil end
+    local id, on = data.id, not Recipes.isFav(data.id)
+    return { text = on and Recipes.FAV_TEXT.menuAdd or Recipes.FAV_TEXT.menuRemove, fn = function() Recipes.setFav(id, on) end }
 end
 function Recipes.pressCrafterStar(m)
     if not m or m.self then return nil end

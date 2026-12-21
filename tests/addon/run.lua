@@ -4207,8 +4207,9 @@ test("D20 recipe clicks: mine opens, others pinned, Shift links, right-click whi
     local items = {}
     for _, b in ipairs(menu.items) do if b:IsShown() then items[#items + 1] = b:GetText() end end
     -- GF-006-B (R-5.1): 「下單」 comes first, then one 密語 per online crafter.
-    eq(table.concat(items, "|"), "下單|密語 測試乙", "下單, then only the online crafter")
-    wow.click(menu.items[2])
+    -- GF-048-A: 「加入最愛」 between them.
+    eq(table.concat(items, "|"), "下單|加入最愛|密語 測試乙", "下單, 最愛, then only the online crafter")
+    wow.click(menu.items[3])
     eq(calls[#calls], "tell:" .. PEER .. ":可以幫我做|cffffd000|Henchant:2153|h[配方2153]|h|r嗎？", "whisper opened")
     ok(not menu:IsShown(), "closed after the pick")
     local onlyMine = rowOf(2149)
@@ -5329,6 +5330,7 @@ assert(loadfile(ROOT .. "/tests/addon/gf042a_tests.lua"))()({ test = test, eq = 
 assert(loadfile(ROOT .. "/tests/addon/gf044a_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow, ADDON_DIR = ADDON_DIR, shareLogin = shareLogin, shareFrom = shareFrom, rMsg = rMsg, PEER = PEER, A_PEER = A_PEER, A_THIRD = A_THIRD }) -- GF-044-A: 沒人登記的配方與職業服務也能下不指定的單
 assert(loadfile(ROOT .. "/tests/addon/gf045a_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow, ADDON_DIR = ADDON_DIR }) -- GF-045-A: 公會倉庫的物品分頁
 assert(loadfile(ROOT .. "/tests/addon/gf047a_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow, shareLogin = shareLogin }) -- GF-047-A: 沒學的配方被當成學過
+assert(loadfile(ROOT .. "/tests/addon/gf048a_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow, ADDON_DIR = ADDON_DIR, shareLogin = shareLogin, shareFrom = shareFrom, rMsg = rMsg, PEER = PEER, A_PEER = A_PEER }) -- GF-048-A: 配方列右鍵 加入／移出最愛
 
 -- GF-043-A: every test starts from the globals as they are here. A test that
 -- sets a global (WorldMapFrame, a named frame, a stub API) no longer leaves it
