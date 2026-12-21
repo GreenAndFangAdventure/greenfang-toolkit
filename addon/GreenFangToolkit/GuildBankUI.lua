@@ -47,7 +47,7 @@ UI.MORE_TEXT = "還有 %d 筆，用滑鼠滾輪往下看"
 UI.EMPTY_FILTER = "沒有符合的紀錄，換個篩選或名字試試"
 UI.EMPTY_MONTH = "這個月沒有紀錄"
 UI.RECENT_TEXT = "近期紀錄"
-UI.EXPORT_W, UI.MONTH_W = 72, 170
+UI.EXPORT_W, UI.MONTH_W, UI.THANKS_W = 72, 170, 100
 UI.EXPORT_NAME = "GreenFangToolkit_GuildBankExport"
 UI.EXPORT_SIZE = { w = 520, h = 250 }
 UI.FORMATS = { { key = "tsv", text = "TSV" }, { key = "json", text = "JSON" } }
@@ -153,9 +153,13 @@ function UI.build(page)
     c.export = T().button(parent, "匯出", UI.EXPORT_W, ns.BUTTON_H)
     c.export:SetPoint("TOPLEFT", parent, "TOPLEFT", rowW - UI.EXPORT_W, UI.Y.money)
     c.export:SetScript("OnClick", function() UI.openExport() end)
+    -- GF-049-A: 感謝名單 (GuildThanksUI) opens from here, left of 匯出.
+    c.thanks = T().button(parent, "感謝名單", UI.THANKS_W, ns.BUTTON_H)
+    c.thanks:SetPoint("TOPLEFT", parent, "TOPLEFT", rowW - UI.EXPORT_W - 8 - UI.THANKS_W, UI.Y.money)
+    c.thanks:SetScript("OnClick", function() ns.BankUI.setView("guildthanks") end)
     c.moneyLabel = text(parent, ns.FIELD_FONT, 0, UI.Y.money, 100)
     c.moneyLabel:SetText("目前存款")
-    c.money = text(parent, ns.LABEL_FONT, 104, UI.Y.money, rowW - UI.EXPORT_W - 16 - 104)
+    c.money = text(parent, ns.LABEL_FONT, 104, UI.Y.money, rowW - UI.EXPORT_W - UI.THANKS_W - 24 - 104)
     c.seen = text(parent, ns.DISABLED_FONT, 0, UI.Y.seen, w)
     c.sum7 = text(parent, ns.LABEL_FONT, 0, UI.Y.sum7, w)
     c.sum30 = text(parent, ns.LABEL_FONT, 0, UI.Y.sum30, w)
@@ -363,7 +367,7 @@ function UI.draw()
     local ok = st.state == "ok" or st.state == "never" or st.state == "noapi" or st.state == "unread"
     -- No guild / loading: one sentence, nothing else.
     local parts = { c.moneyLabel, c.money, c.seen, c.sum7, c.sum30, c.warn, c.searchLabel, c.search, c.count, c.more, c.empty,
-        c.headLine, c.monthLabel, c.monthDrop, c.export }
+        c.headLine, c.monthLabel, c.monthDrop, c.export, c.thanks }
     for _, f in ipairs(parts) do if f then shown(f, ok) end end
     for _, b in ipairs(c.filters) do shown(b, ok) end
     if c.bar then shown(c.bar, ok) end

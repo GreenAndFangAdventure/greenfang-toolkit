@@ -339,7 +339,8 @@ local SECTIONS = {
     -- GF-017: the game's guild bank (gold only): balance, log kept here, shared reads.
     -- GF-018-E: and one plain line on where its history is kept.
     { title = "公會銀行（GF-017）", text = function()
-        return ns.GuildBank and (ns.GuildBank.diagText() .. "\n" .. ns.GuildBank.storageText()) or "" end },
+        return ns.GuildBank and (ns.GuildBank.diagText() .. "\n" .. ns.GuildBank.storageText()
+            .. (ns.GuildThanks and "\n" .. ns.GuildThanks.diagText() or "")) or "" end }, -- GF-049-A
     -- GF-045-A: 公會倉庫's item tabs: what is known, what the last visit read.
     { title = "公會倉庫物品（GF-045-A）", text = function() return ns.GuildStock and ns.GuildStock.diagText() or "" end },
 }

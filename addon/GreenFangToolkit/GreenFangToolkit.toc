@@ -87,3 +87,5 @@ Layer.lua
 ClassServices.lua
 GuildStock.lua
 GuildStockUI.lua
+GuildThanks.lua
+GuildThanksUI.lua

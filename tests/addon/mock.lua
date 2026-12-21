@@ -44,6 +44,8 @@ TOC_FILES[#TOC_FILES + 1] = "Layer.lua" -- GF-038-A (appended, like the TOC)
 TOC_FILES[#TOC_FILES + 1] = "ClassServices.lua" -- GF-041-A (appended, like the TOC)
 TOC_FILES[#TOC_FILES + 1] = "GuildStock.lua" -- GF-045-A (appended, like the TOC)
 TOC_FILES[#TOC_FILES + 1] = "GuildStockUI.lua"
+TOC_FILES[#TOC_FILES + 1] = "GuildThanks.lua" -- GF-049-A (appended, like the TOC)
+TOC_FILES[#TOC_FILES + 1] = "GuildThanksUI.lua"
 wow.TOC_FILES = TOC_FILES
 
 ---------------------------------------------------------------------------

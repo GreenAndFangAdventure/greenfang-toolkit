@@ -332,6 +332,12 @@ function P.realNotices(ns)
                 add("bank_request", string.format(R.NOTIFY_TEXT.mine, R.NOTIFY_SAID[st], it))
             end
         end
+        -- GF-049-A: 捐款感謝 (GuildThanks' own words).
+        local TH = ns.GuildThanks
+        if TH then
+            add("bank_thanks", string.format(TH.TEXT.one, "測試甲", 100))
+            add("bank_thanks", string.format(TH.TEXT.me, 30))
+        end
     end)
     if Adv and member then Adv.member = member end
     if S and memberFor then S.memberFor = memberFor end
