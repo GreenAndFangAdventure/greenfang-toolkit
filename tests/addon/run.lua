@@ -156,7 +156,7 @@ test("fresh install creates schema v2 defaults", function()
     local db = GreenFangToolkitDB
     eq(db.schema, "gf.toolkit", "schema")
     eq(db.schemaVersion, 2, "schemaVersion")
-    eq(db.addonVersion, "0.16.63", "addonVersion")
+    eq(db.addonVersion, "0.16.64", "addonVersion")
     eq(db.sync.enabled, true, "sync.enabled default")
     eq(db.sync.noticeShown, false, "noticeShown before login")
     eq(#db.sync.outbox, 0, "outbox empty")
@@ -182,7 +182,7 @@ test("TOC declares the agreed names and loads every file", function()
     ok(toc:find("## Interface: 16001", 1, true), "Interface")
     ok(toc:find("## Title: 爐邊的綠皮箱", 1, true), "Title") -- GF-026-A A2 (owner 2026-12-05)
     ok(toc:find("## Author: GreenAndFangAdventure", 1, true), "Author") -- PR #94
-    ok(toc:find("## Version: 0.16.63", 1, true), "Version")
+    ok(toc:find("## Version: 0.16.64", 1, true), "Version")
     ok(toc:find("## SavedVariables: GreenFangToolkitDB\r?\n"), "SavedVariables")
     local listed = {}
     for line in toc:gmatch("[^\r\n]+") do
@@ -454,7 +454,7 @@ test("unknown fields in an existing v2 table are preserved", function()
         sync = { enabled = false, noticeShown = true, outbox = {} },
     } })
     eq(GreenFangToolkitDB.futureModule.keep, true, "unknown field kept")
-    eq(GreenFangToolkitDB.addonVersion, "0.16.63", "addonVersion updated")
+    eq(GreenFangToolkitDB.addonVersion, "0.16.64", "addonVersion updated")
     eq(GreenFangToolkitDB.sync.enabled, true, "old off ignored (D-015)")
 end)
 
@@ -504,7 +504,7 @@ test("TSV/JSON export keep the v0.3.1 format", function()
     local s = ns.Roster.current()
     local json = ns.Export.jsonParts(s)
     eq(#json, 1, "one part")
-    ok(json[1]:find('^{"schema":"gfguildroster.report","schemaVersion":1,"addonVersion":"0.16.63"'), "json header")
+    ok(json[1]:find('^{"schema":"gfguildroster.report","schemaVersion":1,"addonVersion":"0.16.64"'), "json header")
     ok(json[1]:find('"part":1,"partCount":1', 1, true), "parts")
     ok(json[1]:find('"onlineAtCapture":true', 1, true), "member online in manual export")
     ok(not json[1]:find('"guid":', 1, true), "no guid in v1 export")
@@ -2805,7 +2805,7 @@ test("D10 diag window: sections, sharing stats, export moved here, /gftk sync st
     ok(has(all, "GF Sync 只是補充來源"), "site note")
     ok(has(all, "記錄 ") and has(all, "這次登入：送出"), "sharing statistics")
     ok(has(all, "掃描時間："), "roster scan")
-    ok(has(all, "工具箱 0.16.63"), "version")
+    ok(has(all, "工具箱 0.16.64"), "version")
     wow.click(ns.Diag.exportJSONButton)
     ok(_G.GreenFangToolkit_ExportWindow and _G.GreenFangToolkit_ExportWindow:IsShown(), "export from the window")
     GreenFangToolkitDB.settings.minimapAngle = 10
@@ -4207,8 +4207,9 @@ test("D20 recipe clicks: mine opens, others pinned, Shift links, right-click whi
     local items = {}
     for _, b in ipairs(menu.items) do if b:IsShown() then items[#items + 1] = b:GetText() end end
     -- GF-006-B (R-5.1): 「下單」 comes first, then one 密語 per online crafter.
-    eq(table.concat(items, "|"), "下單|密語 測試乙", "下單, then only the online crafter")
-    wow.click(menu.items[2])
+    -- GF-048-A: 「加入最愛」 between them.
+    eq(table.concat(items, "|"), "下單|加入最愛|密語 測試乙", "下單, 最愛, then only the online crafter")
+    wow.click(menu.items[3])
     eq(calls[#calls], "tell:" .. PEER .. ":可以幫我做|cffffd000|Henchant:2153|h[配方2153]|h|r嗎？", "whisper opened")
     ok(not menu:IsShown(), "closed after the pick")
     local onlyMine = rowOf(2149)
@@ -5329,6 +5330,8 @@ assert(loadfile(ROOT .. "/tests/addon/gf042a_tests.lua"))()({ test = test, eq = 
 assert(loadfile(ROOT .. "/tests/addon/gf044a_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow, ADDON_DIR = ADDON_DIR, shareLogin = shareLogin, shareFrom = shareFrom, rMsg = rMsg, PEER = PEER, A_PEER = A_PEER, A_THIRD = A_THIRD }) -- GF-044-A: 沒人登記的配方與職業服務也能下不指定的單
 assert(loadfile(ROOT .. "/tests/addon/gf045a_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow, ADDON_DIR = ADDON_DIR }) -- GF-045-A: 公會倉庫的物品分頁
 assert(loadfile(ROOT .. "/tests/addon/gf047a_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow, shareLogin = shareLogin }) -- GF-047-A: 沒學的配方被當成學過
+assert(loadfile(ROOT .. "/tests/addon/gf048a_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow, ADDON_DIR = ADDON_DIR, shareLogin = shareLogin, shareFrom = shareFrom, rMsg = rMsg, PEER = PEER, A_PEER = A_PEER }) -- GF-048-A: 配方列右鍵 加入／移出最愛
+assert(loadfile(ROOT .. "/tests/addon/gf049a_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow, ADDON_DIR = ADDON_DIR, realPrint = realPrint }) -- GF-049-A: 捐款感謝名單
 
 -- GF-043-A: every test starts from the globals as they are here. A test that
 -- sets a global (WorldMapFrame, a named frame, a stub API) no longer leaves it

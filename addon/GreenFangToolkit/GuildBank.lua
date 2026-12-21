@@ -121,7 +121,11 @@ GB.version = 0
 GB.open = false
 
 local function S() return ns.Share end
-local function bump() GB.version = GB.version + 1; if GB.onChanged then GB.onChanged() end end
+local function bump()
+    GB.version = GB.version + 1
+    if ns.GuildThanks then ns.GuildThanks.dirty() end -- GF-049-A: 感謝名單
+    if GB.onChanged then GB.onChanged() end
+end
 
 ---------------------------------------------------------------------------
 -- Saved data: GreenFangToolkitDB.guildBank.guilds[<realm|guild>]
@@ -185,6 +189,7 @@ local function cleanName(n)
     n = ns.cleanText(n, GB.MAX_NAME):gsub("[,/;]", "")
     return n
 end
+GB.cleanName = cleanName -- GF-049-A
 
 local function sig(e) return e.k .. "|" .. e.a .. "|" .. ns.keyName(e.n) end
 

@@ -889,6 +889,8 @@ return function(T)
         loadfile = function(path, ...)
             if type(path) == "string" and path:find("/GreenFangToolkit/GuildBank.lua", 1, true) then return oldBank(OLD_DIR .. "/GuildBank.lua") end
             if type(path) == "string" and path:find("/GreenFangToolkit/GuildBankUI.lua", 1, true) then return real(OLD_DIR .. "/GuildBankUI.lua") end
+            -- GF-049-A: 0.16.37 has no 感謝名單 (it is built on this version's GuildBank.lua).
+            if type(path) == "string" and path:find("/GreenFangToolkit/GuildThanks", 1, true) then return function() end end
             return real(path, ...)
         end
         local okLoad, ns = pcall(function()
