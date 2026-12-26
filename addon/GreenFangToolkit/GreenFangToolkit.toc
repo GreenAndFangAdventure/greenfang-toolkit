@@ -90,3 +90,5 @@ GuildStockUI.lua
 GuildThanks.lua
 GuildThanksUI.lua
 LevelStats.lua
+Attune.lua
+AttuneUI.lua

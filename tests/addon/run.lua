@@ -5333,6 +5333,7 @@ assert(loadfile(ROOT .. "/tests/addon/gf047a_tests.lua"))()({ test = test, eq = 
 assert(loadfile(ROOT .. "/tests/addon/gf048a_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow, ADDON_DIR = ADDON_DIR, shareLogin = shareLogin, shareFrom = shareFrom, rMsg = rMsg, PEER = PEER, A_PEER = A_PEER }) -- GF-048-A: 配方列右鍵 加入／移出最愛
 assert(loadfile(ROOT .. "/tests/addon/gf049a_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow, ADDON_DIR = ADDON_DIR, realPrint = realPrint }) -- GF-049-A: 捐款感謝名單
 assert(loadfile(ROOT .. "/tests/addon/gf052a_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow, ADDON_DIR = ADDON_DIR }) -- GF-052-A: 等級統計
+assert(loadfile(ROOT .. "/tests/addon/gf052b_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow, ADDON_DIR = ADDON_DIR }) -- GF-052-B: 龍火護符
 
 -- GF-043-A: every test starts from the globals as they are here. A test that
 -- sets a global (WorldMapFrame, a named frame, a stub API) no longer leaves it
