@@ -53,6 +53,8 @@ H.TEXT = {
     roster_bar = { "對選到的人", "選了一位會友後，這裡列出可以對他做的事。" },
     roster_invite = { "邀請", "邀請新人加入公會（要有公會的邀請權限）。" },
     roster_info = { "公會", "看公會訊息與公會資訊；有權限的人可以修改。" },
+    roster_levels = { "等級統計", "各等級有幾個角色、幾個在線，分身也各算一個。點一列，名冊只看那個等級。" }, -- GF-052-A
+    ls_rows = { "各等級人數", "點一列，名冊只看那個等級；再點一次或按「取消篩選」回到全部。" }, -- GF-052-A
 
     -- 委託業務｜製作委託
     orders_new = { "＋下單", "請公會工匠幫你做東西：按了切到「工匠配方」，在要的配方那列按「下單」，再填數量和下單價格送出。" },
@@ -314,6 +316,13 @@ H.register("roster", {
     { key = "roster_bar", get = function() return ns.UI.actionBar end },
     { key = "roster_invite", get = function() return ns.UI.inviteButton end },
     { key = "roster_info", get = function() return ns.UI.infoButton end },
+    { key = "roster_levels", get = function() return ns.UI.levelStatsButton end }, -- GF-052-A
+})
+
+-- GF-052-A: 等級統計 (LevelStats loads after this file: its window's name as written there).
+H.POPUP["GreenFangToolkit_LevelStats"] = "levelstats"
+H.register("levelstats", {
+    { key = "ls_rows", get = function() return ns.LevelStats and ns.LevelStats.c.rows end },
 })
 
 ---------------------------------------------------------------------------

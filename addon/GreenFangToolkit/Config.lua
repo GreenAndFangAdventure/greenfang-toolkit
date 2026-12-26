@@ -40,3 +40,8 @@ ns.Config = {
         place = "綠皮工具箱維修所",
     },
 }
+
+-- GF-052-A: the level cap of this game (永恆服: 60), the one place it is
+-- written for 等級統計 and the 龍火護符 counts. Other modules that still
+-- write 60 themselves (the adventure table) are not changed by this.
+ns.MAX_LEVEL = 60
