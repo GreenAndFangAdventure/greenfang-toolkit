@@ -51,6 +51,7 @@ TOC_FILES[#TOC_FILES + 1] = "Attune.lua" -- GF-052-B
 TOC_FILES[#TOC_FILES + 1] = "AttuneUI.lua"
 TOC_FILES[#TOC_FILES + 1] = "AttuneGuideData.lua" -- GF-053-B
 TOC_FILES[#TOC_FILES + 1] = "AttuneGuide.lua"
+TOC_FILES[#TOC_FILES + 1] = "AttuneRank.lua" -- GF-053-C
 wow.TOC_FILES = TOC_FILES
 
 ---------------------------------------------------------------------------
@@ -732,7 +733,7 @@ function wow.installGlobals()
         if i == state.missingRow then return nil end
         local m = state.roster[i]
         if not m then return nil end
-        local rankIndex = ({ ["會長"] = 0, ["幹部"] = 1, ["會員"] = 2, ["新進"] = 3 })[m.rank] or 2
+        local rankIndex = m.rankIndex or ({ ["會長"] = 0, ["幹部"] = 1, ["會員"] = 2, ["新進"] = 3 })[m.rank] or 2 -- GF-053-C: m.rankIndex for renamed / reordered ranks
         return m.name, m.rank, rankIndex, m.level, m.class, m.zone, m.note or "公開備註", m.officerNote or "幹部備註", m.online, 0,
             m.classToken, 0, 0, false, false, 4, m.guid
     end

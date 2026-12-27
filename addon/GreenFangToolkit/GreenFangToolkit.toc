@@ -94,3 +94,4 @@ Attune.lua
 AttuneUI.lua
 AttuneGuideData.lua
 AttuneGuide.lua
+AttuneRank.lua
