@@ -53,6 +53,13 @@ H.TEXT = {
     roster_bar = { "對選到的人", "選了一位會友後，這裡列出可以對他做的事。" },
     roster_invite = { "邀請", "邀請新人加入公會（要有公會的邀請權限）。" },
     roster_info = { "公會", "看公會訊息與公會資訊；有權限的人可以修改。" },
+    roster_levels = { "等級統計", "各等級有幾個角色、幾個在線，分身也各算一個。點一列，名冊只看那個等級。" }, -- GF-052-A
+    ls_rows = { "各等級人數", "點一列，名冊只看那個等級；再點一次或按「取消篩選」回到全部。" }, -- GF-052-A
+    roster_attune = { "龍火護符", "誰有奧妮克希亞的龍火護符、各有幾人。有裝工具箱的人自動回報，其他人由會長或審核幹部標記。" }, -- GF-052-B
+    at_counts = { "人數", "有、任務做完但身上沒有、沒有、還不知道各幾人，預設只算最高等級；點一個只看那些人，再點一次看全部。" },
+    at_list = { "名單", "每列寫狀態和從哪裡知道：本人工具箱回報的優先，沒有才用最新的標記。可以搜尋名字、只看在線。" },
+    at_mark = { "標記", "會長和審核幹部按一下就標成有、沒有，或清除標記，不用確認；每個人也能標自己。標錯了按「復原」收回上一筆。" },
+    at_share = { "分享我的護符狀態", "勾著時，你的工具箱會把有沒有龍火護符告訴公會（只在公會內，不上傳網站）。取消勾選就撤回。" },
 
     -- 委託業務｜製作委託
     orders_new = { "＋下單", "請公會工匠幫你做東西：按了切到「工匠配方」，在要的配方那列按「下單」，再填數量和下單價格送出。" },
@@ -314,6 +321,24 @@ H.register("roster", {
     { key = "roster_bar", get = function() return ns.UI.actionBar end },
     { key = "roster_invite", get = function() return ns.UI.inviteButton end },
     { key = "roster_info", get = function() return ns.UI.infoButton end },
+    { key = "roster_levels", get = function() return ns.UI.levelStatsButton end }, -- GF-052-A
+    { key = "roster_attune", get = function() return ns.UI.attuneButton end }, -- GF-052-B
+})
+
+-- GF-052-A: 等級統計 (LevelStats loads after this file: its window's name as written there).
+H.POPUP["GreenFangToolkit_LevelStats"] = "levelstats"
+H.register("levelstats", {
+    { key = "ls_rows", get = function() return ns.LevelStats and ns.LevelStats.c.rows end },
+})
+
+-- GF-052-B: 龍火護符 (AttuneUI loads after this file).
+H.POPUP["GreenFangToolkit_Attune"] = "attune"
+local function atc() return ns.AttuneUI and ns.AttuneUI.c or {} end
+H.register("attune", {
+    { key = "at_counts", get = function() local c = atc(); return c.counts and { c.counts.have, c.counts.quest, c.counts.none, c.counts.unknown, withLabel(c.allLevels) } end },
+    { key = "at_list", get = function() local c = atc(); return c.rows and { c.heads, c.rows } end },
+    { key = "at_mark", get = function() local c = atc(); return c.undo end },
+    { key = "at_share", get = function() local c = atc(); return c.share and withLabel(c.share) end },
 })
 
 ---------------------------------------------------------------------------

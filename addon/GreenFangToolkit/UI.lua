@@ -214,6 +214,8 @@ local function passes(m, f, own)
     if f.classes and not f.classes[str(m.classToken)] then return false end
     if f.roles and not (ns.Profile and ns.Profile.matches(m.guid, f.roles)) then return false end
     if f.minLevel and (type(m.level) ~= "number" or m.level < f.minLevel) then return false end
+    -- GF-052-A: one band of 等級統計 (LevelStats.setBand); with 等級 N 以上 both apply.
+    if f.levelBand and not (ns.LevelStats and ns.LevelStats.inBand(m, f.levelBand)) then return false end
     if f.skill and not UI.memberSkills(m, own)[f.skill] then return false end
     if f.skills then
         local any = false
@@ -1070,6 +1072,7 @@ function UI.refresh(resetScroll)
     UI.redrawWhy = nil
     UI.layoutRows(true)
     UI.placeOwnButtons()
+    if ns.LevelStats then ns.LevelStats.redraw() end -- GF-052-A: its window, when open
 end
 
 -- GF-UI-Y: a redraw with its reason (同步與診斷 「名冊篩選」 shows the last one).
@@ -1102,6 +1105,7 @@ function UI.filterStatusText()
     if f.active then more[#more + 1] = "接單中" end
     if f.toolkit then more[#more + 1] = "工具箱" end
     if f.minLevel then more[#more + 1] = "等級 " .. f.minLevel .. " 以上" end
+    if f.levelBand and ns.LevelStats then more[#more + 1] = "等級統計 " .. ns.LevelStats.bandText(f.levelBand) end -- GF-052-A
     local q = searchBox and str(searchBox:GetText()) or ""
     local last = UI.lastRedraw
     local count = UI.countText and str(UI.countText:GetText()) or ""
@@ -1824,6 +1828,7 @@ function UI.afterAutoScan(count)
     -- GF-FIX-B (review mid-5): at once, but the list keeps its scroll place;
     -- a scan that changed nothing (same Roster.version) has nothing to redraw.
     if ns.Framework.isModuleShown("roster") and UI.drawnVersion ~= ns.Roster.version then UI.refreshFor("名冊更新", false) end
+    if ns.LevelStats then ns.LevelStats.redraw() end -- GF-052-A: also while the page is closed
 end
 
 -- 「清除」: search text and every filter.
@@ -1832,6 +1837,8 @@ function UI.clearFilters()
     UI.filters.skills, UI.filters.classes, UI.filters.roles = nil, nil, nil
     UI.filters.active = false
     UI.filters.toolkit = false
+    UI.filters.levelBand = nil -- GF-052-A
+    if ns.LevelStats then ns.LevelStats.refreshIndicator(); ns.LevelStats.redraw() end
     if UI.toolkitCheck then UI.toolkitCheck.set(false) end
 
     if UI.activeCheck then UI.activeCheck.set(false) end
@@ -2121,6 +2128,8 @@ local function build(p)
     UI.inviteButton = O.textButton(f, "邀請", function() G.inviteGuild() end)
     UI.infoButton = O.textButton(f, "公會", function() UI.openGuildInfo() end)
     UI.buildCensus(f)
+    -- GF-052-A / GF-052-B: 等級統計 and 龍火護符 at the left end of the bottom row.
+    if ns.LevelStats then ns.LevelStats.buildRosterButtons(f) end
 end
 
 ns.Framework.register({
