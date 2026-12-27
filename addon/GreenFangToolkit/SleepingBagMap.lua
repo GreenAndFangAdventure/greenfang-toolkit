@@ -245,7 +245,7 @@ local function tooltip(self)
     if not (cur and at and GameTooltip) then return end
     local p, style = at.point, M.styleFor(at.point)
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-    GameTooltip:AddLine("睡袋 第 " .. cur.index .. " 步", 1, 0.82, 0)
+    GameTooltip:AddLine(cur.step.pinTitle or ("睡袋 第 " .. cur.index .. " 步"), 1, 0.82, 0) -- GF-053-B: 龍火護符's pins name themselves
     GameTooltip:AddLine(str(p.label or cur.step.landmark), 1, 1, 1)
     GameTooltip:AddLine(string.format("%s（%.1f, %.1f）", style.name, p.x, p.y), unpack(style.color))
     if p.conf == "approx" then GameTooltip:AddLine("大約：" .. str(p.approx or p.label), 1, 1, 1)

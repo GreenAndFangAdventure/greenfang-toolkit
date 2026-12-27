@@ -92,3 +92,5 @@ GuildThanksUI.lua
 LevelStats.lua
 Attune.lua
 AttuneUI.lua
+AttuneGuideData.lua
+AttuneGuide.lua

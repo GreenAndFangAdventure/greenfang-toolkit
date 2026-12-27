@@ -328,6 +328,8 @@ local SECTIONS = {
     { title = "野外營地（GF-007）", text = function()
         -- GF-007-B: the switches and what was sent / received first.
         return (ns.Camp and (ns.Camp.diagText() .. "\n") or "") .. (ns.Probe and ns.Probe.campDiagText and ns.Probe.campDiagText() or "") end },
+    -- GF-053-B: 冒險指南's 龍火護符 page: what the quest log says per step (no names).
+    { title = "龍火護符指南（GF-053-B）", text = function() return ns.AttuneGuide and ns.AttuneGuide.diagText() or "" end },
     -- GF-013: the background event record (this computer only; not uploaded yet).
     { title = "背景事件紀錄（本機）", text = function() return ns.Events and ns.Events.diagText() or "" end },
     -- GF-009: 綠皮調貨所 (automatic collection and manual listings).
