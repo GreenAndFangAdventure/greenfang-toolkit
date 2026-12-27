@@ -22,7 +22,7 @@ UI.COL = { name = 8, level = 220, state = 280, src = 430, marks = 630 }
 UI.MARK_W = 60
 UI.ICON = 16 -- GF-053-A: the 龍火護符's own icon (title, rows on 有)
 UI.BUTTON_TEXT = "龍火護符"
-UI.INTRO = "誰有%s（奧妮克希亞的門檻）。有裝工具箱的人自動回報，其他人由會長、審核幹部或會長選的階級以上標記；每個人也能標自己。"
+UI.INTRO = "誰有%s（奧妮克希亞的門檻）。有裝工具箱的人自動回報，其他人由有權限的人標記；每個人也能標自己。"
 UI.NO_ROSTER = "名冊還沒載入，先到公會名冊按「更新」。"
 UI.NONE = "沒有符合的會友。"
 UI.MORE = "還有 %d 位，用滑鼠滾輪往下看"
