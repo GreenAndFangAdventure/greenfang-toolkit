@@ -175,6 +175,9 @@ local function build()
     c.share:ClearAllPoints(); c.share:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", X + 470, 16)
     c.close = O.textButton(f, "關閉", function() f:Hide() end, 96)
     c.close:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -20, 16)
+    -- GF-053-B: 任務怎麼做 opens 冒險指南's 龍火護符 page (this window closes).
+    c.guide = O.textButton(f, "任務怎麼做", function() f:Hide(); if ns.AttuneGuide then ns.AttuneGuide.open() end end, 120)
+    c.guide:SetPoint("TOPRIGHT", f, "TOPRIGHT", -20, -136)
     f:Hide()
     c.win = f
     return f

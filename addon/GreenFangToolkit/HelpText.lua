@@ -339,7 +339,9 @@ H.register("attune", {
     { key = "at_list", get = function() local c = atc(); return c.rows and { c.heads, c.rows } end },
     { key = "at_mark", get = function() local c = atc(); return c.undo end },
     { key = "at_share", get = function() local c = atc(); return c.share and withLabel(c.share) end },
+    { key = "at_guide", get = function() local c = atc(); return c.guide end }, -- GF-053-B
 })
+H.TEXT.at_guide = { "任務怎麼做", "打開冒險指南的「龍火護符」頁：你陣營的整條任務，做到哪一步自動打勾。" }
 
 ---------------------------------------------------------------------------
 -- 委託業務
@@ -687,6 +689,19 @@ H.register(SB and SB.ID or "sleepingbag", {
     { key = "sb_reset", get = function() return SB.resetButton end },
     { key = "sb_hint", get = function() return { SB.hintLine, SB.jumpButton } end },
     { key = "sb_body", get = function() return SB.scroll end },
+})
+
+-- GF-053-B: 龍火護符 (AttuneGuide loads after this file).
+H.TEXT.ag_status = { "龍火護符任務", "你陣營的整條任務，一頁看完；有顏色的地名點一下打開那一區的地圖。標「未確認」的是攻略說法不一或還沒在遊戲裡核對的地方。" }
+H.TEXT.ag_map = { "看目前這一步", "打開你現在要做的那一步所在地區的世界地圖（戰鬥中不能開）。" }
+H.TEXT.ag_size = { "字的大小", "把下面的文字調大或調小，和睡袋指南用同一個大小。" }
+H.TEXT.ag_body = { "步驟", "依你自己的任務紀錄自動標完成、進行中，後面的步驟做了的寫已過；讀不到就都不標。這一頁只給你自己看，不分享給任何人。" }
+local function ag() return ns.AttuneGuide or {} end
+H.register("attuneguide", {
+    { key = "ag_status", get = function() return ag().statusLine end },
+    { key = "ag_map", get = function() local b = ag().mapButton; return b and b:IsShown() and b or nil end },
+    { key = "ag_size", get = function() local s = ag().sizer; return s and { s.minus, s.plus } end },
+    { key = "ag_body", get = function() return ag().scroll end },
 })
 
 -- GF-007-E: 野外營地, 會友的營火 and its 剩餘時間 column.
