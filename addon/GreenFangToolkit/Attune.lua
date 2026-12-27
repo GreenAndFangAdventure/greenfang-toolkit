@@ -14,7 +14,9 @@
 --        may write one, but an entry counts only when its target is its own
 --        author (marking oneself), or its author may decide now: the guild
 --        master by the roster (Bank.rosterLeader), or an enabled 審核幹部
---        (Bank.isOfficer) with the entry not older than their list entry.
+--        (Bank.isOfficer) with the entry not older than their list entry,
+--        or (GF-053-C) a member on the roster now at the guild rank the
+--        guild master picked or above (AttuneRank, ATS; default: nobody).
 --        As BankRequests' decisions: a revoked reviewer's marks stop
 --        counting, and come back only if they are appointed again and mark
 --        again. A record from anybody else is stored and relayed by Share (it
@@ -281,7 +283,8 @@ function At.isManager()
     local a = me()
     if not a then return false end
     if B().canManage() then return true end
-    return (B().isOfficer(a)) == true
+    if (B().isOfficer(a)) == true then return true end
+    return ns.AttuneRank ~= nil and ns.AttuneRank.allows(a) -- GF-053-C
 end
 -- May I mark target a now?
 function At.canMark(a)
@@ -379,8 +382,9 @@ end
 local cache = { key = nil }
 local function cacheKey()
     local off = B().officers()
-    return string.format("%d|%d|%d|%s|%s|%s", S().version or 0, ns.Roster and ns.Roster.version or 0, At.version,
-        str(B().rosterLeader()), tostring(off.state) .. ":" .. tostring(off.list and off.list.epoch), str(me()))
+    return string.format("%d|%d|%d|%s|%s|%s|%s", S().version or 0, ns.Roster and ns.Roster.version or 0, At.version,
+        str(B().rosterLeader()), tostring(off.state) .. ":" .. tostring(off.list and off.list.epoch), str(me()),
+        ns.AttuneRank and ns.AttuneRank.key() or "") -- GF-053-C: the rank setting in force
 end
 
 local function build()
@@ -401,6 +405,8 @@ local function build()
                 elseif inRoster(a) then
                     local on, e = B().isOfficer(a)
                     if on and e then floor = e.epoch end
+                    -- GF-053-C: at the picked rank or above now: all their marks count.
+                    if ns.AttuneRank and ns.AttuneRank.allows(a) then floor = 0 end
                 end
                 for _, e in ipairs(list) do
                     local valid = e.a == a or (floor ~= nil and e.t >= floor)

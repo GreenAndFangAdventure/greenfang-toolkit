@@ -21,7 +21,7 @@ UI.LIST_Y = -186
 UI.COL = { name = 8, level = 220, state = 280, src = 430, marks = 630 }
 UI.MARK_W = 60
 UI.BUTTON_TEXT = "龍火護符"
-UI.INTRO = "誰有%s（奧妮克希亞的門檻）。有裝工具箱的人自動回報，其他人由會長或審核幹部標記；每個人也能標自己。"
+UI.INTRO = "誰有%s（奧妮克希亞的門檻）。有裝工具箱的人自動回報，其他人由會長、審核幹部或會長選的階級以上標記；每個人也能標自己。"
 UI.NO_ROSTER = "名冊還沒載入，先到公會名冊按「更新」。"
 UI.NONE = "沒有符合的會友。"
 UI.MORE = "還有 %d 位，用滑鼠滾輪往下看"
@@ -29,7 +29,7 @@ UI.SHARE = "分享我的護符狀態給公會"
 UI.ALL_LEVELS = "全部等級"
 UI.ONLINE = "只看在線"
 UI.MARK = { y = "有", n = "沒有", c = "清除" }
-UI.RESULT = { ["no-authority"] = "只有會長和審核幹部可以標記別人", roster = "名冊還沒載入", ["not-found"] = "這個人不在名冊上",
+UI.RESULT = { ["no-authority"] = "只有會長、審核幹部和會長選的階級以上可以標記別人", roster = "名冊還沒載入", ["not-found"] = "這個人不在名冊上",
     same = "沒有改變", none = "沒有可以復原的標記", bad = "無法標記" }
 UI.UNDO = "復原"
 
@@ -114,6 +114,7 @@ local function build()
     end
     c.allLevels = ns.checkBox(f, UI.ALL_LEVELS, x + 10, -74, function(on) UI.opts.allLevels = on; c.offset = 0; UI.draw() end)
     c.scope = text(f, ns.DISABLED_FONT, X, -110, UI.W - 40)
+    if ns.AttuneRank then ns.AttuneRank.build(f) end -- GF-053-C: 誰可以標記別人 (right of the line above)
     local sl = text(f, ns.FIELD_FONT, X, -142, 50)
     sl:SetText("搜尋")
     c.search = ns.Theme.editBox(f)
@@ -250,6 +251,7 @@ function UI.draw()
     c.scope:SetText(UI.opts.allLevels and string.format("全部等級共 %d 人", v.counts.total)
         or string.format("只算 %d 級，共 %d 人（勾「全部等級」看每個人）", ns.MAX_LEVEL or 60, v.counts.total))
     c.share.set(A.sharing())
+    if ns.AttuneRank then ns.AttuneRank.draw() end -- GF-053-C
     if #A.undoList() > 0 then c.undo:Enable() else c.undo:Disable() end
     if not v.ready then
         c.none:SetText(UI.NO_ROSTER); c.none:Show()
