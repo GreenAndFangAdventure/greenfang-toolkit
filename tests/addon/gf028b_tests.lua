@@ -70,7 +70,7 @@ return function(T)
         L.ui.open()
         local keys = {}
         for _, b in ipairs(L.ui.blocks()) do keys[#keys + 1] = b.key end
-        eq(table.concat(keys, ","), "comm,adv,layer,fire,raid,party,locks,loot", "eight sections")
+        eq(table.concat(keys, ","), "comm,adv,layer,fire,raid,party,locks,loot,time", "eight sections and 伺服器時間 (GF-056-A)")
         eq(#L.registeredEvents(), 0, "no listener")
         eq(GreenFangToolkitDB.probe and GreenFangToolkitDB.probe.live, nil, "nothing saved")
         ok(body(ns, "locks").big:GetText():find("還沒讀", 1, true), "locks empty state")

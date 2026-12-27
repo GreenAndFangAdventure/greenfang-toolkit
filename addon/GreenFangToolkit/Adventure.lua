@@ -295,14 +295,33 @@ function Adv.encodeDecisions(list)
     for _, d in ipairs(list or {}) do out[#out + 1] = d.a .. ":" .. d.k .. ":" .. b36(d.t) end
     return table.concat(out, ";")
 end
-function Adv.decodeDecisions(s)
+-- GF-056-A: withAdd = also the leader's "m" (團長加的, GF-054-A §5.8). Without it
+-- the answer is what 0.16.66 reads (k / p / i only: an "m" is dropped, never
+-- taken for an invitation), which the website upload keeps using.
+function Adv.decodeDecisions(s, withAdd)
     local out = {}
     for part in str(s):gmatch("[^;]+") do
         local a, k, t = part:match("^([^:]+):(%a):([0-9a-z]+)$")
         t = t and unb36(t)
-        if a and t and (k == "k" or k == "p" or k == "i") then out[#out + 1] = { a = a, k = k, t = t } end
+        if a and t and (k == "k" or k == "p" or k == "i" or (withAdd and k == "m")) then out[#out + 1] = { a = a, k = k, t = t } end
     end
     return out
+end
+-- GF-056-A (§5.8): the role of each person the leader added, "a:t;b:hb" (mr):
+-- t / h / d, then "b" = 團長放在候補 (never refilled by itself). Anything else is dropped.
+function Adv.decodeAddRoles(s)
+    local out = {}
+    for a, v in pairs(Adv.decodePairs(s)) do
+        local r, b = tostring(v):match("^([thd])(b?)$")
+        if r then out[a] = { role = r, bench = b == "b" or nil } end
+    end
+    return out
+end
+function Adv.encodeAddRoles(map)
+    local out = {}
+    for a, x in pairs(map or {}) do out[a] = x.role .. (x.bench and "b" or "") end
+    local s = Adv.encodePairs(out)
+    return s ~= "" and s or nil
 end
 
 -- Quest levels on a ticket (in-game only, not uploaded): "216:24;217:s" (s = scaling).
@@ -515,7 +534,8 @@ Adv.offlineSince = offlineSince
 ---------------------------------------------------------------------------
 
 local function guidLess(x, y) return ns.Orders.guidLess(S().guidOf(x), S().guidOf(y)) end
-local KIND_ORDER = { apply = 1, accept = 2, approve = 3, invite = 4, refuse = 5, withdraw = 6, kick = 7 }
+local KIND_ORDER = { apply = 1, accept = 2, approve = 3, invite = 4, refuse = 5, withdraw = 6, kick = 7,
+    add = 3.5 } -- GF-056-A: 團長加入 right after 核准 (§5.8), before a 退出 of the same second
 
 -- Seats still to fill: { t = n, h = n, d = n } or { any = n } for quest tickets.
 function Adv.capacity(t)
@@ -560,6 +580,8 @@ function Adv.view(t, leader, actions, opts)
         -- GF-021-B: who said no to an invitation (and when), and an 接受 that came
         -- after the leader took the invitation back (撤回邀請: the leader wins).
         refused = {}, lostAccept = {},
+        -- GF-056-A: the people the leader added (團長加的) and who left by themselves after it.
+        added = {}, selfLeft = {},
         questNames = Adv.decodeQuestNames(t.qn),
         -- GF-002-J (R-17.20, R-17.22): the zone of a quest ticket; its group / elite quests.
         zone = (t.zn and t.zn ~= "" and Adv.shownText(t.zn) ~= "") and Adv.shownText(t.zn) or nil, groupQuests = {},
@@ -592,8 +614,15 @@ function Adv.view(t, leader, actions, opts)
     -- more: the person answers the invitation (接受) and joins at that time.
     -- Nothing new on the wire (tk.decisions keeps one per worker).
     local invitedAt = {}
-    for _, d in ipairs(Adv.decodeDecisions(t.dc)) do
-        events[#events + 1] = { t = d.t, a = d.a, kind = d.k == "k" and "kick" or d.k == "p" and "approve" or "invite" }
+    local addRoles = Adv.decodeAddRoles(t.mr) -- GF-056-A
+    for _, d in ipairs(Adv.decodeDecisions(t.dc, true)) do
+        if d.k == "m" then
+            local ar = addRoles[d.a] or {}
+            events[#events + 1] = { t = d.t, a = d.a, kind = "add", main = ar.role or "d", held = ar.bench }
+            v.added[d.a] = { at = d.t, role = ar.role or "d", bench = ar.bench }
+        else
+            events[#events + 1] = { t = d.t, a = d.a, kind = d.k == "k" and "kick" or d.k == "p" and "approve" or "invite" }
+        end
         if d.k == "i" then invitedAt[d.a] = d.t end
     end
     local roles = {}
@@ -633,6 +662,7 @@ function Adv.view(t, leader, actions, opts)
     local invited = {}
     local chosen = {} -- [a] = slot set or nil (every slot)
     local quest = cap.any ~= nil
+    local addedNow = {} -- GF-056-A: [a] = { at, signed } while their place came from 團長加入
     local fullAt
     local function free(role) return (seats[role] or 0) > 0 end
     local function noteFull(at)
@@ -663,7 +693,7 @@ function Adv.view(t, leader, actions, opts)
     -- role, else the first with it as the alternative role (by join time).
     local function refill(role, at)
         local list = {}
-        for a, st in pairs(status) do if st.s == "wait" and not st.late then list[#list + 1] = { a = a, at = st.at } end end
+        for a, st in pairs(status) do if st.s == "wait" and not st.late and not st.held then list[#list + 1] = { a = a, at = st.at } end end
         table.sort(list, function(x, y) if x.at ~= y.at then return x.at < y.at end return guidLess(x.a, y.a) end)
         local pick
         for _, w in ipairs(list) do
@@ -682,6 +712,7 @@ function Adv.view(t, leader, actions, opts)
     local function leave(a, at)
         local st = status[a]
         status[a] = nil
+        addedNow[a] = nil
         if st and st.s == "member" then
             seats[st.role] = seats[st.role] + 1
             refill(st.role, at)
@@ -700,6 +731,27 @@ function Adv.view(t, leader, actions, opts)
                 -- GF-031-A (R13-21): invited and signed up by themselves: on the ticket
                 -- now, no longer shown 受邀請 (接受 would only move their time back).
                 invited[e.a] = nil
+            end
+        elseif e.kind == "add" then
+            -- GF-056-A (§3.6): the leader put them on the ticket (no toolkit needed).
+            -- Signed up already (pending / waiting): approved and seated with the
+            -- leader's role. Seated already: they keep their seat. Their own 撤回 /
+            -- 退出 later still takes them off (KIND_ORDER: a 退出 of the same second too).
+            if accepting then
+                local st = status[e.a]
+                invited[e.a] = nil
+                v.selfLeft[e.a] = nil
+                if not (st and st.s == "member") then
+                    local signed = st ~= nil
+                    status[e.a] = nil
+                    roles[e.a] = { main = e.main, alt = nil }
+                    if not signed then chosen[e.a] = nil end
+                    if e.held then status[e.a] = { s = "wait", at = e.t, held = true }
+                    else admit(e.a, { t = e.t, main = e.main }) end
+                    addedNow[e.a] = { at = e.t, signed = signed }
+                else
+                    addedNow[e.a] = { at = e.t, signed = true }
+                end
             end
         elseif e.kind == "approve" then
             if status[e.a] and status[e.a].s == "pending" then admit(e.a, { t = status[e.a].at, main = roles[e.a].main, alt = roles[e.a].alt }) end
@@ -720,6 +772,7 @@ function Adv.view(t, leader, actions, opts)
         elseif e.kind == "withdraw" then
             -- GF-002-I (R-17.9): withdrawn because the worker ticket expired: the leader is told.
             if status[e.a] and e.wr == "x" then v.workerGone[#v.workerGone + 1] = { a = e.a, at = e.t } end
+            if status[e.a] and addedNow[e.a] and not addedNow[e.a].signed then v.selfLeft[e.a] = e.t end -- GF-056-A
             if status[e.a] then leave(e.a, e.t) end
         elseif e.kind == "kick" then
             invited[e.a] = nil
@@ -736,7 +789,10 @@ function Adv.view(t, leader, actions, opts)
     for a, st in pairs(status) do
         local row = { a = a, role = st.role, at = st.at, refilled = st.refilled, late = st.late,
             online = opts.online and opts.online(a), slots = idList(chosen[a]),
-            main = roles[a] and roles[a].main or nil } -- GF-028-B: the role they asked for (the raid roster's bench)
+            main = roles[a] and roles[a].main or nil, -- GF-028-B: the role they asked for (the raid roster's bench)
+            -- GF-056-A: 團長加的 (not when they had signed up themselves), and 團長放在候補.
+            added = (addedNow[a] and not addedNow[a].signed) or nil, addedAt = addedNow[a] and addedNow[a].at or nil,
+            held = st.held or nil }
         if st.s == "member" then v.members[#v.members + 1] = row
         elseif st.s == "wait" then v.waitlist[#v.waitlist + 1] = row
         else v.pending[#v.pending + 1] = row end
@@ -1316,7 +1372,7 @@ function Adv.leader(id, action, arg, extra)
         local v = Adv.get(id)
         if not Adv.invitedNow(v, arg) then return false, "not-invited" end
         local kept = {}
-        for _, d in ipairs(Adv.decodeDecisions(e.dc)) do
+        for _, d in ipairs(Adv.decodeDecisions(e.dc, true)) do -- GF-056-A: an "m" stays
             if not (d.a == arg and d.k == "i") then kept[#kept + 1] = d
             else
                 -- GF-031-A (R13-8): their own sign-up from before the invitation (they
@@ -1340,13 +1396,14 @@ function Adv.leader(id, action, arg, extra)
             local v = Adv.get(id)
             if v and not Adv.invitedNow(v, arg) and Adv.inviteRoom(v) <= 0 then return false, "limit" end
         end
-        local list = Adv.decodeDecisions(e.dc)
+        local list = Adv.decodeDecisions(e.dc, true) -- GF-056-A: others' "m" stay
         local k = action == "kick" and "k" or action == "approve" and "p" or "i"
         local kept = {}
         -- Contract: one decision per worker (the last one); the game replays the same.
         for _, d in ipairs(list) do if d.a ~= arg then kept[#kept + 1] = d end end
         kept[#kept + 1] = { a = arg, k = k, t = t }
         e.dc = Adv.encodeDecisions(kept)
+        Adv.pruneAddRoles(e) -- GF-056-A: mr only lists people with an "m"
         -- R-16.5: the slots an invitation is for (0.12.x ignores iv).
         local iv = Adv.decodePairs(e.iv)
         iv[arg] = (action == "invite" and extra and #extra > 0) and Adv.encodeIds(extra) or nil
@@ -1600,6 +1657,190 @@ function Adv.invitePerson(v, c, slots)
         res.whisper, res.whisperHow = okW, okW and how or "fail"
     end
     return res
+end
+
+---------------------------------------------------------------------------
+-- GF-056-A (GF-054-A §3.6, §5.8 batch 1-0): the leader adds people to the
+-- roster of their own raid ticket by hand (the people need no toolkit).
+-- On the wire: the leader's dc gets an "m" (one decision per person, as
+-- before: an "m" takes a "k"'s place and a "k" an "m"'s), and mr their role
+-- ("a:h", "b" = 團長放在候補). 0.16.66 drops the "m" (Adv.decodeDecisions)
+-- and keeps mr as text: those people are not on the ticket there (said once
+-- before the first add). Only the leader of the ticket adds (團本管理者 is 1A).
+-- Undo: 移出; 復原 takes back the last ADD_UNDO_MAX adds / changes / removals
+-- of this login, one at a time (each puts that person's decision and role back).
+---------------------------------------------------------------------------
+Adv.ADD_UNDO_MAX = 30
+Adv.ADD_MAX = 40 -- people with an "m" on one ticket (the largest raid)
+Adv.ADD_BIG = 10000 -- bytes of my T: past this the window says to clear ended tickets (the cap is 12,000)
+Adv.ADD_WHY = {
+    unknown = "找不到這個名字",
+    ["not-member"] = "只能加公會名冊上的人",
+    self = "這是你自己",
+    closed = "這張團本單已經結束，不能加人",
+    raid = "只有團本單可以加人",
+    mine = "只有開這張單的團長可以加人",
+    already = "已經在這張單上",
+    many = "這張單加的人已經到上限",
+    role = "職責要是坦、補或輸出",
+    ["not-added"] = "這個人不是團長加的",
+    full = "團長的冒險單資料太多，請先清掉結束的單",
+}
+Adv.addUndo = {} -- [ticket id] = { { a, dec, mr } } (this login)
+
+-- mr keeps only people with an "m" in dc.
+function Adv.pruneAddRoles(e)
+    local roles = Adv.decodeAddRoles(e.mr)
+    local has = {}
+    for _, d in ipairs(Adv.decodeDecisions(e.dc, true)) do if d.k == "m" then has[d.a] = true end end
+    for a in pairs(roles) do if not has[a] then roles[a] = nil end end
+    e.mr = Adv.encodeAddRoles(roles)
+end
+
+function Adv.isRaidTicket(v)
+    return v ~= nil and v.dungeon ~= nil and ns.AdventureData.category(v.dungeon) == "raid"
+end
+-- Why I cannot add to v now (an ADD_WHY key), or nil.
+function Adv.addBlocked(v)
+    if not v then return "unknown" end
+    if v.leader ~= me() then return "mine" end
+    if not Adv.isRaidTicket(v) then return "raid" end
+    if v.closed or v.departed then return "closed" end -- 招募中, 已定案 and 成團 (a raid fills its bench late)
+    return nil
+end
+function Adv.canAddTo(v) return Adv.addBlocked(v) == nil end
+
+-- Where a is on v: "m" seated, "w" waiting, "p" pending, "i" invited, or nil.
+function Adv.placeOn(v, a)
+    for _, x in ipairs(v and v.members or {}) do if x.a == a then return "m", x end end
+    for _, x in ipairs(v and v.waitlist or {}) do if x.a == a then return "w", x end end
+    for _, x in ipairs(v and v.pending or {}) do if x.a == a then return "p", x end end
+    if Adv.invitedNow(v, a) then return "i" end
+    return nil
+end
+
+-- The role to suggest for a (職責定位, else 輸出).
+function Adv.addRoleFor(a)
+    local guid = a and S().guidOf(a)
+    local P = ns.Profile
+    if guid and P and P.ticketRoles then
+        local ok, main = pcall(P.ticketRoles, guid)
+        if ok and (main == "t" or main == "h" or main == "d") then return main end
+    end
+    return "d"
+end
+
+-- What adding a (author) to v would do: { a, member, name, can, why, place
+-- ("w" / "p" / "i": they signed up or were invited: 核准入座), reach, left
+-- (they left by themselves after an earlier add), role }.
+function Adv.addCheck(v, a)
+    local out = { a = a }
+    local m = a and S().memberFor(a)
+    out.member, out.name = m, m and m.name or nil
+    out.why = Adv.addBlocked(v)
+    if out.why then return out end
+    if not m then out.why = a and "not-member" or "unknown"; return out end
+    if a == me() then out.why = "self"; return out end
+    local place = Adv.placeOn(v, a)
+    if place == "m" then out.why = "already"; return out end
+    local n = 0
+    for _ in pairs(v.added or {}) do n = n + 1 end
+    if n >= Adv.ADD_MAX and not (v.added or {})[a] then out.why = "many"; return out end
+    out.place, out.reach, out.left = place, Adv.reach(a), v.selfLeft and v.selfLeft[a] or nil
+    out.role = Adv.addRoleFor(a)
+    out.can = true
+    return out
+end
+
+-- One person's decision (dc) and mr on my ticket id: fn(dec, mr) returns the new
+-- ones (dec nil = none). Saved once; the old ones go on the 復原 list unless noUndo.
+local function setDecision(id, a, fn, noUndo)
+    local mine = listOf(me(), "T")
+    local e = findIn(mine, id)
+    if not e then return false, "unknown" end
+    local list = Adv.decodeDecisions(e.dc, true)
+    local roles = Adv.decodeAddRoles(e.mr)
+    local prev
+    for _, d in ipairs(list) do if d.a == a then prev = d end end
+    local prevMr = roles[a]
+    local dec, mr = fn(prev, prevMr)
+    local kept = {}
+    for _, d in ipairs(list) do if d.a ~= a then kept[#kept + 1] = d end end
+    if dec then kept[#kept + 1] = { a = a, k = dec.k, t = dec.t } end
+    e.dc = Adv.encodeDecisions(kept)
+    roles[a] = mr
+    e.mr = Adv.encodeAddRoles(roles)
+    Adv.pruneAddRoles(e)
+    if dec and dec.k ~= "i" then
+        local iv = Adv.decodePairs(e.iv)
+        iv[a] = nil
+        e.iv = Adv.encodePairs(iv)
+    end
+    local ok, why = save("T", mine)
+    if not ok then return false, why end
+    events("observeId", id) -- GF-013
+    if not noUndo then
+        local st = Adv.addUndo[id] or {}
+        Adv.addUndo[id] = st
+        st[#st + 1] = { a = a, dec = prev and { k = prev.k, t = prev.t } or nil, mr = prevMr }
+        while #st > Adv.ADD_UNDO_MAX do table.remove(st, 1) end
+    end
+    return true
+end
+
+-- Add a to my raid ticket id with role (t / h / d); bench = 放候補 (never refilled by itself).
+function Adv.leaderAdd(id, a, role, bench)
+    if not (role == "t" or role == "h" or role == "d") then return false, "role" end
+    local c = Adv.addCheck(Adv.get(id), a)
+    if not c.can then return false, c.why end
+    local t = now()
+    return setDecision(id, a, function() return { k = "m", t = t }, { role = role, bench = bench and true or nil } end)
+end
+
+-- Change a person I added: change = { role = "t"|"h"|"d" } and / or { bench = true|false }.
+-- The add keeps its time (their own 退出 after it still counts).
+function Adv.leaderAddChange(id, a, change)
+    local v = Adv.get(id)
+    local why = Adv.addBlocked(v)
+    if why then return false, why end
+    if not (v.added and v.added[a]) then return false, "not-added" end
+    if change.role and not (change.role == "t" or change.role == "h" or change.role == "d") then return false, "role" end
+    return setDecision(id, a, function(dec, mr)
+        if not (dec and dec.k == "m") then return dec, mr end
+        local x = { role = change.role or (mr and mr.role) or "d", bench = mr and mr.bench or nil }
+        if change.bench ~= nil then x.bench = change.bench and true or nil end
+        return dec, x
+    end)
+end
+
+-- 移出 a person I added: a kick, as the ticket's own 移出 (their "m" goes).
+function Adv.leaderAddRemove(id, a)
+    local v = Adv.get(id)
+    local why = Adv.addBlocked(v)
+    if why then return false, why end
+    if not (v.added and v.added[a]) then return false, "not-added" end
+    local t = now()
+    return setDecision(id, a, function() return { k = "k", t = t }, nil end)
+end
+
+function Adv.canAddUndo(id) return Adv.addUndo[id] ~= nil and #Adv.addUndo[id] > 0 end
+-- 復原: the last add / change / removal on ticket id comes back as it was.
+function Adv.addUndoLast(id)
+    local st = Adv.addUndo[id]
+    if not st or #st == 0 then return false, "none" end
+    local v = Adv.get(id)
+    local why = Adv.addBlocked(v)
+    if why then return false, why end
+    local x = st[#st]
+    local ok, w = setDecision(id, x.a, function() return x.dec, x.mr end, true)
+    if ok then table.remove(st) end
+    return ok, w, x.a
+end
+
+-- How full my T record is (bytes; the cap is 12,000).
+function Adv.myTicketBytes()
+    local rec = led:get(me(), "T")
+    return rec and #rec.v or 0
 end
 
 -- GF-021-C fills this (最近冒險夥伴, guild members first); empty until then.
@@ -3306,6 +3547,7 @@ function Adv.resetSession()
     rosterRow = nil -- GF-031-A (R13-33)
     inviteQueue = {}
     here = nil
+    Adv.addUndo = {} -- GF-056-A
     Adv.resetEdges()
     led:resetSession()
 end
@@ -3376,7 +3618,7 @@ function Adv.notifyEvents(v, my, prev, t, prevInvite)
         if v.closed then return out end
         for _, list in ipairs({ v.members, v.waitlist, v.pending }) do
             for _, x in ipairs(list) do
-                if x.a ~= my then
+                if x.a ~= my and not x.added then -- GF-056-A: not the people I added myself
                     add("adv_signup", "sign|" .. x.a .. "|" .. tostring(x.at or 0), x.at, nil,
                         { a = x.a, pending = list == v.pending })
                 end
@@ -3394,6 +3636,12 @@ function Adv.notifyEvents(v, my, prev, t, prevInvite)
             if m.refilled and m.a ~= my then
                 add("adv_leader", "refill|" .. m.a .. "|" .. tostring(m.refilled), m.refilled,
                     personName(m.a) .. " 從候補遞補進了你的冒險單 " .. dest())
+            end
+        end
+        -- GF-056-A: someone I added left by themselves (their 退出 counts).
+        for a, at in pairs(v.selfLeft or {}) do
+            if t - at < Adv.KEEP_CLOSED then
+                add("adv_leader", "selfleft|" .. a .. "|" .. at, at, personName(a) .. " 自己退出了你的冒險單 " .. dest())
             end
         end
         for _, g in ipairs(v.workerGone or {}) do
@@ -3427,6 +3675,11 @@ function Adv.notifyEvents(v, my, prev, t, prevInvite)
             elseif lost and (prev == "m" or prev == "w" or prev == "p") then
                 add("adv_result", "uninvite|a|" .. tostring(lost), t, leader() .. " 撤回了邀請：冒險單 " .. dest())
             end
+        end
+        -- GF-056-A: the leader added me (adv_result, as 錄取).
+        if st and mine.added and mine.addedAt then
+            add("adv_result", "added|" .. tostring(mine.addedAt), mine.addedAt, leader() .. " 把你加進了冒險單 " .. dest()
+                .. (st == "w" and "（候補）" or ""))
         end
         if st == "m" and mine.refilled then
             add("adv_result", "refill|" .. tostring(mine.refilled), mine.refilled, "你從候補遞補上了冒險單 " .. dest())

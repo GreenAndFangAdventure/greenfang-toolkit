@@ -220,9 +220,11 @@ return function(T)
         UI.refresh(false)
         ok(rowOf(UI, B).atIcon:IsShown(), "asked again later: 乙 (有) has it")
         eq(rowOf(UI, B).atIcon._texture, ICON, "the file the game gave")
-        for _, a in ipairs({ C, D, E }) do
+        for _, a in ipairs({ D, E }) do
             ok(not rowOf(UI, a).atIcon:IsShown(), a .. ": not 有, no icon (還不知道 is not 沒有)")
         end
+        -- GF-055-A: 任務做完但身上沒有 (丙) has the same icon, faded.
+        ok(rowOf(UI, C).atIcon:IsShown() and rowOf(UI, C).atIcon._desaturated == true, "丙 (任務做完): the icon, faded")
         ok(rowOf(UI, F).atIcon:IsShown(), "己 (有) too")
         ok(UI.amuletDiagText():find("讀得到", 1, true), "diag: the icon is there")
     end))
@@ -262,8 +264,10 @@ return function(T)
         for _, r in ipairs(UI.rows()) do
             if r:IsShown() then
                 local st = ns.Attune.stateOf(ns.Share.authorOf(r.member.guid)).state
-                eq(r.atIcon:IsShown(), st == "have", r.member.name .. ": icon only on 有 after reuse")
-                if st ~= "have" then eq(r.cell.level._fixedWidth, r.levelW, "and the level width is back") end
+                -- GF-055-A: 任務做完 has it too, faded.
+                eq(r.atIcon:IsShown(), st == "have" or st == "quest", r.member.name .. ": icon only on 有 / 任務做完 after reuse")
+                if r.atIcon:IsShown() then eq(r.atIcon._desaturated == true, st == "quest", r.member.name .. ": faded on 任務做完 only") end
+                if st ~= "have" and st ~= "quest" then eq(r.cell.level._fixedWidth, r.levelW, "and the level width is back") end
             end
         end
         local rb = rowOf(UI, B)
