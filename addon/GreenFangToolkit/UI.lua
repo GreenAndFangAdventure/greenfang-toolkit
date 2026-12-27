@@ -1704,12 +1704,12 @@ end
 -- oneself always; others only for 會長, 審核幹部 and the rank AttuneRank
 -- allows); without it the item is not there. Marks go through Attune.mark /
 -- Attune.undo (ATM, the same as the 龍火護符 window); a member's own toolkit
--- answer wins, so for them only 復原 is offered. 誰可以標記別人… (only who
+-- answer wins, so for them only 復原 is offered. 誰可以標記別人 (only who
 -- may change it: AttuneRank.choose asks Bank.canManage) opens the window
 -- with that choice open.
 ---------------------------------------------------------------------------
 UI.AMULET_MENU = "龍火護符"
-UI.AMULET_RANK_MENU = "誰可以標記別人…"
+UI.AMULET_RANK_MENU = "誰可以標記別人"
 UI.AMULET_AUTO = "本人工具箱回報，不能手動改"
 
 local function amuletTarget(m)

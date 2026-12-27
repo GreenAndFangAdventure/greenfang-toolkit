@@ -3,7 +3,7 @@
 --   1. 任務做完但身上沒有: the same icon in 等級, faded; 沒有／還不知道 none.
 --   2. The member card: a 龍火護符 line for everyone, with where it is from.
 --   3. The member menu: 龍火護符 (有／沒有／清除／復原), by Attune's own rule.
---   4. 誰可以標記別人… for the guild master: the window, with that choice open.
+--   4. 誰可以標記別人 for the guild master: the window, with that choice open.
 --   5. Every item before them stays where it was.
 -- Offline only (made-up names, ranks and GUIDs); nothing checked in game.
 
@@ -203,12 +203,12 @@ return function(T)
         ok(find(UI.memberMenuItems(memberOf(ns, C)), "amulet"), "審核幹部: on 丙")
     end))
 
-    test("GF-055-A 5 the guild master: both items last; the own toolkit answer wins (only 復原); 誰可以標記別人… opens the choice", done(function()
+    test("GF-055-A 5 the guild master: both items last; the own toolkit answer wins (only 復原); 誰可以標記別人 opens the choice", done(function()
         local ns = login({ leader = true }) -- A guild master
         local UI = openPage(ns)
         local items = UI.memberMenuItems(memberOf(ns, C))
         eq(items[#items - 1].key .. "," .. items[#items].key, "amulet,amuletrank", "the two, last")
-        eq(items[#items].text, "誰可以標記別人…", "its words")
+        eq(items[#items].text, "誰可以標記別人", "its words")
         offer(ns, C, "AT", "1;o=h") -- 丙's own toolkit
         local sub = UI.amuletSubItems(memberOf(ns, C))
         eq(keys(sub), "amulet-undo", "only 復原")
@@ -216,7 +216,7 @@ return function(T)
         ok(sub[2].header, "as a line, not a button")
         eq(UI.amuletMark(memberOf(ns, C), "n"), "ok", "a mark is still kept (as the window would)")
         eq(ns.Attune.stateOf(C).src, "auto", "but the toolkit's answer wins")
-        -- 誰可以標記別人…
+        -- 誰可以標記別人
         find(items, "amuletrank").fn()
         local w = ns.AttuneUI.window()
         ok(w and w:IsShown(), "the 龍火護符 window")
