@@ -64,6 +64,7 @@ UI.TOOLKIT_FILTER_TIP = "只看有裝工具箱的"
 UI.TOOLKIT_FILTER_NOTE = "收到過對方工具箱資料的會友"
 UI.TOOLKIT_OLD_ALPHA = 0.5 -- last data older than Profile.EARLIER (過期)
 UI.AMULET_ICON = 16 -- GF-053-A: the 龍火護符's own icon in 等級, on 有 only
+UI.AMULET_FADED = 0.5 -- GF-055-A: and on 任務做完但身上沒有, grey and half seen
 local NO_DATA = "－"
 local SECONDARY_COLOR, NAMES_COLOR, TEXT_COLOR = { 0.72, 0.8, 0.74 }, { 0.6, 0.6, 0.6 }, { 1, 1, 1 }
 local NO_DATA_COLOR = { 0.42, 0.42, 0.42 }
@@ -615,7 +616,8 @@ local function buildCard()
     f.note = cardText(f, ns.LABEL_FONT)
     f.officerNote = cardText(f, ns.LABEL_FONT)
     f.recText = cardText(f, ns.LABEL_FONT) -- GF-006-K: 推薦　成交 N 單（M 人）｜推薦 K
-    for _, fs in ipairs({ f.zone, f.note, f.officerNote, f.recText }) do
+    f.amuletText = cardText(f, ns.LABEL_FONT) -- GF-055-A: 龍火護符：有　本人工具箱回報（12-27）
+    for _, fs in ipairs({ f.zone, f.note, f.officerNote, f.recText, f.amuletText }) do
         if fs.SetWordWrap then fs:SetWordWrap(true) end
     end
     f.mainIcon = f:CreateTexture(nil, "ARTWORK")
@@ -711,6 +713,7 @@ function UI.fillRosterCard(row)
     f.officerNote:SetText((UI.officerVisible and str(officer) ~= "") and ("幹部註記　" .. str(officer)) or "")
     local rec = ns.Recommend and m.guid and ns.Recommend.statText(m.guid) or nil
     f.recText:SetText(rec and (ns.Recommend.TEXT.label .. "　" .. rec) or "")
+    f.amuletText:SetText(UI.amuletCardText(m))
     -- 職責
     local roleTexts = {}
     local p = ns.Profile and ns.Profile.roles(m.guid) or nil
@@ -729,11 +732,11 @@ function UI.fillRosterCard(row)
     local w = math.max(C.minW, profW, ns.measure(f.name) + 2 * C.pad, ns.measure(f.facts) + 2 * C.pad,
         math.min(C.maxW, ns.measure(f.rank) + 2 * C.pad), math.min(C.maxW, ns.measure(f.zone) + 2 * C.pad),
         math.min(C.maxW, ns.measure(f.note) + 2 * C.pad), math.min(C.maxW, ns.measure(f.officerNote) + 2 * C.pad),
-        math.min(C.maxW, ns.measure(f.recText) + 2 * C.pad))
+        math.min(C.maxW, ns.measure(f.recText) + 2 * C.pad), math.min(C.maxW, ns.measure(f.amuletText) + 2 * C.pad))
     w = math.min(w, math.max(C.maxW, profW))
     f:SetWidth(w)
     local inner = w - 2 * C.pad
-    for _, fs in ipairs({ f.rank, f.zone, f.note, f.officerNote, f.recText }) do
+    for _, fs in ipairs({ f.rank, f.zone, f.note, f.officerNote, f.recText, f.amuletText }) do
         fs:SetWidth(inner)
         place(fs, x, y)
         if str(fs:GetText()) ~= "" then
@@ -862,7 +865,7 @@ function UI.rosterCardText()
     if not (card and card:IsShown()) then return "" end
     local out = {}
     local function add(fs) local t = fs and fs:IsShown() ~= false and str(fs:GetText()) or ""; if t ~= "" then out[#out + 1] = t end end
-    add(card.name); add(card.facts); add(card.rank); add(card.recText); add(card.mainText)
+    add(card.name); add(card.facts); add(card.rank); add(card.recText); add(card.amuletText); add(card.mainText)
     local can = {}
     for i = 1, 3 do if card.canText[i]:IsShown() then can[#can + 1] = str(card.canText[i]:GetText()) end end
     if card.canLabel:IsShown() then out[#out + 1] = "可支援 " .. table.concat(can, "、") .. (str(card.age:GetText()) ~= "" and ("　" .. card.age:GetText()) or "") end
@@ -917,6 +920,19 @@ function UI.toolkitAt(row, x)
     if not (x and s and row.tkIcon and row.tkIcon:IsShown()) then return nil end
     if x >= s.x0 and x <= s.x1 then return s end
     return nil
+end
+
+-- GF-055-A: the card's 龍火護符 line for every member: the answer in
+-- Attune's words, then where it comes from (AttuneUI.sourceText). "" without
+-- Attune or a GUID.
+function UI.amuletCardText(m)
+    local At = ns.Attune
+    if not (At and m and type(m.guid) == "string" and m.guid ~= "") then return "" end
+    local st = At.rosterState(m.guid)
+    local line = At.itemName() .. "：" .. At.STATE_TEXT[st.state]
+    local src = ns.AttuneUI and ns.AttuneUI.sourceText(st) or ""
+    if src ~= "" then line = line .. "　" .. src end
+    return line
 end
 
 -- GF-053-A: the 龍火護符 under x (shown on 有 only), or nil.
@@ -1568,8 +1584,13 @@ function UI.fillAmulet(row, m, own)
         end
     end
     local st = file and UI.amuletState(m, own) or nil
-    if st and st.state == "have" and Icons.set(row.atIcon, file) then
+    -- GF-055-A: 任務做完但身上沒有 gets the same icon, faded (grey, half seen).
+    local faded = st ~= nil and st.state == "quest"
+    if st and (st.state == "have" or faded) and Icons.set(row.atIcon, file) then
         if row.atIcon.SetTexCoord then row.atIcon:SetTexCoord(0.08, 0.92, 0.08, 0.92) end
+        if row.atIcon.SetDesaturated then row.atIcon:SetDesaturated(faded) end
+        if row.atIcon.SetAlpha then row.atIcon:SetAlpha(faded and UI.AMULET_FADED or 1) end
+        row.amuletFaded = faded
         row.amulet = st
         row.atIcon:Show()
         UI.amuletShown = UI.amuletShown + 1
@@ -1579,6 +1600,7 @@ function UI.fillAmulet(row, m, own)
         end
     else
         row.atIcon:Hide()
+        row.amuletFaded = false
         if row.levelShifted then
             row.cell.level:SetWidth(row.levelW)
             row.levelShifted = false
@@ -1671,7 +1693,101 @@ function UI.memberMenuItems(m)
         items[#items + 1] = { text = T.LINK_LABEL, key = "talentlink", fn = function() T.insertLink(m.guid, m.name) end }
     end
     for i = k, #rest do items[#items + 1] = rest[i] end
+    -- GF-055-A: 龍火護符 last (every item above keeps its place).
+    for _, it in ipairs(UI.amuletMenuItems(m)) do items[#items + 1] = it end
     return items
+end
+
+---------------------------------------------------------------------------
+-- GF-055-A (owner 2026-12-27 「在職工清單介面就可看出龍火護符與設定」): 龍火護符
+-- from the member menu. Who may mark whom is Attune's own rule (canMark:
+-- oneself always; others only for 會長, 審核幹部 and the rank AttuneRank
+-- allows); without it the item is not there. Marks go through Attune.mark /
+-- Attune.undo (ATM, the same as the 龍火護符 window); a member's own toolkit
+-- answer wins, so for them only 復原 is offered. 誰可以標記別人 (only who
+-- may change it: AttuneRank.choose asks Bank.canManage) opens the window
+-- with that choice open.
+---------------------------------------------------------------------------
+UI.AMULET_MENU = "龍火護符"
+UI.AMULET_RANK_MENU = "誰可以標記別人"
+UI.AMULET_AUTO = "本人工具箱回報，不能手動改"
+
+local function amuletTarget(m)
+    local At = ns.Attune
+    if not (At and m and type(m.guid) == "string" and m.guid ~= "") then return nil end
+    local a = ns.Share.authorOf(m.guid)
+    if not (a and At.canMark(a)) then return nil end
+    return a
+end
+
+function UI.amuletMenuItems(m)
+    local items = {}
+    if amuletTarget(m) then
+        items[#items + 1] = { text = UI.AMULET_MENU, key = "amulet", fn = function() UI.openAmuletMenu(m) end }
+    end
+    if ns.AttuneRank and ns.AttuneUI and ns.Bank and ns.Bank.canManage() then
+        items[#items + 1] = { text = UI.AMULET_RANK_MENU, key = "amuletrank", fn = function() UI.openAmuletRank() end }
+    end
+    return items
+end
+
+-- The second menu: the member's answer (a header), then 有／沒有／清除 and 復原.
+function UI.amuletSubItems(m)
+    local a = amuletTarget(m)
+    if not a then return {} end
+    local At, AU = ns.Attune, ns.AttuneUI
+    local st = At.stateOf(a)
+    local items = { { text = UI.displayName(m.name) .. "：" .. At.STATE_TEXT[st.state], header = true } }
+    if st.src == "auto" then
+        items[#items + 1] = { text = UI.AMULET_AUTO, header = true }
+    else
+        for _, s in ipairs({ "y", "n", "c" }) do
+            items[#items + 1] = { text = AU.MARK[s], key = "amulet-" .. s, fn = function() UI.amuletMark(m, s) end }
+        end
+    end
+    items[#items + 1] = { text = AU.UNDO, key = "amulet-undo", fn = function() UI.amuletUndo() end }
+    return items
+end
+function UI.openAmuletMenu(m)
+    local items = UI.amuletSubItems(m)
+    if #items == 0 then return nil end
+    return ns.showMenu(nil, items)
+end
+
+UI.amuletSaid = nil -- the last result line (tests)
+local function amuletSay(t)
+    UI.amuletSaid = t
+    if t and t ~= "" then ns.say(t) end
+end
+-- Returns Attune.mark's answer; the result goes to the chat frame (only here).
+function UI.amuletMark(m, s)
+    local At, AU = ns.Attune, ns.AttuneUI
+    local a = amuletTarget(m)
+    if not a then amuletSay(AU.RESULT["no-authority"]); return "no-authority" end
+    local r = At.mark(a, s)
+    amuletSay(r == "ok" and string.format("已把 %s 標成「%s」", At.nameOf(a), s == "c" and At.STATE_TEXT.unknown or AU.MARK[s])
+        or AU.RESULT[r] or tostring(r))
+    return r
+end
+function UI.amuletUndo()
+    local At, AU = ns.Attune, ns.AttuneUI
+    local r, a = At.undo()
+    amuletSay(r == "ok" and a and string.format("已復原 %s 的上一個標記", At.nameOf(a)) or AU.RESULT[r] or tostring(r))
+    return r
+end
+
+-- The 龍火護符 window, with 誰可以標記別人 open (AttuneRank's own choice).
+function UI.openAmuletRank()
+    local AU, R = ns.AttuneUI, ns.AttuneRank
+    if not (AU and R and ns.Bank and ns.Bank.canManage()) then return nil end
+    AU.open()
+    local b = R.ui and R.ui.choice
+    if not (b and b:IsShown()) then return nil end
+    if not (b.menu and b.menu:IsShown()) then
+        local click = b:GetScript("OnClick")
+        if click then click(b) end
+    end
+    return b
 end
 
 function UI.select(m)
