@@ -425,9 +425,8 @@ end
 function At.resetCache() cache = { key = nil } end
 
 -- { state = have|quest|none|unknown, src = auto|mark|cleared|nil, t, by, self }
-function At.stateOf(a, gateCode)
+local function stateFrom(c, a, gateCode)
     gateCode = gateCode or At.GATES[1].code
-    local c = build()
     local auto
     if a ~= nil and a == c.self then
         local ch = char()
@@ -446,6 +445,53 @@ function At.stateOf(a, gateCode)
     end
     return { state = "unknown" }
 end
+function At.stateOf(a, gateCode) return stateFrom(build(), a, gateCode) end
+
+-- GF-053-A: the roster page asks for each member at every redraw (its
+-- 龍火護符 filter, the icon on 有). The answers are kept by GUID with the
+-- merged marks above (build's cache): a new share record, a roster scan, a
+-- mark, the officer list, the guild master or my own read makes a new cache,
+-- so a kept answer is never older than what stateOf would say.
+local UNKNOWN = { state = "unknown" }
+At.rosterLookups = 0 -- answers worked out for the roster (tests)
+-- The memo is { by = { [guid] = answer }, c = the cache it belongs to }.
+function At.rosterMemo()
+    local c = build()
+    if not c.byGuid then c.byGuid = { by = {}, c = c } end
+    return c.byGuid
+end
+function At.rosterState(guid, memo)
+    if type(guid) ~= "string" or guid == "" then return UNKNOWN end
+    memo = memo or At.rosterMemo()
+    local st = memo.by[guid]
+    if st == nil then
+        At.rosterLookups = At.rosterLookups + 1
+        st = stateFrom(memo.c, S().authorOf(guid))
+        memo.by[guid] = st
+    end
+    return st
+end
+
+-- GF-053-A: the item's own icon, from the game only (C_Item.GetItemIconByID);
+-- nil when the client gives none: nothing is drawn then (no file of our own,
+-- no guessed number). Kept once known; asked again at most every ICON_RETRY s.
+At.ICON_RETRY = 10
+local icons = {}
+At.iconAsks = 0 -- tests
+function At.itemIcon(gate)
+    gate = gate or At.GATES[1]
+    local k = icons[gate.item]
+    if k and k.file then return k.file end
+    local now = tonumber(ns.now()) or 0
+    if k and now - k.at < At.ICON_RETRY then return nil end
+    At.iconAsks = At.iconAsks + 1
+    local f
+    if type(C_Item) == "table" and type(C_Item.GetItemIconByID) == "function" then f = ns.call(C_Item.GetItemIconByID, gate.item) end
+    if not ((type(f) == "number" and f > 0) or (type(f) == "string" and f ~= "")) then f = nil end
+    icons[gate.item] = { file = f, at = now }
+    return f
+end
+function At.resetIcons() icons = {} end -- tests
 
 -- The list for the window. opts: allLevels, state (filter), query, online.
 -- Returns rows { m, a, st }, counts { have, quest, none, unknown, total }
