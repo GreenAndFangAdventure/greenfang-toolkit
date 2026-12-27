@@ -5338,6 +5338,7 @@ assert(loadfile(ROOT .. "/tests/addon/gf052b_tests.lua"))()({ test = test, eq = 
 assert(loadfile(ROOT .. "/tests/addon/gf053a_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow, ADDON_DIR = ADDON_DIR, realPrint = realPrint }) -- GF-053-A: 名冊篩選龍火護符與圖示
 assert(loadfile(ROOT .. "/tests/addon/gf053b_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow, ADDON_DIR = ADDON_DIR }) -- GF-053-B: 冒險指南的龍火護符任務
 assert(loadfile(ROOT .. "/tests/addon/gf053c_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow, ADDON_DIR = ADDON_DIR }) -- GF-053-C: 龍火護符依階級標記
+assert(loadfile(ROOT .. "/tests/addon/gf056a_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow, ADDON_DIR = ADDON_DIR }) -- GF-056-A: 團長在團本單加人、伺服器時間探測
 
 -- GF-043-A: every test starts from the globals as they are here. A test that
 -- sets a global (WorldMapFrame, a named frame, a stub API) no longer leaves it

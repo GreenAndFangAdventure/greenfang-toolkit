@@ -3578,8 +3578,132 @@ function Live.lootLines(all)
     return big, out
 end
 
+---------------------------------------------------------------------------
+-- GF-056-A (GF-054-A §5.4, §6 1A 探測 Q1, Q2): 伺服器時間. Does Forever have
+-- C_DateAndTime.GetCurrentCalendarTime() and GetGameTime(), what do they
+-- return, and do their minutes agree with GetServerTime() (UTC)? A one-off read
+-- on a button: nothing listens, nothing is sent; the result stays on this
+-- computer (db.probe.live.time, gone with 清除紀錄). Any of the calls may be missing.
+---------------------------------------------------------------------------
+
+Live.EVENTS.time = {}
+Live.SECTIONS[#Live.SECTIONS + 1] = "time"
+Live.TIME_FNS = { "C_DateAndTime.GetCurrentCalendarTime", "GetGameTime", "GetServerTime" }
+Live.WEEKDAY = { "日", "一", "二", "三", "四", "五", "六" } -- 1 = Sunday (the calendar's and date()'s)
+
+local function num(v) return type(v) == "number" and v or nil end
+-- { has = type name or nil, ok = true / false, vals = { ... } } for one call.
+local function timeCall(path)
+    local fn = Probe.resolve(path)
+    if fn == nil then return { has = nil } end
+    if type(fn) ~= "function" then return { has = type(fn) } end
+    local res = { pcall(fn) }
+    if not res[1] then return { has = "function", ok = false, err = errText(res[2]) } end
+    return { has = "function", ok = true, vals = { unpack(res, 2, table.maxn(res)) } }
+end
+local function dateOf(fmt, t)
+    if type(date) ~= "function" then return nil end
+    local ok, d = pcall(date, fmt, t)
+    return ok and type(d) == "table" and d or nil
+end
+
+function Live.readTime()
+    local s = Live.store(false)
+    if not s then return nil, "nodb" end
+    local t = { at = ns.now(), build = buildText() }
+    local cal = timeCall(Live.TIME_FNS[1])
+    t.calHas, t.calOk, t.calErr = cal.has, cal.ok, cal.err
+    local c = cal.vals and cal.vals[1]
+    if type(c) == "table" then
+        t.cal = {}
+        for _, k in ipairs({ "year", "month", "monthDay", "weekday", "hour", "minute" }) do t.cal[k] = num(c[k]) end
+    elseif cal.ok then t.calType = type(c) end
+    local game = timeCall(Live.TIME_FNS[2])
+    t.gameHas, t.gameOk, t.gameErr = game.has, game.ok, game.err
+    if game.vals then t.gameH, t.gameM = num(game.vals[1]), num(game.vals[2]) end
+    local srv = timeCall(Live.TIME_FNS[3])
+    t.serverHas, t.serverOk = srv.has, srv.ok
+    t.server = srv.vals and num(srv.vals[1]) or nil
+    local okT, lt0 = false, nil
+    if type(time) == "function" then okT, lt0 = pcall(time) end
+    local lt = okT and num(lt0) or nil
+    t.pc = lt
+    local d = lt and dateOf("*t", lt)
+    if d then t.pcT = { year = d.year, month = d.month, day = d.day, wday = d.wday, hour = d.hour, min = d.min } end
+    local u = t.server and dateOf("!*t", t.server)
+    if u then t.utcT = { year = u.year, month = u.month, day = u.day, wday = u.wday, hour = u.hour, min = u.min } end
+    local pu = lt and dateOf("!*t", lt)
+    if pu then t.pcUtcT = { hour = pu.hour, min = pu.min } end
+    s.time = t
+    changed()
+    return t
+end
+
+-- Minutes a - b on a 24-hour clock, from -720 to +719 (the date is left out).
+function Live.minuteGap(ha, ma, hb, mb)
+    if not (ha and ma and hb and mb) then return nil end
+    local g = ((ha * 60 + ma) - (hb * 60 + mb)) % 1440
+    if g >= 720 then g = g - 1440 end
+    return g
+end
+function Live.gapText(g)
+    if not g then return "算不出來" end
+    local sign = g < 0 and "-" or "+"
+    local a = math.abs(g)
+    local q = math.floor(a / 15 + 0.5) * 15
+    local out = string.format("%s%d:%02d", sign, math.floor(a / 60), a % 60)
+    if q ~= a then out = out .. string.format("（四捨五入到 15 分鐘 %s%d:%02d）", sign, math.floor(q / 60), q % 60) end
+    return out
+end
+local function hasText(has, okCall, err)
+    if has == nil then return "沒有這個功能" end
+    if has ~= "function" then return "有，但不是功能（" .. tostring(has) .. "）" end
+    if okCall == false then return "有，但呼叫出錯（" .. tostring(err) .. "）" end
+    return "有"
+end
+local function clockText(d, hk, mk)
+    if not d then return "?" end
+    return string.format("%02d:%02d", d[hk] or 0, d[mk] or 0)
+end
+
+function Live.timeLines()
+    local t = (liveDB() or {}).time
+    if type(t) ~= "table" then
+        return "伺服器時間：還沒讀", { "按「讀取」。只讀這台電腦看到的時間，不送出任何資料。" }
+    end
+    local out = {}
+    local W = Live.WEEKDAY
+    local calText = hasText(t.calHas, t.calOk, t.calErr)
+    if t.cal then
+        calText = calText .. string.format("，回傳 %d-%02d-%02d 星期%s %02d:%02d", t.cal.year or 0, t.cal.month or 0,
+            t.cal.monthDay or 0, W[t.cal.weekday or 0] or "?", t.cal.hour or 0, t.cal.minute or 0)
+    elseif t.calType then calText = calText .. "，回傳的不是表格（" .. t.calType .. "）" end
+    out[#out + 1] = "Q1 C_DateAndTime.GetCurrentCalendarTime：" .. calText
+    local gameText = hasText(t.gameHas, t.gameOk, t.gameErr)
+    if t.gameH and t.gameM then gameText = gameText .. string.format("，回傳 %02d:%02d", t.gameH, t.gameM) end
+    out[#out + 1] = "Q1 GetGameTime：" .. gameText
+    local u = t.utcT
+    out[#out + 1] = "GetServerTime：" .. hasText(t.serverHas, t.serverOk) .. (t.server and string.format("，%d（UTC %s）",
+        t.server, u and string.format("%d-%02d-%02d 星期%s %02d:%02d", u.year, u.month, u.day, W[u.wday] or "?", u.hour, u.min)
+        or "?") or "")
+    local pc = t.pcT
+    out[#out + 1] = "這台電腦的時鐘：" .. (pc and string.format("%d-%02d-%02d 星期%s %02d:%02d", pc.year, pc.month, pc.day,
+        W[pc.wday] or "?", pc.hour, pc.min) or "?") .. "（比 UTC " .. Live.gapText(pc and t.pcUtcT
+        and Live.minuteGap(pc.hour, pc.min, t.pcUtcT.hour, t.pcUtcT.min)) .. "）"
+    local gc = t.cal and u and Live.minuteGap(t.cal.hour, t.cal.minute, u.hour, u.min)
+    local gg = t.gameH and u and Live.minuteGap(t.gameH, t.gameM, u.hour, u.min)
+    out[#out + 1] = "Q2 行事曆時間比 UTC：" .. Live.gapText(gc)
+    out[#out + 1] = "Q2 遊戲時間比 UTC：" .. Live.gapText(gg)
+    local both = t.cal and t.gameH and Live.minuteGap(t.cal.hour, t.cal.minute, t.gameH, t.gameM)
+    out[#out + 1] = "Q2 行事曆與遊戲時間：" .. (both == nil and "算不出來" or both == 0 and "分鐘一樣"
+        or ("差 " .. Live.gapText(both)))
+    out[#out + 1] = "把電腦時區改成別的、重開遊戲後再按一次「讀取」，看行事曆與遊戲時間有沒有跟著變。"
+    return string.format("伺服器時間：%s 讀取｜用戶端 %s", when(t.at), tostring(t.build)), out
+end
+
 Live.LINES = { comm = Live.commLines, adv = Live.advLines, layer = Live.layerLines, fire = Live.fireLines,
-    raid = Live.raidLines, party = Live.partyLines, locks = Live.locksLines, loot = Live.lootLines }
+    raid = Live.raidLines, party = Live.partyLines, locks = Live.locksLines, loot = Live.lootLines,
+    time = Live.timeLines } -- GF-056-A
 
 function Live.sectionText(sec, all)
     local fn = Live.LINES[sec]
@@ -3660,6 +3784,10 @@ UI.SECTIONS = {
         { "讀取", run("locks", Live.readLocks) },
         { "複製", copy("locks") } } },
     { key = "loot", title = "分裝訊息（P5 拾取、P6 擲骰、P7 分裝方式）", toggle = Live.setLoot },
+    -- GF-056-A: 團本意願的時間 (GF-054-A §6 1A 探測)
+    { key = "time", title = "伺服器時間（團本意願 Q1、Q2）", buttons = {
+        { "讀取", run("time", Live.readTime) },
+        { "複製", copy("time") } } },
 }
 
 local function button(parent, text, fn)
@@ -3811,7 +3939,7 @@ do
         for _, sec in ipairs(Live.SECTIONS) do
             if (sec == "comm" and (mem.comm or mem.rx)) or (sec ~= "comm" and active[sec]) then
                 on[#on + 1] = ({ comm = "外包通訊", adv = "冒險訊號", layer = "位面", fire = "營火法術", raid = "團本首領",
-                    party = "隊伍邀請", locks = "副本鎖定", loot = "分裝訊息" })[sec]
+                    party = "隊伍邀請", locks = "副本鎖定", loot = "分裝訊息", time = "伺服器時間" })[sec]
             end
         end
         return s .. "\n按左下「探測」：外包通訊、冒險訊號、位面、營火法術、團本（只存在這台電腦）"
