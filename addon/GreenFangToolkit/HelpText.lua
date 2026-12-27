@@ -45,20 +45,20 @@ H.TEXT = {
     roster_search = { "搜尋", "打名字、職業或專業的字，只列出符合的會友。" },
     roster_skill = { "專業篩選", "勾選專業，只看會這些專業的人；可以複選。" },
     roster_class = { "職業篩選", "勾選職業，只看這些職業；可以複選。" },
-    roster_more = { "更多篩選", "打開後可以勾在線、接單中、有裝工具箱，或填等級（只看這個等級以上），可以同時勾好幾個；按鈕上的數字是開著幾項。" },
+    roster_more = { "更多篩選", "打開後可以勾在線、接單中、有裝工具箱、龍火護符的狀態，或填等級（只看這個等級以上），可以同時勾好幾個；按鈕上的數字是開著幾項。" },
     roster_clear = { "清除", "把上面的篩選全部清掉，回到完整名冊。" },
     roster_census = { "職責人數", "公會裡坦克、治療、輸出各有幾人；點圖示只看那個職責，再點一次取消。" },
     roster_head = { "欄位名稱", "點欄位名稱依那一欄排序，再點一次反過來排。" },
-    roster_list = { "會友清單", "滑鼠移上去看詳細資料；點選或按右鍵可以密語、邀請、看配方。" },
+    roster_list = { "會友清單", "滑鼠移上去看詳細資料；點選或按右鍵可以密語、邀請、看配方。等級旁有護符圖示的人有龍火護符，移上去看是誰回報的。" },
     roster_bar = { "對選到的人", "選了一位會友後，這裡列出可以對他做的事。" },
     roster_invite = { "邀請", "邀請新人加入公會（要有公會的邀請權限）。" },
     roster_info = { "公會", "看公會訊息與公會資訊；有權限的人可以修改。" },
     roster_levels = { "等級統計", "各等級有幾個角色、幾個在線，分身也各算一個。點一列，名冊只看那個等級。" }, -- GF-052-A
     ls_rows = { "各等級人數", "點一列，名冊只看那個等級；再點一次或按「取消篩選」回到全部。" }, -- GF-052-A
-    roster_attune = { "龍火護符", "誰有奧妮克希亞的龍火護符、各有幾人。有裝工具箱的人自動回報，其他人由會長或審核幹部標記。" }, -- GF-052-B
-    at_counts = { "人數", "有、任務做完但身上沒有、沒有、還不知道各幾人，預設只算最高等級；點一個只看那些人，再點一次看全部。" },
+    roster_attune = { "龍火護符", "誰有奧妮克希亞的龍火護符、各有幾人。有裝工具箱的人自動回報，其他人由會長、審核幹部或會長選的階級以上標記。" }, -- GF-052-B
+    at_counts = { "人數", "有、任務做完但身上沒有、沒有、還不知道各幾人，預設只算最高等級；點一個只看那些人。「有」包含放在銀行的，進場時要放在背包。" },
     at_list = { "名單", "每列寫狀態和從哪裡知道：本人工具箱回報的優先，沒有才用最新的標記。可以搜尋名字、只看在線。" },
-    at_mark = { "標記", "會長和審核幹部按一下就標成有、沒有，或清除標記，不用確認；每個人也能標自己。標錯了按「復原」收回上一筆。" },
+    at_mark = { "標記", "會長、審核幹部和會長選的階級以上按一下就標成有、沒有，或清除標記，不用確認；每個人也能標自己。標錯了按「復原」收回上一筆。" },
     at_share = { "分享我的護符狀態", "勾著時，你的工具箱會把有沒有龍火護符告訴公會（只在公會內，不上傳網站）。取消勾選就撤回。" },
 
     -- 委託業務｜製作委託
@@ -339,7 +339,9 @@ H.register("attune", {
     { key = "at_list", get = function() local c = atc(); return c.rows and { c.heads, c.rows } end },
     { key = "at_mark", get = function() local c = atc(); return c.undo end },
     { key = "at_share", get = function() local c = atc(); return c.share and withLabel(c.share) end },
+    { key = "at_guide", get = function() local c = atc(); return c.guide end }, -- GF-053-B
 })
+H.TEXT.at_guide = { "任務怎麼做", "打開冒險指南的「龍火護符」頁：你陣營的整條任務，做到哪一步自動打勾。" }
 
 ---------------------------------------------------------------------------
 -- 委託業務
@@ -687,6 +689,19 @@ H.register(SB and SB.ID or "sleepingbag", {
     { key = "sb_reset", get = function() return SB.resetButton end },
     { key = "sb_hint", get = function() return { SB.hintLine, SB.jumpButton } end },
     { key = "sb_body", get = function() return SB.scroll end },
+})
+
+-- GF-053-B: 龍火護符 (AttuneGuide loads after this file).
+H.TEXT.ag_status = { "龍火護符任務", "你陣營的整條任務，一頁看完；有顏色的地名點一下打開那一區的地圖。標「未確認」的是攻略說法不一或還沒在遊戲裡核對的地方。" }
+H.TEXT.ag_map = { "看目前這一步", "打開你現在要做的那一步所在地區的世界地圖（戰鬥中不能開）。" }
+H.TEXT.ag_size = { "字的大小", "把下面的文字調大或調小，和睡袋指南用同一個大小。" }
+H.TEXT.ag_body = { "步驟", "依你自己的任務紀錄自動標完成、進行中，後面的步驟做了的寫已過；讀不到就都不標。這一頁只給你自己看，不分享給任何人。" }
+local function ag() return ns.AttuneGuide or {} end
+H.register("attuneguide", {
+    { key = "ag_status", get = function() return ag().statusLine end },
+    { key = "ag_map", get = function() local b = ag().mapButton; return b and b:IsShown() and b or nil end },
+    { key = "ag_size", get = function() local s = ag().sizer; return s and { s.minus, s.plus } end },
+    { key = "ag_body", get = function() return ag().scroll end },
 })
 
 -- GF-007-E: 野外營地, 會友的營火 and its 剩餘時間 column.

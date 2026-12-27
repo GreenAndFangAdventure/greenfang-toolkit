@@ -315,6 +315,8 @@ local SECTIONS = {
     { title = "主分身（GF-010-D）", text = function() return ns.Alts and ns.Alts.diagText() or "" end },
     { title = "等級統計（GF-052-A）", text = function() return ns.LevelStats and ns.LevelStats.diagText() or "" end },
     { title = "龍火護符（GF-052-B）", text = function() return ns.Attune and ns.Attune.diagText() or "" end },
+    { title = "名冊的龍火護符（GF-053-A）", text = function() return ns.UI and ns.UI.amuletDiagText and ns.UI.amuletDiagText() or "" end },
+    { title = "龍火護符誰可以標記（GF-053-C）", text = function() return ns.AttuneRank and ns.AttuneRank.diagText() or "" end },
     -- GF-UI-AC: GF-006-K's 推薦 (my 成交 log, the members' logs received).
     { title = "推薦（GF-006-K）", text = function() return ns.Recommend and ns.Recommend.diagText() or "" end },
     { title = "名冊天賦（GF-011）", text = function() return ns.Talents and ns.Talents.diagText() or "" end },
@@ -327,6 +329,8 @@ local SECTIONS = {
     { title = "野外營地（GF-007）", text = function()
         -- GF-007-B: the switches and what was sent / received first.
         return (ns.Camp and (ns.Camp.diagText() .. "\n") or "") .. (ns.Probe and ns.Probe.campDiagText and ns.Probe.campDiagText() or "") end },
+    -- GF-053-B: 冒險指南's 龍火護符 page: what the quest log says per step (no names).
+    { title = "龍火護符指南（GF-053-B）", text = function() return ns.AttuneGuide and ns.AttuneGuide.diagText() or "" end },
     -- GF-013: the background event record (this computer only; not uploaded yet).
     { title = "背景事件紀錄（本機）", text = function() return ns.Events and ns.Events.diagText() or "" end },
     -- GF-009: 綠皮調貨所 (automatic collection and manual listings).

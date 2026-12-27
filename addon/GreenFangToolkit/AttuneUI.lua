@@ -20,8 +20,9 @@ UI.W, UI.H, UI.ROW_H, UI.ROWS = 900, 640, 32, 12
 UI.LIST_Y = -186
 UI.COL = { name = 8, level = 220, state = 280, src = 430, marks = 630 }
 UI.MARK_W = 60
+UI.ICON = 16 -- GF-053-A: the 龍火護符's own icon (title, rows on 有)
 UI.BUTTON_TEXT = "龍火護符"
-UI.INTRO = "誰有%s（奧妮克希亞的門檻）。有裝工具箱的人自動回報，其他人由會長或審核幹部標記；每個人也能標自己。"
+UI.INTRO = "誰有%s（奧妮克希亞的門檻）。有裝工具箱的人自動回報，其他人由有權限的人標記；每個人也能標自己。"
 UI.NO_ROSTER = "名冊還沒載入，先到公會名冊按「更新」。"
 UI.NONE = "沒有符合的會友。"
 UI.MORE = "還有 %d 位，用滑鼠滾輪往下看"
@@ -29,7 +30,7 @@ UI.SHARE = "分享我的護符狀態給公會"
 UI.ALL_LEVELS = "全部等級"
 UI.ONLINE = "只看在線"
 UI.MARK = { y = "有", n = "沒有", c = "清除" }
-UI.RESULT = { ["no-authority"] = "只有會長和審核幹部可以標記別人", roster = "名冊還沒載入", ["not-found"] = "這個人不在名冊上",
+UI.RESULT = { ["no-authority"] = "只有會長、審核幹部和會長選的階級以上可以標記別人", roster = "名冊還沒載入", ["not-found"] = "這個人不在名冊上",
     same = "沒有改變", none = "沒有可以復原的標記", bad = "無法標記" }
 UI.UNDO = "復原"
 
@@ -100,6 +101,12 @@ local function build()
     f:EnableMouse(true)
     ns.exclusivePopup(f)
     if f.TitleText then f.TitleText:SetText(UI.BUTTON_TEXT) end
+    -- GF-053-A: the item's own icon left of the title (shown only when the game gives it).
+    c.titleIcon = f:CreateTexture(nil, "ARTWORK")
+    c.titleIcon:SetSize(UI.ICON, UI.ICON)
+    if f.TitleText then c.titleIcon:SetPoint("RIGHT", f.TitleText, "LEFT", -4, 0)
+    else c.titleIcon:SetPoint("TOPLEFT", f, "TOPLEFT", 20, -14) end
+    c.titleIcon:Hide()
     local O, W = ns.OrdersUI, ns.Widgets
     local X = 20
     c.intro = text(f, ns.DISABLED_FONT, X, -44, UI.W - 40)
@@ -114,6 +121,7 @@ local function build()
     end
     c.allLevels = ns.checkBox(f, UI.ALL_LEVELS, x + 10, -74, function(on) UI.opts.allLevels = on; c.offset = 0; UI.draw() end)
     c.scope = text(f, ns.DISABLED_FONT, X, -110, UI.W - 40)
+    if ns.AttuneRank then ns.AttuneRank.build(f) end -- GF-053-C: 誰可以標記別人 (right of the line above)
     local sl = text(f, ns.FIELD_FONT, X, -142, 50)
     sl:SetText("搜尋")
     c.search = ns.Theme.editBox(f)
@@ -148,6 +156,11 @@ local function build()
         r.level = col(UI.COL.level, UI.COL.state - UI.COL.level - 8)
         r.state = col(UI.COL.state, UI.COL.src - UI.COL.state - 8)
         r.src = col(UI.COL.src, UI.COL.marks - UI.COL.src - 8)
+        -- GF-053-A: the icon after 「有」 (the state text is short, the column has room).
+        r.icon = r:CreateTexture(nil, "ARTWORK")
+        r.icon:SetSize(UI.ICON, UI.ICON)
+        r.icon:SetPoint("LEFT", r, "LEFT", UI.COL.state + ns.labelWidth(At().STATE_TEXT.have) + 6, 0)
+        r.icon:Hide()
         r.buttons = {}
         local bx = UI.COL.marks
         for _, s in ipairs({ "y", "n", "c" }) do
@@ -175,6 +188,9 @@ local function build()
     c.share:ClearAllPoints(); c.share:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", X + 470, 16)
     c.close = O.textButton(f, "關閉", function() f:Hide() end, 96)
     c.close:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -20, 16)
+    -- GF-053-B: 任務怎麼做 opens 冒險指南's 龍火護符 page (this window closes).
+    c.guide = O.textButton(f, "任務怎麼做", function() f:Hide(); if ns.AttuneGuide then ns.AttuneGuide.open() end end, 120)
+    c.guide:SetPoint("TOPRIGHT", f, "TOPRIGHT", -20, -136)
     f:Hide()
     c.win = f
     return f
@@ -204,6 +220,17 @@ function UI.scroll(delta)
     UI.drawRows()
 end
 
+-- GF-053-A: a texture with the game's icon file, or hidden (none from the game).
+function UI.setIcon(tex, file)
+    if not tex then return end
+    if file and ns.Icons.set(tex, file) then
+        if tex.SetTexCoord then tex:SetTexCoord(0.08, 0.92, 0.08, 0.92) end
+        tex:Show()
+    else
+        tex:Hide()
+    end
+end
+
 local STATE_COLOR = { have = "good", quest = "warn", none = "white", unknown = "disabled" }
 function UI.drawRows()
     local list = c.list or {}
@@ -218,12 +245,14 @@ function UI.drawRows()
             r.level:SetText(tostring(tonumber(e.m.level) or "?"))
             r.state:SetText(A.STATE_TEXT[e.st.state])
             ns.setTextColor(r.state, STATE_COLOR[e.st.state])
+            UI.setIcon(r.icon, e.st.state == "have" and c.iconFile or nil)
             r.src:SetText(UI.sourceText(e.st))
             -- No buttons where the member's own toolkit answers (it wins anyway).
             local may = e.st.src ~= "auto" and A.canMark(e.a)
             for _, b in pairs(r.buttons) do if may then b:Show() else b:Hide() end end
             r:Show()
         else
+            UI.setIcon(r.icon, nil)
             r:Hide()
         end
     end
@@ -238,6 +267,8 @@ function UI.draw()
     if not (f and f:IsShown()) then return end
     local A = At()
     c.intro:SetText(string.format(UI.INTRO, A.itemName()))
+    c.iconFile = A.itemIcon and A.itemIcon() or nil -- GF-053-A: once per draw
+    UI.setIcon(c.titleIcon, c.iconFile)
     local v = A.view(UI.opts)
     UI.lastView = v
     c.list = v.rows
@@ -250,6 +281,7 @@ function UI.draw()
     c.scope:SetText(UI.opts.allLevels and string.format("全部等級共 %d 人", v.counts.total)
         or string.format("只算 %d 級，共 %d 人（勾「全部等級」看每個人）", ns.MAX_LEVEL or 60, v.counts.total))
     c.share.set(A.sharing())
+    if ns.AttuneRank then ns.AttuneRank.draw() end -- GF-053-C
     if #A.undoList() > 0 then c.undo:Enable() else c.undo:Disable() end
     if not v.ready then
         c.none:SetText(UI.NO_ROSTER); c.none:Show()
