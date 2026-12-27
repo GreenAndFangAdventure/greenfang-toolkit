@@ -115,7 +115,8 @@ GB.TEXT = {
 
 local stats = { opens = 0, moneyReads = 0, logReads = 0, lines = 0, added = 0, matched = 0, published = 0,
     received = 0, refused = 0, combat = 0, queries = 0, noapi = 0,
-    archived = 0, archMatched = 0, lateDropped = 0, purged = 0, badArchive = 0, parsed = 0, warned = 0 }
+    archived = 0, archMatched = 0, lateDropped = 0, purged = 0, badArchive = 0, parsed = 0, warned = 0,
+    named = 0, collapsed = 0, cleaned = 0, nameRetries = 0 } -- GF-051-A
 GB.stats = stats
 GB.version = 0
 GB.open = false
@@ -192,6 +193,15 @@ end
 GB.cleanName = cleanName -- GF-049-A
 
 local function sig(e) return e.k .. "|" .. e.a .. "|" .. ns.keyName(e.n) end
+-- GF-051-A: kind and amount only. The name may come late: the first read of
+-- a line can give no name (not loaded yet) and a later one the name, so a
+-- line without a name may be the same line as one with a name.
+local function kaSig(e) return e.k .. "|" .. e.a end
+local function sameName(x, y) return ns.keyName(x.n) == ns.keyName(y.n) end
+-- One of them has no name (and they are not both nameless).
+local function nameLate(x, y) return (x.n == "") ~= (y.n == "") end
+local function overlaps(x, y) return math.abs(x.t - y.t) <= x.p + y.p + GB.SLACK end
+GB.overlaps = overlaps
 
 local function validEntry(e)
     return type(e) == "table" and type(e.k) == "string" and GB.KIND_NAME[e.k] ~= nil
@@ -232,29 +242,54 @@ end
 -- not added again); a line of a month whose detail is already gone (only its
 -- totals left) is not added; what the trim drops is archived. shared: the
 -- lines came from a member's record (kept as o = 1 for 來源 in exports).
+--
+-- GF-051-A: a line and a kept line of the same kind and amount also match
+-- when one of them has no name (the name came late); first every line looks
+-- for one with the same name, then the rest for one without (or with) a
+-- name. A kept line without a name that matches gets the name. Two lines with
+-- two different names never match. A member's record is their merged log,
+-- not one read: an older version keeps a nameless copy next to the named line
+-- and shares both, so its nameless copies go first (GB.collapse).
 function GB.merge(log, incoming, now, g, shared)
-    local bySig = {}
+    local byKA = {}
     for _, e in ipairs(log) do
-        local s = sig(e)
-        bySig[s] = bySig[s] or {}
-        table.insert(bySig[s], e)
+        local s = kaSig(e)
+        byKA[s] = byKA[s] or {}
+        table.insert(byKA[s], e)
     end
     local list = {}
     for _, n in ipairs(incoming or {}) do if validEntry(n) then list[#list + 1] = n end end
+    if shared then list = GB.collapse(list) end
     table.sort(list, function(x, y) return x.t > y.t end)
     local used, added, matched = {}, 0, 0
-    for _, n in ipairs(list) do
-        local s = sig(n)
+    local function find(n, fits)
         local best, bestD
-        for _, e in ipairs(bySig[s] or {}) do
-            if not used[e] then
+        for _, e in ipairs(byKA[kaSig(n)] or {}) do
+            if not used[e] and fits(e, n) then
                 local d = math.abs(e.t - n.t)
                 if d <= e.p + n.p + GB.SLACK and (not best or d < bestD) then best, bestD = e, d end
             end
         end
+        return best
+    end
+    local rest = {}
+    for _, n in ipairs(list) do
+        local best = find(n, sameName)
         if best then
             used[best] = true
             refine(best, n)
+            matched = matched + 1
+        else
+            rest[#rest + 1] = n
+        end
+    end
+    for _, n in ipairs(rest) do
+        local s = kaSig(n)
+        local best = find(n, nameLate)
+        if best then
+            used[best] = true
+            refine(best, n)
+            if best.n == "" then best.n = n.n; stats.named = stats.named + 1 end
             matched = matched + 1
         elseif g and GB.archiveMatch(g, n, used) then
             matched = matched + 1
@@ -265,14 +300,60 @@ function GB.merge(log, incoming, now, g, shared)
             local e = { k = n.k, t = n.t, p = n.p, a = n.a, n = n.n }
             if shared then e.o = 1 end
             log[#log + 1] = e
-            bySig[s] = bySig[s] or {}
-            table.insert(bySig[s], e)
+            byKA[s] = byKA[s] or {}
+            table.insert(byKA[s], e)
             used[e] = true
             added = added + 1
         end
     end
     GB.trim(log, now, g and function(list) GB.archiveLines(g, list, now) end or nil)
     return added, matched
+end
+
+-- GF-051-A: in a merged log (mine before 0.16.65, or a member's record), a
+-- line without a name next to a line with a name, of the same kind and
+-- amount, whose times overlap, is the same line read twice (the name came
+-- late); the nameless copy goes, the named line keeps both windows (refine).
+-- One to one, the closest times first; two nameless copies need two named
+-- lines. skip(e): leave e alone (neither goes nor takes a copy). Returns the
+-- list without the copies (a new table, same order) and the copies gone.
+function GB.collapse(list, skip)
+    local named, index = {}, {}
+    for i, e in ipairs(list) do
+        index[e] = i
+        if e.n ~= "" and not (skip and skip(e)) then
+            local s = kaSig(e)
+            named[s] = named[s] or {}
+            table.insert(named[s], e)
+        end
+    end
+    local cand = {}
+    for i, e in ipairs(list) do
+        if e.n == "" and not (skip and skip(e)) then
+            for _, x in ipairs(named[kaSig(e)] or {}) do
+                if overlaps(e, x) then cand[#cand + 1] = { e = e, x = x, d = math.abs(e.t - x.t), i = i, j = index[x] } end
+            end
+        end
+    end
+    if #cand == 0 then return list, {} end
+    table.sort(cand, function(a, b)
+        if a.d ~= b.d then return a.d < b.d end
+        if a.i ~= b.i then return a.i < b.i end
+        return a.j < b.j
+    end)
+    local gone, took = {}, {}
+    local removed = {}
+    for _, c in ipairs(cand) do
+        if not gone[c.e] and not took[c.x] then
+            gone[c.e], took[c.x] = true, true
+            refine(c.x, c.e)
+            removed[#removed + 1] = c.e
+        end
+    end
+    local out = {}
+    for _, e in ipairs(list) do if not gone[e] then out[#out + 1] = e end end
+    stats.collapsed = stats.collapsed + #removed
+    return out, removed
 end
 
 ---------------------------------------------------------------------------
@@ -457,13 +538,13 @@ function GB.archiveMatch(g, n, used)
     local h = histOf(g)
     if not h or not h.top or next(h.arch) == nil then return false end
     if n.t - n.p - GB.SLACK > h.top then return false end
-    local s = sig(n)
+    local s = kaSig(n) -- GF-051-A: a nameless line or one whose name came late matches too
     local M = GB.monthOf(n.t - n.p - GB.SLACK)
     local last = GB.monthOf(n.t + n.p + GB.SLACK)
     for _ = 1, 15 do
         if h.arch[M] then
             for _, e in ipairs((GB.monthLines(g, M))) do
-                if not used[e] and sig(e) == s and math.abs(e.t - n.t) <= e.p + n.p + GB.SLACK then
+                if not used[e] and kaSig(e) == s and (sameName(e, n) or nameLate(e, n)) and overlaps(e, n) then
                     used[e] = true
                     return true
                 end
@@ -513,6 +594,112 @@ function GB.archiveCount(g)
     return n, months
 end
 
+-- GF-051-A: the copies already kept (before 0.16.65 a line read first without
+-- its name and later with it was kept twice). Over the recent log and the
+-- archived months together (a copy and its line may sit on both sides of the
+-- trim). A month that has only its totals left is not touched: they were made
+-- with the copies in, and which part of a total was a copy cannot be told.
+-- The copies gone are kept in g.dedup (BACKUP_MAX lines, the archive item
+-- encoding with the layer in front) so GB.restoreDedup can put them back.
+-- Once per DEDUP_V (force: again); running it again changes nothing.
+GB.DEDUP_V = 1
+GB.BACKUP_MAX = 2000
+function GB.cleanup(g, force)
+    if type(g) ~= "table" or type(g.log) ~= "table" then return 0 end
+    local dd = type(g.dedup) == "table" and g.dedup or nil
+    if dd and dd.off then return 0 end
+    if not force and dd and dd.v == GB.DEDUP_V then return 0 end
+    local h = histOf(g)
+    local all, monthOfLine = {}, {}
+    for _, e in ipairs(g.log) do if validEntry(e) then all[#all + 1] = e end end
+    local months = {}
+    if h then
+        for M, s in pairs(h.arch) do
+            if GB.validMonth(M) and type(s) == "string" and not GB.frozen(g, M) then
+                local list = GB.parseLines(s)
+                if list then
+                    months[M] = list
+                    for _, e in ipairs(list) do all[#all + 1] = e; monthOfLine[e] = M end
+                end
+            end
+        end
+    end
+    local frozenMonth = {}
+    local function skip(e)
+        if monthOfLine[e] then return false end
+        local M = GB.monthOf(e.t)
+        if frozenMonth[M] == nil then frozenMonth[M] = GB.frozen(g, M) end
+        return frozenMonth[M]
+    end
+    table.sort(all, function(x, y) if x.t ~= y.t then return x.t > y.t end return sig(x) < sig(y) end)
+    local _, removed = GB.collapse(all, skip)
+    g.dedup = dd or {}
+    g.dedup.v = GB.DEDUP_V
+    if #removed == 0 then return 0 end
+    local gone = {}
+    for _, e in ipairs(removed) do gone[e] = true end
+    local keep = {}
+    for _, e in ipairs(g.log) do if not gone[e] then keep[#keep + 1] = e end end
+    for i = #g.log, 1, -1 do g.log[i] = nil end
+    for i, e in ipairs(keep) do g.log[i] = e end
+    -- Archived months: written again (their named lines may be narrower too).
+    for M, list in pairs(months) do
+        local items = {}
+        for _, e in ipairs(list) do if not gone[e] then items[#items + 1] = GB.encodeLine(e) end end
+        local v = table.concat(items, "/")
+        if v ~= h.arch[M] then h.arch[M] = v; cache[M] = nil end
+        h.cnt[M] = #items
+    end
+    -- The backup: "l:" a recent line, "a:" an archived one.
+    local back = {}
+    if type(g.dedup.lines) == "string" and g.dedup.lines ~= "" then
+        for item in (g.dedup.lines .. "/"):gmatch("([^/]*)/") do back[#back + 1] = item end
+    end
+    for _, e in ipairs(removed) do
+        if #back >= GB.BACKUP_MAX then break end
+        back[#back + 1] = (monthOfLine[e] and "a:" or "l:") .. GB.encodeLine(e)
+    end
+    g.dedup.lines = table.concat(back, "/")
+    g.dedup.n = (tonumber(g.dedup.n) or 0) + #removed
+    g.dedup.at = math.floor(S().serverNow())
+    stats.cleaned = stats.cleaned + #removed
+    bump()
+    return #removed
+end
+
+-- Put the copies GB.cleanup took away back (as they were) and never clean
+-- again on this computer (g.dedup.off). Returns how many came back.
+function GB.restoreDedup(g)
+    g = g or guildData()
+    if type(g) ~= "table" or type(g.dedup) ~= "table" then return 0 end
+    local n = 0
+    local h = histOf(g, true)
+    local s = g.dedup.lines
+    if type(s) == "string" and s ~= "" then
+        for item in (s .. "/"):gmatch("([^/]*)/") do
+            local layer, rest = item:match("^([la]):(.*)$")
+            local e = rest and (GB.parseLines(rest) or {})[1]
+            if e then
+                e.src = nil
+                local M = GB.monthOf(e.t)
+                if layer == "a" and not GB.frozen(g, M) then
+                    h.arch[M] = (type(h.arch[M]) == "string" and h.arch[M] ~= "") and (h.arch[M] .. "/" .. rest) or rest
+                    h.cnt[M] = (tonumber(h.cnt[M]) or 0) + 1
+                    cache[M] = nil
+                    n = n + 1
+                elseif layer == "l" then
+                    g.log[#g.log + 1] = e
+                    n = n + 1
+                end
+            end
+        end
+    end
+    table.sort(g.log, function(x, y) if x.t ~= y.t then return x.t > y.t end return sig(x) < sig(y) end)
+    g.dedup.lines, g.dedup.off = "", true
+    if n > 0 then bump() end
+    return n
+end
+
 -- Totals: guild = { [letter] = { c, s } }, names = { [name] = { [letter] = { c, s } } }.
 -- depositSummary (and lines without a name) go to the guild only; every
 -- kind on its own (a repair is not also a withdrawal); which kinds are in
@@ -523,6 +710,56 @@ local function addKind(map, k, a, c)
     if not x then x = { c = 0, s = 0 }; map[k] = x end
     x.c, x.s = x.c + (c or 1), x.s + a
 end
+-- GF-051-A: buying a tab is two lines in the game's log, 「提領 … 購買一格公會
+-- 銀行欄頁」 (withdrawForTab, t) and 「花費 … 購買一格公會銀行欄頁」 (buyTab,
+-- b), for one 100 g (the owner's balance, 2026-12-25). Both stay listed; the
+-- money goes once. A t and a b of the same amount whose times overlap (names
+-- the same, or one of them nameless) are one purchase; one to one, the
+-- closest first. A purchase whose other line is no longer in the game's log
+-- (pushed out of the last 25) is a single line and counts once anyway.
+-- Returns { c, s, names = { [name] = { c, s } } } (names: both lines of the
+-- name, as GB.totalsOf keys them).
+function GB.tabPairs(rows)
+    local ts, bs = {}, {}
+    for _, e in ipairs(rows or {}) do
+        if not e.gap and not e.total then
+            if e.k == "t" then ts[#ts + 1] = e elseif e.k == "b" then bs[#bs + 1] = e end
+        end
+    end
+    local out = { c = 0, s = 0, names = {} }
+    if #ts == 0 or #bs == 0 then return out end
+    local cand = {}
+    for i, x in ipairs(ts) do
+        for j, y in ipairs(bs) do
+            if x.a == y.a and (sameName(x, y) or nameLate(x, y)) and overlaps(x, y) then
+                cand[#cand + 1] = { x = x, y = y, d = math.abs(x.t - y.t), i = i, j = j }
+            end
+        end
+    end
+    table.sort(cand, function(a, b)
+        if a.d ~= b.d then return a.d < b.d end
+        if a.i ~= b.i then return a.i < b.i end
+        return a.j < b.j
+    end)
+    local usedT, usedB = {}, {}
+    for _, c in ipairs(cand) do
+        if not usedT[c.x] and not usedB[c.y] then
+            usedT[c.x], usedB[c.y] = true, true
+            out.c, out.s = out.c + 1, out.s + c.x.a
+            if c.x.n ~= "" and c.x.n == c.y.n then
+                local m = out.names[c.x.n] or { c = 0, s = 0 }
+                out.names[c.x.n] = m
+                m.c, m.s = m.c + 1, m.s + c.x.a
+            end
+        end
+    end
+    return out
+end
+
+-- GF-051-A: pair = the tab purchases found in the lines (GB.tabPairs; on
+-- totalsOf's result: .pair). Without it (a month with only its totals left:
+-- t and b are kept as two kinds, the lines are gone) every b is taken as the
+-- other line of a t: the lesser of the two sums is counted once.
 function GB.totalsOf(rows)
     local out = { guild = {}, names = {} }
     for _, e in ipairs(rows or {}) do
@@ -534,12 +771,25 @@ function GB.totalsOf(rows)
             end
         end
     end
+    local p = GB.tabPairs(rows)
+    out.pair = { guild = { c = p.c, s = p.s }, names = p.names }
     return out
 end
-function GB.flows(kinds)
+-- The pair of one name of totalsOf's result (none: { c = 0, s = 0 }); nil without pairs (totals only).
+function GB.pairOf(tot, name)
+    if not tot or not tot.pair then return nil end
+    if name == nil then return tot.pair.guild end
+    return tot.pair.names[name] or { c = 0, s = 0 }
+end
+function GB.flows(kinds, pair)
     local inc, out = 0, 0
     for k, x in pairs(kinds or {}) do
         if GB.INCOME[k] then inc = inc + x.s elseif GB.SPEND[k] then out = out + x.s end
+    end
+    local t, b = kinds and kinds.t, kinds and kinds.b
+    if t and b and GB.SPEND.t and GB.SPEND.b then
+        local twice = pair and pair.s or math.min(t.s, b.s)
+        out = out - math.min(twice, t.s, b.s)
     end
     return inc, out
 end
@@ -701,7 +951,7 @@ function GB.monthTotals(g, M)
         out.days = GB.coveredDays(g, GB.monthStart(M), GB.monthStart(GB.nextMonth(M)))
         out.frozen = false
     end
-    out.income, out.spend = GB.flows(out.guild)
+    out.income, out.spend = GB.flows(out.guild, GB.pairOf(out))
     out.net = out.income - out.spend
     local n = 0
     for _, x in pairs(out.guild) do n = n + x.c end
@@ -816,6 +1066,7 @@ function GB.monthlyCheck()
         return "wait"
     end
     local g = guildData()
+    if g then GB.cleanup(g) end -- GF-051-A: the copies kept before (once)
     if not g or not histOf(g) then return "none" end
     local now = math.floor(S().serverNow())
     GB.purge(g)
@@ -930,6 +1181,12 @@ function GB.query()
     return true
 end
 
+-- GF-051-A: a line read without a name (the name not loaded yet) is read
+-- again once, NAME_RETRY s later, while the bank is still open: at most
+-- NAME_RETRY_MAX times a visit, no new log request, no polling.
+GB.NAME_RETRY, GB.NAME_RETRY_MAX = 3, 1
+local nameRetries = 0
+
 -- Read the money log. Returns "ok", "empty", "unread", "noapi", "combat", "closed".
 function GB.readLog()
     if not GB.open then return "closed" end
@@ -945,6 +1202,7 @@ function GB.readLog()
     if not n or n < 0 then GB.lastLog = "unread"; g.logRead = "?"; bump(); return "unread" end
     local now = math.floor(S().serverNow())
     local read = {}
+    local nameless = false
     for i = 1, math.min(n, GB.MAX_READ) do
         local r = { pcall(GetGuildBankMoneyTransaction, i) }
         if r[1] then
@@ -954,6 +1212,7 @@ function GB.readLog()
             local nm = (type(name) == "string" and not ns.isSecret(name)) and cleanName(name) or ""
             if letter and t and amount and amount >= 0 then
                 read[#read + 1] = { k = letter, t = t, p = p, a = math.floor(amount), n = nm }
+                if nm == "" and letter ~= "s" then nameless = true end -- 公會獎勵 has no name
             end
         end
     end
@@ -965,6 +1224,11 @@ function GB.readLog()
     local oldest
     for _, e in ipairs(read) do if not oldest or e.t < oldest.t then oldest = e end end
     if oldest then GB.addCoverage(g, oldest.t + oldest.p, now) end
+    if nameless and nameRetries < GB.NAME_RETRY_MAX then
+        nameRetries = nameRetries + 1
+        stats.nameRetries = stats.nameRetries + 1
+        ns.coalesce("guildbank-names", GB.NAME_RETRY, function() if GB.open then GB.readLog() end end)
+    end
     g.logRead = n == 0 and "0" or "1"
     g.logAt = now
     GB.lastLog = n == 0 and "empty" or "ok"
@@ -1062,12 +1326,16 @@ end
 function GB.summary(log, days, now)
     local cut = now - days * GB.DAY
     local inc, out, oldest = 0, 0, nil
+    local tabs
     for _, e in ipairs(log or {}) do
         if not oldest or e.t < oldest then oldest = e.t end
         if e.t >= cut then
             if GB.INCOME[e.k] then inc = inc + e.a elseif GB.SPEND[e.k] then out = out + e.a end
+            if e.k == "t" or e.k == "b" then tabs = tabs or {}; tabs[#tabs + 1] = e end
         end
     end
+    -- GF-051-A: a tab bought is two lines, counted once.
+    if tabs and GB.SPEND.t and GB.SPEND.b then out = out - GB.tabPairs(tabs).s end
     local covered
     if oldest and now - oldest < days * GB.DAY then covered = math.floor((now - oldest) / GB.DAY) end
     return { income = inc, spend = out, net = inc - out, covered = covered, any = oldest ~= nil }
@@ -1167,6 +1435,11 @@ function GB.diagText()
     local line = string.format("%s｜本機收支 %d 筆｜開銀行 %d 次、讀存款 %d、讀紀錄 %d（%d 行，新增 %d、相符 %d）｜分享 %d、收到 %d、拒收 %d%s",
         head, #(st.log or {}), stats.opens, stats.moneyReads, stats.logReads, stats.lines, stats.added, stats.matched,
         stats.published, stats.received, stats.refused, haveApi() and "" or "｜讀不到存款函式")
+    -- GF-051-A: names that came late, copies merged.
+    local gd = st.state ~= "none" and st.state ~= "loading" and guildData() or nil
+    local dd = gd and type(gd.dedup) == "table" and gd.dedup or nil
+    line = line .. string.format("｜補上名字 %d、重讀名字 %d 次、併掉沒名字的重複 %d 筆%s", stats.named, stats.nameRetries,
+        stats.collapsed, dd and dd.n and dd.n > 0 and string.format("（舊紀錄清掉 %d 筆，留有備份）", dd.n) or "")
     -- GF-018-E: the archive.
     local g = st.state ~= "none" and st.state ~= "other" and st.state ~= "loading" and guildData() or nil
     local h = histOf(g)
@@ -1208,7 +1481,7 @@ function GB.setOpen(on)
     if ns.GuildStock then ns.GuildStock.setOpen(on) end -- GF-045-A: the item tabs
     if on then
         stats.opens = stats.opens + 1
-        queried, moneyEvent, GB.pending = false, false, false
+        queried, moneyEvent, GB.pending, nameRetries = false, false, false, 0
         for _, e in ipairs(GB.WHILE_OPEN) do pcall(events.RegisterEvent, events, e) end
         if ns.inCombat() then GB.pending = true; stats.combat = stats.combat + 1; return end
         readSoon("money", GB.OPEN_READ_DELAY)

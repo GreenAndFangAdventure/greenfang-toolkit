@@ -209,7 +209,7 @@ function Export.monthlyTSV(r)
     local oc, os_ = 0, 0
     for x, v in pairs(r.kinds) do if OTHER[x] then oc, os_ = oc + v.c, os_ + v.s end end
     local dc, ds = k("d"); local sc, ss = k("s"); local wc, ws = k("w"); local rc, rs = k("r")
-    local inc, out = ns.GuildBank.flows(r.kinds)
+    local inc, out = ns.GuildBank.flows(r.kinds, r.pair)
     return table.concat({ r.month, r.guild and "（公會整體）" or safeCell(r.name), dc, num(ds), sc, num(ss), wc, num(ws), rc, num(rs),
         oc, num(os_), num(inc), num(out), num(inc - out), r.days, r.frozen and "已清除" or "還在" }, "\t")
 end
@@ -219,7 +219,7 @@ function Export.monthlyJSON(r)
         local v = r.kinds[x]
         if v then kinds[#kinds + 1] = jsonString(Export.KIND_KEY[x]) .. ':{"count":' .. num(v.c) .. ',"amount":' .. num(v.s) .. "}" end
     end
-    local inc, out = ns.GuildBank.flows(r.kinds)
+    local inc, out = ns.GuildBank.flows(r.kinds, r.pair)
     return table.concat({ '{"month":', jsonString(r.month), ',"scope":', jsonString(r.guild and "guild" or "member"),
         ',"actorName":', jsonString(r.guild and "" or r.name), ',"coveredDays":', num(r.days),
         ',"detailKept":', tostring(not r.frozen), ',"income":', num(inc), ',"spend":', num(out), ',"net":', num(inc - out),
@@ -319,9 +319,11 @@ function Export.startBank(opts, onDone, onStep)
                     for n in pairs(tot.names) do names[#names + 1] = n end
                     table.sort(names)
                     for _, n in ipairs(names) do
-                        items[#items + 1] = { month = M, name = n, kinds = tot.names[n], days = tot.days, frozen = tot.frozen }
+                        items[#items + 1] = { month = M, name = n, kinds = tot.names[n], days = tot.days, frozen = tot.frozen,
+                            pair = GB.pairOf(tot, n) } -- GF-051-A: a tab bought counts once
                     end
-                    items[#items + 1] = { month = M, guild = true, kinds = tot.guild, days = tot.days, frozen = tot.frozen }
+                    items[#items + 1] = { month = M, guild = true, kinds = tot.guild, days = tot.days, frozen = tot.frozen,
+                        pair = GB.pairOf(tot) }
                 end
             elseif not GB.frozen(g, M) then
                 local rows = GB.monthRows(g, M)
