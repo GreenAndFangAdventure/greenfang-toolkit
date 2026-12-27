@@ -63,6 +63,7 @@ UI.TOOLKIT_FILTER = "工具箱" -- the filter's check box (tooltip: 只看有裝
 UI.TOOLKIT_FILTER_TIP = "只看有裝工具箱的"
 UI.TOOLKIT_FILTER_NOTE = "收到過對方工具箱資料的會友"
 UI.TOOLKIT_OLD_ALPHA = 0.5 -- last data older than Profile.EARLIER (過期)
+UI.AMULET_ICON = 16 -- GF-053-A: the 龍火護符's own icon in 等級, on 有 only
 local NO_DATA = "－"
 local SECONDARY_COLOR, NAMES_COLOR, TEXT_COLOR = { 0.72, 0.8, 0.74 }, { 0.6, 0.6, 0.6 }, { 1, 1, 1 }
 local NO_DATA_COLOR = { 0.42, 0.42, 0.42 }
@@ -204,8 +205,23 @@ end
 -- GF-UI-C (owner): 專業 and 職業 are multi-select lists: skills / classes are
 -- sets { [value] = true } (nil = everything; an empty set = nothing).
 -- GF-010: roles = { t, h, d, unknown } (nil = everything): anyone who can fill a ticked role.
+-- GF-053-A: amulet = { have, quest, none, unknown } (nil = everything): 龍火護符 (Attune.stateOf).
 UI.filters = { skill = nil, class = nil, skills = nil, classes = nil, roles = nil, online = false, minLevel = nil, active = false,
-    toolkit = false }
+    toolkit = false, amulet = nil }
+
+-- GF-053-A: a member's 龍火護符 answer for the roster, from Attune's cache
+-- (kept by GUID until anything it depends on changes); own = UI.ownContext(),
+-- which holds the cache for one pass. nil without Attune.
+function UI.amuletState(m, own)
+    local At = ns.Attune
+    if not (At and m) then return nil end
+    local memo
+    if own then
+        own.amulet = own.amulet or At.rosterMemo()
+        memo = own.amulet
+    end
+    return At.rosterState(m.guid, memo)
+end
 
 local function passes(m, f, own)
     if not f then return true end
@@ -216,6 +232,11 @@ local function passes(m, f, own)
     if f.minLevel and (type(m.level) ~= "number" or m.level < f.minLevel) then return false end
     -- GF-052-A: one band of 等級統計 (LevelStats.setBand); with 等級 N 以上 both apply.
     if f.levelBand and not (ns.LevelStats and ns.LevelStats.inBand(m, f.levelBand)) then return false end
+    -- GF-053-A: 龍火護符, any of the ticked answers (no level limit of its own).
+    if f.amulet and ns.Attune then
+        local st = UI.amuletState(m, own)
+        if not (st and f.amulet[st.state]) then return false end
+    end
     if f.skill and not UI.memberSkills(m, own)[f.skill] then return false end
     if f.skills then
         local any = false
@@ -418,6 +439,17 @@ local function newRow(i)
             row.tkIcon:Hide()
             row.tkSlot = { toolkit = true, x0 = row.tkX, x1 = row.tkX + UI.TOOLKIT_ICON }
             w = w - UI.TOOLKIT_ICON - 4
+        end
+        if col.key == "level" then
+            -- GF-053-A: the 龍火護符 at the right end of 等級, on 有 only; the
+            -- level then centres in what is left (two digits fit, 24 px).
+            row.atIcon = row:CreateTexture(nil, "ARTWORK")
+            row.atIcon:SetSize(UI.AMULET_ICON, UI.AMULET_ICON)
+            row.atX = col.x + col.w - UI.AMULET_ICON
+            row.atIcon:SetPoint("LEFT", row, "LEFT", row.atX, 0)
+            row.atIcon:Hide()
+            row.atSlot = { amulet = true, x0 = row.atX, x1 = row.atX + UI.AMULET_ICON }
+            row.levelW = w
         end
         if col.status then
             row.statusIcon = row:CreateTexture(nil, "ARTWORK")
@@ -887,7 +919,33 @@ function UI.toolkitAt(row, x)
     return nil
 end
 
+-- GF-053-A: the 龍火護符 under x (shown on 有 only), or nil.
+function UI.amuletAt(row, x)
+    local s = row.atSlot
+    if not (x and s and row.atIcon and row.atIcon:IsShown()) then return nil end
+    if x >= s.x0 and x <= s.x1 then return s end
+    return nil
+end
+-- Its tooltip: the item's name, then where the answer comes from.
+function UI.amuletLines(st)
+    local At = ns.Attune
+    if not (At and st) then return {} end
+    local lines = { At.itemName() .. "：" .. At.STATE_TEXT[st.state] }
+    local src = ns.AttuneUI and ns.AttuneUI.sourceText(st) or ""
+    if src ~= "" then lines[#lines + 1] = src end
+    return lines
+end
+
 function UI.showRowTooltip(row, slot)
+    if slot and slot.amulet then
+        UI.hideRosterCard()
+        ns.tooltipAbove(row, slot.x0 or 0)
+        for i, line in ipairs(UI.amuletLines(row.amulet)) do
+            if i == 1 then GameTooltip:AddLine(line) else GameTooltip:AddLine(line, 0.85, 0.85, 0.85) end
+        end
+        GameTooltip:Show()
+        return GameTooltip
+    end
     if slot and slot.toolkit then
         UI.hideRosterCard()
         ns.tooltipAbove(row, slot.x0 or 0)
@@ -911,7 +969,7 @@ end
 -- another profession (or off them).
 function UI.hoverRow(row)
     local x = UI.cursorX(row)
-    local slot = UI.slotAt(row, x) or UI.toolkitAt(row, x) or nil
+    local slot = UI.slotAt(row, x) or UI.toolkitAt(row, x) or UI.amuletAt(row, x) or nil
     if slot == row.hoverSlot then return end
     row.hoverSlot = slot
     UI.showRowTooltip(row, slot)
@@ -1106,6 +1164,11 @@ function UI.filterStatusText()
     if f.toolkit then more[#more + 1] = "工具箱" end
     if f.minLevel then more[#more + 1] = "等級 " .. f.minLevel .. " 以上" end
     if f.levelBand and ns.LevelStats then more[#more + 1] = "等級統計 " .. ns.LevelStats.bandText(f.levelBand) end -- GF-052-A
+    if f.amulet and ns.Attune then -- GF-053-A
+        local on = {}
+        for _, k in ipairs(ns.Attune.ORDER) do if f.amulet[k] then on[#on + 1] = ns.Attune.STATE_TEXT[k] end end
+        more[#more + 1] = "龍火護符 " .. table.concat(on, "、")
+    end
     local q = searchBox and str(searchBox:GetText()) or ""
     local last = UI.lastRedraw
     local count = UI.countText and str(UI.countText:GetText()) or ""
@@ -1487,6 +1550,42 @@ function UI.fillToolkit(row, m)
     end
 end
 
+-- GF-053-A: the 龍火護符 in 等級 when the answer is 有 and the game gives
+-- the item's icon; else nothing (還不知道 must not look like 沒有). One icon
+-- read per pass (own), the answer from Attune's cache. A reused row hides it.
+UI.amuletShown = 0 -- rows filled with the icon (tests)
+function UI.fillAmulet(row, m, own)
+    row.amulet = nil
+    if not row.atIcon then return end
+    local At = ns.Attune
+    local file
+    if At then
+        if own then
+            if own.amuletIcon == nil then own.amuletIcon = At.itemIcon() or false end
+            file = own.amuletIcon or nil
+        else
+            file = At.itemIcon()
+        end
+    end
+    local st = file and UI.amuletState(m, own) or nil
+    if st and st.state == "have" and Icons.set(row.atIcon, file) then
+        if row.atIcon.SetTexCoord then row.atIcon:SetTexCoord(0.08, 0.92, 0.08, 0.92) end
+        row.amulet = st
+        row.atIcon:Show()
+        UI.amuletShown = UI.amuletShown + 1
+        if not row.levelShifted then
+            row.cell.level:SetWidth(row.levelW - UI.AMULET_ICON - 2)
+            row.levelShifted = true
+        end
+    else
+        row.atIcon:Hide()
+        if row.levelShifted then
+            row.cell.level:SetWidth(row.levelW)
+            row.levelShifted = false
+        end
+    end
+end
+
 -- GF-TEST-L: what the 角色 cell shows. A member of my own realm by the
 -- character name alone, as the game's guild roster does (Blizzard's classic
 -- FriendsFrame: Ambiguate(fullName, "guild")); another realm, or my realm
@@ -1519,6 +1618,7 @@ function UI.fillRow(row, m, own)
     UI.fillRoles(row, m)
     fillProfessions(row, cell.professions, m, own)
     cell.level:SetText(tostring(m.level or 0))
+    UI.fillAmulet(row, m, own) -- GF-053-A
     -- GF-UI-B (GF-UI-A §2.2 items 6, 7): a faint "－" for no zone; a 16 px
     -- online / offline icon in front of the status.
     if str(m.zone) ~= "" then
@@ -1838,6 +1938,8 @@ function UI.clearFilters()
     UI.filters.active = false
     UI.filters.toolkit = false
     UI.filters.levelBand = nil -- GF-052-A
+    UI.filters.amulet = nil -- GF-053-A
+    for _, c in pairs(UI.amuletChecks or {}) do c.set(false) end
     if ns.LevelStats then ns.LevelStats.refreshIndicator(); ns.LevelStats.redraw() end
     if UI.toolkitCheck then UI.toolkitCheck.set(false) end
 
@@ -1862,6 +1964,7 @@ end
 UI.MORE_FILTER_TEXT = "更多篩選"
 UI.MORE_FILTER_ROW = 32
 UI.MORE_FILTER_W = 200
+UI.MORE_FILTER_ROWS = 4 -- GF-053-A: 9 with 龍火護符 (buildAmuletFilter)
 function UI.moreFilterCount()
     local f = UI.filters
     local n = 0
@@ -1869,6 +1972,7 @@ function UI.moreFilterCount()
     if f.active then n = n + 1 end
     if f.toolkit then n = n + 1 end
     if f.minLevel then n = n + 1 end
+    if f.amulet then n = n + 1 end -- GF-053-A: one item, however many answers are ticked
     return n
 end
 function UI.moreFilterText()
@@ -1886,13 +1990,13 @@ function UI.refreshMoreFilter()
     return text
 end
 function UI.buildMoreFilter(f, x, Y)
-    local w = ns.labelWidth(UI.MORE_FILTER_TEXT .. "（4）") + 20 + ns.Framework.DROP_ARROW -- text at 10, the arrow and 6 px on the right
+    local w = ns.labelWidth(UI.MORE_FILTER_TEXT .. "（5）") + 20 + ns.Framework.DROP_ARROW -- text at 10, the arrow and 6 px on the right
     local b = ns.Theme.button(f, UI.MORE_FILTER_TEXT, w, ns.BUTTON_H)
     b:SetPoint("TOPLEFT", f, "TOPLEFT", x, Y)
     b.gfWidth = w
     ns.dropArrow(b)
     local menu = ns.menuFrame(b) -- GF-UI-Y: on the screen, above the click-outside blocker, as multiChoiceButton's
-    menu:SetSize(UI.MORE_FILTER_W, 4 * UI.MORE_FILTER_ROW + 12)
+    menu:SetSize(UI.MORE_FILTER_W, UI.MORE_FILTER_ROWS * UI.MORE_FILTER_ROW + 12) -- GF-053-A: set again below
     ns.escRegister(menu, ns.ESC_LEVEL.menu)
     b.menu = menu
     b:SetScript("OnClick", function()
@@ -1941,10 +2045,70 @@ function UI.buildMoreFilter(f, x, Y)
     UI.levelSuffix = ns.freeText(menu:CreateFontString(nil, "ARTWORK", ns.FIELD_FONT))
     UI.levelSuffix:SetPoint("TOPLEFT", menu, "TOPLEFT", bx + 40 + 8, ly - 6) -- the box border is drawn ~6 px outside it
     UI.levelSuffix:SetText("以上")
+    UI.buildAmuletFilter(menu, RX, rowY)
     UI.moreFilterButton = b
     UI.moreFilterMenu = menu
     UI.refreshMoreFilter()
     return b
+end
+
+-- GF-053-A (owner 2026-12-27 「篩選器加上龍火護符」): under 等級, the words
+-- 龍火護符 and a box per answer of Attune (its words, Attune.STATE_TEXT):
+-- several at once, none = no filter. With the other filters, all apply; no
+-- level limit of its own (等級 N 以上 is there for that).
+UI.AMULET_FILTER = "龍火護符"
+function UI.setAmuletFilter(k, on)
+    local set = UI.filters.amulet or {}
+    set[k] = on and true or nil
+    if next(set) == nil then set = nil end
+    UI.filters.amulet = set
+    UI.refreshFor("更多篩選：龍火護符")
+end
+function UI.buildAmuletFilter(menu, RX, rowY)
+    local At = ns.Attune
+    UI.amuletChecks = {}
+    if not At then return end
+    local base = UI.MORE_FILTER_ROWS + 1
+    UI.amuletLabel = ns.freeText(menu:CreateFontString(nil, "ARTWORK", ns.FIELD_FONT))
+    UI.amuletLabel:SetPoint("TOPLEFT", menu, "TOPLEFT", RX + 4, rowY(base) - 6)
+    UI.amuletLabel:SetText(UI.AMULET_FILTER)
+    local widest = ns.labelWidth(UI.AMULET_FILTER)
+    for i, k in ipairs(At.ORDER) do
+        UI.amuletChecks[k] = ns.checkBox(menu, At.STATE_TEXT[k], RX, rowY(base + i),
+            function(on) UI.setAmuletFilter(k, on) end)
+        widest = math.max(widest, 28 + ns.labelWidth(At.STATE_TEXT[k]))
+    end
+    local rows = base + #At.ORDER
+    menu:SetSize(math.max(UI.MORE_FILTER_W, RX + widest + 16), rows * UI.MORE_FILTER_ROW + 12)
+    UI.moreFilterRows = rows
+    At.onChange(UI.onAttuneChange)
+    if ns.Supply and ns.Supply.watch then
+        ns.Supply.watch(function(kind) if kind == "combat" and UI.attunePending then UI.onAttuneChange() end end)
+    end
+end
+
+-- GF-053-A: 同步與診斷, one line without names.
+function UI.amuletDiagText()
+    local At = ns.Attune
+    if not At then return "沒有龍火護符模組" end
+    local on = {}
+    for _, k in ipairs(At.ORDER) do if UI.filters.amulet and UI.filters.amulet[k] then on[#on + 1] = At.STATE_TEXT[k] end end
+    return string.format("名冊篩選：%s｜圖示：%s｜畫上圖示 %d 列｜算過 %d 人｜資料更新重畫 %d 次%s",
+        #on > 0 and table.concat(on, "、") or "沒有", At.itemIcon() and "讀得到" or "遊戲沒給（不顯示）",
+        UI.amuletShown, At.rosterLookups, UI.attuneRedraws, UI.attunePending and "｜戰鬥後重畫" or "")
+end
+
+-- GF-053-A: new 龍火護符 answers (Attune.onChange, 0.2 s coalesced): the
+-- page redraws where it stands (no jump of the scroll place). Filtering by
+-- it: the list again; else only the rows in view (their icons). Not while
+-- the page is closed (its show redraws) nor in combat (after it, once).
+UI.attuneRedraws = 0 -- tests
+function UI.onAttuneChange()
+    if not (ns.isVisible(panel) and ns.Framework.current() == "roster") then UI.attunePending = nil; return end
+    if ns.inCombat() then UI.attunePending = true; return end
+    UI.attunePending = nil
+    UI.attuneRedraws = UI.attuneRedraws + 1
+    if UI.filters.amulet then UI.refreshFor("龍火護符", false) else UI.layoutRows(true) end
 end
 
 -- GF-UI-B (GF-UI-A §1.2, §2.2): the page from top to bottom:
