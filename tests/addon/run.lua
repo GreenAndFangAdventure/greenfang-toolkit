@@ -4369,7 +4369,10 @@ test("D21 recipe page: 專業 = 烹飪 lists only cooking, also from members on 
 end)
 
 test("D21 tooltips: a recipe row's basic tooltip (GF-006-H: beside the window; no edges in the mock: beside the row); roster icon tooltip over the icon", function()
-    local ns = shareLogin({ tradeSkill = leatherWindow(), player = crafter() })
+    -- GF-057-A: a leatherworking window is read only for a character who has leatherworking.
+    local p = crafter()
+    p.professions[2] = { "製皮", 133611, 50, 75, 0, 0, 165 }
+    local ns = shareLogin({ tradeSkill = leatherWindow(), player = p })
     wow.fire("TRADE_SKILL_SHOW")
     ns.Recipes.show(nil, 165)
     local row
