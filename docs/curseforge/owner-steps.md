@@ -37,19 +37,20 @@ CurseForge App 只會列出有**正式版（Release）**檔案的專案；只有
 ## B. 之後總控要做的（owner 說可以之後）
 
 1. **toc 加專案編號**：`addon/GreenFangToolkit/GreenFangToolkit.toc` 加一行 `## X-Curse-Project-ID: <A2 的數字>`。這會動到 toc，要照測試鎖規則跑五種模式。
-2. **開自動上傳開關**：GitHub repo 變數（不是 secret）`CURSEFORGE_UPLOAD` 設成 `true`：
+2. **上傳由總控手動執行**（GF-059-A）：推標記只產生 GitHub 草稿；總控核對、發布之後，經 owner 同意才執行
 
    ```
-   gh variable set CURSEFORGE_UPLOAD --body true --repo GreenAndFangAdventure/greenfang-toolkit
+   gh workflow run curseforge.yml -f tag=<標記> -f dry_run=true
+   gh workflow run curseforge.yml -f tag=<標記>
    ```
 
-   `release.yml` 要三樣都有才會上傳：secret `CF_API_TOKEN`、toc `X-Curse-Project-ID`、變數 `CURSEFORGE_UPLOAD=true`。少一樣就只打包、不上傳（log 會寫 `CurseForge upload is off`）。
+   先跑 dry_run 只檢查，再正式上傳。缺 secret `CF_API_TOKEN` 或 toc `X-Curse-Project-ID` 會直接失敗。
 3. **版本類型**：打包工具看標記名稱決定 CurseForge 的類型：含 `alpha` → Alpha、含 `beta` → Beta、其他（例如 `v0.17.0`）→ Release。第一個正式版要打不帶 `-beta` 的標記。
 4. **遊戲版本**：toc 的 `## Interface: 16001` 會讓打包工具自動標成 Forever，不用另設。
 
-### 要注意：上傳時間點改變
+### 上傳時間點
 
-現在的流程是「推標記 → 產生 GitHub Release **草稿** → owner 發布草稿才算發布」。打開 CurseForge 之後，**推標記那一刻就會直接上傳到 CurseForge**（在草稿之前），玩家的 CurseForge App 可能馬上收到。所以開開關之前要 owner 同意這個改變；或總控先把 release.yml 改成「草稿發布後才上傳」再開（另排）。
+已改成「發布後才上傳」（GF-059-A，`.github/workflows/curseforge.yml`），推標記不會自動上 CurseForge。
 
 ## C. 能不能退回
 
@@ -58,5 +59,5 @@ CurseForge App 只會列出有**正式版（Release）**檔案的專案；只有
 | A1 建立專案 | 可以 | 審核前後都能在後台改文字、圖示；不要的話可以刪專案或設成不公開 |
 | A3 金鑰 | 可以 | CurseForge API Tokens 頁刪掉那把金鑰就立刻失效；GitHub 那邊刪掉 `CF_API_TOKEN` |
 | B1 toc 編號 | 可以 | 刪掉那行，下一版生效 |
-| B2 自動上傳 | 可以 | `CURSEFORGE_UPLOAD` 改成 `false` 或刪掉，下次推標記就不上傳 |
+| B2 手動上傳 | 可以 | 不執行 curseforge.yml 就不上傳；已上傳的見下一列 |
 | 已上傳的檔案 | 部分 | CurseForge 後台可以把該檔案封存（Archive）或刪除；已經下載的玩家那份收不回，只能發下一版蓋過 |
