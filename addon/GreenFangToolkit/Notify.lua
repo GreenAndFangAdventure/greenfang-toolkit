@@ -54,7 +54,8 @@ N.MODULES = {
     { key = "recipe", text = "圖紙學會提示", tip = "我徵求的圖紙，自己已經學會了" }, -- GF-009-10 (switch added in GF-014-04)
     { key = "adventure", text = "職工單配對", tip = "我的職工單符合別人的冒險單（WorkerMatch.lua；各角色自己的設定）" }, -- GF-014-02
     -- GF-014-04: what 委託業務 / 冒險業務 / 臨時黑箱 tell me when others act (one switch each).
-    { key = "order_new", text = "有人對我下單", tip = "有人指定我做的委託（含網站下單）" },
+    { key = "order_new", text = "有人對我下單", tip = "有人指定我做的委託",
+        siteTip = "有人指定我做的委託（含網站下單）" }, -- GF-059-A: 網站下單 only for a guild on the sync list
     { key = "order_guild", text = "我會做的公會委託", tip = "預設關：公會裡有人發了我會做的公會委託（量可能很多）", default = false }, -- GF-014-05
     { key = "order_status", text = "委託狀態改變", tip = "對方接單、交貨、放棄、退回、成交或取消我的委託" },
     { key = "order_remind", text = "委託逾期／可結案", tip = "委託太久沒有進展，或交貨滿 14 天可以結案" }, -- GF-014-05

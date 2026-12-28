@@ -1416,11 +1416,14 @@ end
 GB.STORE_TEXT = {
     none = "公會銀行收支存在這台電腦，並和會友互相傳遞；這台電腦沒有 GF Sync，可用公會銀行頁的「匯出」自己保存。",
     sync = "公會銀行收支存在這台電腦，並和會友互相傳遞；目前還不會上傳到網站，可用公會銀行頁的「匯出」自己保存。",
+    -- GF-059-A: a guild without the website and no GF Sync here.
+    plain = "公會銀行收支存在這台電腦，並和會友互相傳遞；可用公會銀行頁的「匯出」自己保存。",
 }
 function GB.storageText()
     local W = ns.WebOrders
     local sig = W and W.gfSyncSignal and W.gfSyncSignal()
-    return (sig and sig.state == "seen") and GB.STORE_TEXT.sync or GB.STORE_TEXT.none
+    if sig and sig.state == "seen" then return GB.STORE_TEXT.sync end
+    return (ns.Sync and ns.Sync.siteGuild and ns.Sync.siteGuild()) and GB.STORE_TEXT.none or GB.STORE_TEXT.plain
 end
 
 function GB.diagText()
