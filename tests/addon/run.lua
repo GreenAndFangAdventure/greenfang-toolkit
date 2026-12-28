@@ -4369,7 +4369,10 @@ test("D21 recipe page: 專業 = 烹飪 lists only cooking, also from members on 
 end)
 
 test("D21 tooltips: a recipe row's basic tooltip (GF-006-H: beside the window; no edges in the mock: beside the row); roster icon tooltip over the icon", function()
-    local ns = shareLogin({ tradeSkill = leatherWindow(), player = crafter() })
+    -- GF-057-A: a leatherworking window is read only for a character who has leatherworking.
+    local p = crafter()
+    p.professions[2] = { "製皮", 133611, 50, 75, 0, 0, 165 }
+    local ns = shareLogin({ tradeSkill = leatherWindow(), player = p })
     wow.fire("TRADE_SKILL_SHOW")
     ns.Recipes.show(nil, 165)
     local row
@@ -5340,6 +5343,7 @@ assert(loadfile(ROOT .. "/tests/addon/gf053b_tests.lua"))()({ test = test, eq = 
 assert(loadfile(ROOT .. "/tests/addon/gf053c_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow, ADDON_DIR = ADDON_DIR }) -- GF-053-C: 龍火護符依階級標記
 assert(loadfile(ROOT .. "/tests/addon/gf055a_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow, ADDON_DIR = ADDON_DIR }) -- GF-055-A: 名冊直接看、直接標龍火護符
 assert(loadfile(ROOT .. "/tests/addon/gf056a_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow, ADDON_DIR = ADDON_DIR }) -- GF-056-A: 團長在團本單加人、伺服器時間探測
+assert(loadfile(ROOT .. "/tests/addon/gf057a_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow, shareLogin = shareLogin }) -- GF-057-A: 配方正確性
 
 -- GF-043-A: every test starts from the globals as they are here. A test that
 -- sets a global (WorldMapFrame, a named frame, a stub API) no longer leaves it

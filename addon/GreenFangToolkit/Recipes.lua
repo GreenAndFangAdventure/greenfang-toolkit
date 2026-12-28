@@ -35,6 +35,52 @@ local function T() return C_TradeSkillUI end
 -- "loading", "none".
 local FOREIGN = { { "IsTradeSkillLinked", "linked" }, { "IsTradeSkillGuild", "guild" },
     { "IsTradeSkillGuildMember", "guildMember" }, { "IsNPCCrafting", "npc" }, { "IsDataSourceChanging", "changing" } }
+--
+-- GF-057-A (owner's save 2026-12-27: a member with enchanting 12/75 shared
+-- 132 enchanting recipes, up to 附魔武器 - 十字軍): two more checks, so that
+-- only a window that is really mine is read even when the flags above say
+-- nothing:
+--   "closed"    the window was closed (TRADE_SKILL_CLOSE). The reads 2 s and
+--               5 s after opening used to run anyway, on whatever the client
+--               still held. Blizzard's window reads only while it is shown.
+--   "notMine"   I do not have that profession at all (my GetProfessions).
+--   "otherRank" the window's skill level is not mine: someone else's window
+--               (a linked profession shows the linker's level and recipes).
+-- Both only when my own profession list is readable; else as before.
+Recipes.RANK_SLACK = 2
+Recipes.windowOpen = nil -- nil = no window event seen yet (then the flags alone decide)
+local rankNote -- { window = level, mine = rank } of the last "otherRank"
+
+function Recipes.windowShown(shown) Recipes.windowOpen = shown and true or false end
+
+-- nil when the window may be mine; else "notMine" / "otherRank".
+function Recipes.ownCheck()
+    local t = T()
+    if type(t) ~= "table" or type(t.GetBaseProfessionInfo) ~= "function" then return nil end
+    local info = ns.call(t.GetBaseProfessionInfo)
+    local skill = type(info) == "table" and ns.num(info.professionID) or nil
+    if not (skill and Recipes.CRAFTS[skill]) then return nil end
+    local Data = ns.Data
+    local mine = Data and Data.ownProfessionsDetailed and Data.ownProfessionsDetailed()
+    if type(mine) ~= "table" or #mine == 0 then return nil end
+    local found, rank, unsure = false, nil, (Data.unreadableProfessions or 0) > 0
+    for _, p in ipairs(mine) do
+        local id = tonumber(p.skillLineID)
+        if id == nil then unsure = true end
+        if id == skill then found, rank = true, tonumber(p.rank) end
+    end
+    if not found then return (not unsure) and "notMine" or nil end
+    local level = ns.num(info.skillLevel)
+    if rank and rank > 0 and level and level > 0 then
+        local mod = ns.num(info.skillModifier) or 0
+        if math.abs(level - rank) > Recipes.RANK_SLACK and math.abs(level + mod - rank) > Recipes.RANK_SLACK then
+            rankNote = { window = level, mine = rank }
+            return "otherRank"
+        end
+    end
+    return nil
+end
+
 function Recipes.windowKind()
     local t = T()
     if type(t) ~= "table" then return "none" end
@@ -42,7 +88,8 @@ function Recipes.windowKind()
         if type(t[f[1]]) == "function" and ns.call(t[f[1]]) == true then return f[2] end
     end
     if type(t.IsTradeSkillReady) == "function" and ns.call(t.IsTradeSkillReady) == false then return "loading" end
-    return "own"
+    if Recipes.windowOpen == false then return "closed" end -- GF-057-A
+    return Recipes.ownCheck() or "own"
 end
 
 -- True only for this character's own profession window.
@@ -189,8 +236,10 @@ local function confirmDrops(skill, saved, unlearned)
 end
 
 local function noteForeign(kind)
-    if kind == "linked" or kind == "guild" or kind == "guildMember" or kind == "npc" then
+    if kind == "linked" or kind == "guild" or kind == "guildMember" or kind == "npc" or kind == "notMine" then
         foreignNote = { kind = kind, at = ns.now() }
+    elseif kind == "otherRank" then -- GF-057-A
+        foreignNote = { kind = kind, at = ns.now(), window = rankNote and rankNote.window, mine = rankNote and rankNote.mine }
     end
 end
 
@@ -262,7 +311,8 @@ end
 -- share. Only this character's recipes. One screenshot answers 「我沒學過，為什麼
 -- 說我會」: "沒學過 0 筆" = the game itself reports every shared recipe as learned.
 Recipes.READ_NAMES = 5
-Recipes.FOREIGN_TEXT = { linked = "別人連結的專業", guild = "公會的專業", guildMember = "會友的專業", npc = "NPC 的專業" }
+Recipes.FOREIGN_TEXT = { linked = "別人連結的專業", guild = "公會的專業", guildMember = "會友的專業", npc = "NPC 的專業",
+    notMine = "我沒有學的專業", otherRank = "等級和我不同的專業（應該是別人的）" } -- GF-057-A: the last two
 local function namesText(ids)
     local names = {}
     for i = 1, math.min(#ids, Recipes.READ_NAMES) do names[i] = Recipes.name(ids[i]) end
@@ -302,8 +352,12 @@ function Recipes.readText()
     end
     if #out == 0 then out[1] = "這個角色沒有會做東西的專業" end
     if foreignNote then
-        out[#out + 1] = string.format("%s打開的是%s，沒有讀進來", Recipes.agoText(foreignNote.at - ns.now() + Share.serverNow()),
+        local s = string.format("%s打開的是%s，沒有讀進來", Recipes.agoText(foreignNote.at - ns.now() + Share.serverNow()),
             Recipes.FOREIGN_TEXT[foreignNote.kind])
+        if foreignNote.window and foreignNote.mine then
+            s = s .. string.format("（視窗 %d 點，我 %d 點）", foreignNote.window, foreignNote.mine)
+        end
+        out[#out + 1] = s
     end
     return table.concat(out, "\n")
 end
