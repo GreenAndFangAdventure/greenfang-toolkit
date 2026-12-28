@@ -3,7 +3,14 @@
 Usage (from the repo root):
     python -I scripts/build_recipe_list.py --sla SkillLineAbility.csv --tsc TradeSkillCategory.csv \
         --build 1.60.1.71346 --lv 1 [--prev addon/GreenFangToolkit/RecipeListData.lua] [--out FILE]
+    python -I scripts/build_recipe_list.py --sla ... --tsc ... --check addon/GreenFangToolkit/RecipeListData.lua
     python -I scripts/build_recipe_list.py --selftest
+
+--check (GF-057-A) writes nothing: it says, per profession, which recipes a
+new client build has that the list lacks (added at the next --prev run),
+which list IDs the build no longer has, and which it now files under another
+profession (they keep their place; see the rules in RecipeListData.lua).
+Exit code 1 when anything would be added.
 
 Inputs: DB2 table exports (CSV with a header row) of one Forever client build
 (product wowf), as wago.tools serves them (https://wago.tools/db2/SkillLineAbility,
@@ -94,6 +101,27 @@ def merge(prev_lists, fresh):
     return out, added
 
 
+def check(prev_lists, fresh):
+    """GF-057-A: {skill: {"added": [...], "gone": [...], "moved": [(id, to_skill)]}} (only non-empty)."""
+    home = {}
+    for s in SKILLS:
+        for i in fresh.get(s, []):
+            home.setdefault(i, s)
+    out = {}
+    for s in SKILLS:
+        old, new = set(prev_lists.get(s, [])), set(fresh.get(s, []))
+        added = sorted(new - old)
+        gone, moved = [], []
+        for i in sorted(old - new):
+            if i in home:
+                moved.append((i, home[i]))
+            else:
+                gone.append(i)
+        if added or gone or moved:
+            out[s] = {"added": added, "gone": gone, "moved": moved}
+    return out
+
+
 def render(lists, lv, counts, build, source):
     total = sum(len(lists[s]) for s in SKILLS)
     lines = [
@@ -132,6 +160,19 @@ def run(args):
     with open(args.tsc, encoding="utf-8") as f:
         tsc = f.read()
     fresh = select(sla, tsc)
+    if args.check:
+        with open(args.check, encoding="utf-8") as f:
+            _, prev_lists, _ = read_prev(f.read())
+        report = check(prev_lists, fresh)
+        for s in SKILLS:
+            r = report.get(s)
+            if r:
+                print("%d %s: added %s; gone %s; moved %s" % (s, NAMES[s], r["added"], r["gone"],
+                      ["%d->%d" % m for m in r["moved"]]))
+        n = sum(len(r["added"]) for r in report.values())
+        print("check: %d to add, %d gone, %d moved" % (n, sum(len(r["gone"]) for r in report.values()),
+              sum(len(r["moved"]) for r in report.values())))
+        return 1 if n else 0
     prev_lv, prev_lists, counts = None, {}, {}
     if args.prev:
         with open(args.prev, encoding="utf-8") as f:
@@ -172,6 +213,10 @@ def selftest():
     lv, back, n = read_prev(block)
     assert lv == 2 and back[164] == [30, 10, 12, 25] and n[1][164] == 2 and n[2][129] == 1, (lv, back, n)
     assert build_file("a\n" + BEGIN + "\nold\n" + END + "\nb", "NEW") == "a\nNEW\nb"
+    rep = check({164: [10, 30, 77], 165: [5]}, {164: [10, 30, 31], 165: [5, 77]})
+    assert rep == {164: {"added": [31], "gone": [], "moved": [(77, 165)]},
+                   165: {"added": [77], "gone": [], "moved": []}}, rep
+    assert check({164: [1, 2]}, {164: [1]}) == {164: {"added": [], "gone": [2], "moved": []}}
     print("selftest ok")
 
 
@@ -184,14 +229,19 @@ def main(argv):
     p.add_argument("--prev")
     p.add_argument("--out")
     p.add_argument("--source", default="wago.tools DB2 CSV export (SkillLineAbility, TradeSkillCategory)")
+    p.add_argument("--check")
     p.add_argument("--selftest", action="store_true")
     a = p.parse_args(argv)
     if a.selftest:
         return selftest()
+    if a.check:
+        if not (a.sla and a.tsc):
+            p.error("--check needs --sla and --tsc")
+        return run(a)
     if not (a.sla and a.tsc and a.build and (a.out or a.prev)):
         p.error("--sla, --tsc, --build and --out (or --prev) are needed")
     run(a)
 
 
 if __name__ == "__main__":
-    main(sys.argv[1:])
+    sys.exit(main(sys.argv[1:]) or 0)

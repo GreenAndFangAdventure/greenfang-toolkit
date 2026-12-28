@@ -868,11 +868,33 @@ function Prices.reagents(recipe)
     local CS = ns.ClassServices
     if CS and CS.isService(recipe) then return CS.reagents(recipe), "service" end
     local r = Prices.cachedReagents(recipe)
-    if r then return r, "cache" end
+    if r then
+        local fresh = Prices.refreshReagents(recipe) -- GF-057-A: the game may have changed it
+        if fresh then return fresh, "client" end
+        return r, "cache"
+    end
     r = Prices.schematic(recipe)
     if r then Prices.storeReagents(recipe, r); return r, "client" end
     if ns.Orders then ns.Orders.askReagents(recipe) end
     return nil, "asked"
+end
+
+-- GF-057-A: the cache was written once and never again, so a list the game
+-- later changed stayed wrong for good, and was handed to the guild ("S"
+-- answers). Owner's save 2026-12-27: SAF-T標籤 1266893 cached with 亞麻披風
+-- 2570; the client tables changed it to 亞麻布 2589 (build 1.60.1.71139 ->
+-- 71346). Once per recipe and session, the client's own schematic replaces
+-- a cached list that differs. Returns the new list when it replaced one.
+local refreshed = {}
+function Prices.refreshReagents(recipe)
+    if not recipe or refreshed[recipe] then return nil end
+    refreshed[recipe] = true
+    local r = Prices.schematic(recipe)
+    if not (r and #r.list > 0) then return nil end
+    local old = Prices.db().reagents[recipe]
+    if old == Prices.encodeReagents(r) then return nil end
+    Prices.storeReagents(recipe, r)
+    return old and r or nil
 end
 
 -- After reading our own profession window: remember the lists (a few per frame).
@@ -885,6 +907,9 @@ function Prices.cacheOwn(ids)
             if not Prices.cachedReagents(id) then
                 local r = Prices.schematic(id)
                 if r then Prices.storeReagents(id, r) end
+                refreshed[id] = true
+            else
+                Prices.refreshReagents(id) -- GF-057-A
             end
             i = i + 1
             done = done + 1

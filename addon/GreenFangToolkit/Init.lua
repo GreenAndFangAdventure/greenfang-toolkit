@@ -187,7 +187,7 @@ ns.eventFrame = events
 for _, e in ipairs({ "ADDON_LOADED", "PLAYER_LOGIN", "PLAYER_LOGOUT", "GUILD_ROSTER_UPDATE",
     "INITIAL_CLUBS_LOADED", "PLAYER_REGEN_ENABLED", "PLAYER_LEVEL_UP", "SKILL_LINES_CHANGED",
     "PLAYER_GUILD_UPDATE", "CHAT_MSG_ADDON", "PLAYER_REGEN_DISABLED", "ZONE_CHANGED_NEW_AREA",
-    "TRADE_SKILL_SHOW", "TRADE_SKILL_LIST_UPDATE", "TRADE_SKILL_DATA_SOURCE_CHANGED" }) do
+    "TRADE_SKILL_SHOW", "TRADE_SKILL_LIST_UPDATE", "TRADE_SKILL_DATA_SOURCE_CHANGED", "TRADE_SKILL_CLOSE" }) do
     events:RegisterEvent(e)
 end
 
@@ -276,7 +276,10 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
         Share.ownChanged(true)
     elseif event == "TRADE_SKILL_SHOW" or event == "TRADE_SKILL_LIST_UPDATE"
         or event == "TRADE_SKILL_DATA_SOURCE_CHANGED" then
+        if event == "TRADE_SKILL_SHOW" then ns.Recipes.windowShown(true) end -- GF-057-A
         ns.Recipes.scanSoon()
+    elseif event == "TRADE_SKILL_CLOSE" then
+        ns.Recipes.windowShown(false) -- GF-057-A: the later reads skip a closed window
     elseif event == "PLAYER_REGEN_DISABLED" then
         ns.onCombatStart()
     elseif event == "PLAYER_REGEN_ENABLED" then
