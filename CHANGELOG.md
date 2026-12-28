@@ -4,6 +4,10 @@
 
 安裝：把 `GreenFangToolkit` 資料夾放到 `World of Warcraft\_forever_\Interface\AddOns\`。在遊戲裡按小地圖按鈕，或輸入 `/gftk` 打開工具箱。
 
+## 0.16.69（上架 CurseForge 準備）
+
+- 工具箱登記 CurseForge 專案編號，之後可以從 CurseForge 安裝、更新（遊戲內功能沒有改變）
+
 ## 0.16.68（配方正確性；準備上架 CurseForge）
 
 只做過離線測試，未實機驗證。
