@@ -210,12 +210,15 @@ local function settingsRows()
                 out[#out + 1] = { key = m.key .. "." .. o.key, text = o.text, tip = o.tip, get = o.get, set = o.set, sub = o.sub }
             end
         else
-            out[#out + 1] = { key = m.key, text = m.text, tip = m.tip }
+            -- GF-059-A: siteTip (words about the website) only for a guild on the sync list.
+            local tip = (m.siteTip and ns.Sync and ns.Sync.siteGuild and ns.Sync.siteGuild()) and m.siteTip or m.tip
+            out[#out + 1] = { key = m.key, text = m.text, tip = tip }
         end
     end
     out[#out + 1] = { key = "\1chat", text = "聊天框提示", tip = "有新通知時在聊天框留一行（最多每分鐘一次）" }
     return out
 end
+UI.settingsRows = settingsRows -- GF-059-A: for the tests
 
 -- GF-014-04: 14 switches: the rows close up (36 px down to 30) so they stay
 -- inside the list (UI.ROWS * UI.ROW_H + 76 high).

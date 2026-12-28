@@ -49,6 +49,16 @@ function Sync.siteGuild()
     return ns.isSyncGuild(ns.currentGuildName(), ns.realm()) == true
 end
 
+-- GF-059-A: words about the website or GF Sync only where they mean something:
+-- a guild on the sync list, or a computer where GF Sync was seen (its Inbox or
+-- its folder). Everyone else gets the plain words.
+function Sync.mentionSite()
+    if Sync.siteGuild() then return true end
+    local W = ns.WebOrders
+    local ok, sig = pcall(function() return W and W.gfSyncSignal and W.gfSyncSignal() end)
+    return ok and type(sig) == "table" and sig.state == "seen" or false
+end
+
 function Sync.otherGuildNote()
     if not ns.currentGuildName() then return "這個角色沒有加入公會，不會上傳到網站" end
     return "這個公會沒有連網站，不會上傳；公會內的分享照常"
@@ -771,7 +781,8 @@ function Sync.statusText()
         counts["member.share"] + counts["member.report"], counts["recipe.names"],
         latest > 0 and ns.localTime(latest) or "無")
     local note = Sync.guildNote()
-    if note then text = note .. "。" .. text end
+    -- GF-059-A: not on the sync list = nothing is queued for GF Sync; the note alone.
+    if note then return note end
     return text
 end
 

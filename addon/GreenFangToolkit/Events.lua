@@ -660,6 +660,7 @@ function Events.queueStats(t)
     return o
 end
 
+Events.LOCAL_TEXT = "只存在這台電腦" -- GF-059-A
 function Events.diagText()
     local q = Events.queueStats()
     local sm = Events.summary()
@@ -674,6 +675,11 @@ function Events.diagText()
         string.format("待上傳 %d 筆（已送未確認 %d）｜容量 %d／%d", q.queued, q.sent, q.n, Events.MAX_EVENTS),
         "尚未接 GF Sync：只存在這台電腦",
     }
+    -- GF-059-A: no website, no GF Sync here: no 待上傳, no GF Sync.
+    if not (ns.Sync and ns.Sync.mentionSite and ns.Sync.mentionSite()) then
+        parts[6] = string.format("容量 %d／%d", q.n, Events.MAX_EVENTS)
+        parts[7] = Events.LOCAL_TEXT
+    end
     if q.warn then
         parts[#parts + 1] = q.overflow > 0 and string.format("容量已滿，%d 筆新事件沒有記錄", q.overflow) or "容量快滿"
     end

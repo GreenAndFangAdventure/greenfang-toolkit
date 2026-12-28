@@ -381,6 +381,11 @@ end
 
 -- GF-026-A3: the words, in the theme's feature names (Themes.tr).
 function H.textOf(key)
+    local swap = H.SWAP and H.SWAP[key] -- GF-059-A: words that depend on the guild
+    if swap then
+        local ok, other = pcall(swap)
+        if ok and other and H.TEXT[other] then key = other end
+    end
     local t = H.TEXT[key] or { key, "" }
     return { ns.Themes.tr(t[1]), ns.Themes.tr(t[2]) }
 end

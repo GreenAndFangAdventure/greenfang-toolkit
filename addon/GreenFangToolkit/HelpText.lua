@@ -223,6 +223,7 @@ H.TEXT = {
 
     -- 事務設定｜同步與診斷
     set_state = { "同步狀態", "工具箱資料和網站同步得順不順利。" },
+
     set_body = { "詳細資料", "各項資料的狀況，遇到問題時給管理員看。最下面「跨公會（測試中）」那一段右邊的「跨公會」按鈕，打開跨公會的設定（也可以打 /gftk xg）。" },
     set_export = { "匯出", "把名冊資料匯出成表格（TSV）或 JSON 文字，可以貼到別處。" },
     set_refresh = { "更新", "重新整理這個視窗的內容。" },
@@ -341,6 +342,14 @@ H.register("attune", {
     { key = "at_share", get = function() local c = atc(); return c.share and withLabel(c.share) end },
     { key = "at_guide", get = function() local c = atc(); return c.guide end }, -- GF-053-B
 })
+-- GF-059-A: a guild without the website and no GF Sync here reads the plain
+-- words (H.SWAP: key -> function giving the other key, or nil to keep it).
+H.TEXT.set_state_plain = { "同步狀態", "工具箱資料和會友之間傳得順不順利。" }
+H.SWAP = H.SWAP or {}
+H.SWAP.set_state = function()
+    if ns.Sync and ns.Sync.mentionSite and ns.Sync.mentionSite() then return nil end
+    return "set_state_plain"
+end
 H.TEXT.at_guide = { "任務怎麼做", "打開冒險指南的「龍火護符」頁：你陣營的整條任務，做到哪一步自動打勾。" }
 
 ---------------------------------------------------------------------------

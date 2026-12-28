@@ -28,3 +28,9 @@ jobs:
         run: python scripts/release_checks.py scan
       - name: Zip and manifest (dry run)
         run: python scripts/build_release.py --out dist
+      # GF-059-A: what curseforge.yml checks before an upload (offline; no project id yet).
+      - name: CurseForge checks (offline)
+        run: |
+          zip=$(ls dist/GreenFangToolkit-*.zip | head -n 1)
+          version=$(basename "$zip" .zip); version=${version#GreenFangToolkit-}
+          python scripts/curseforge_upload.py check --zip "$zip" --sums dist/SHA256SUMS.txt --tag "v$version" --allow-no-project-id
