@@ -4,7 +4,7 @@
 #   gh workflow run curseforge.yml -f tag=v0.16.68-beta1 [-f release_type=beta] [-f dry_run=true]
 # The release's own zip is downloaded, checked against its SHA256SUMS.txt and
 # sent as it is (nothing is packaged again), with only that version's
-# CHANGELOG section. Fails clearly without the repo secret CF_API_TOKEN or the
+# CHANGELOG section. Fails clearly without the repo secret CF_API_TOKEN (or CURSEFORGE, the name the owner used) or the
 # TOC line "## X-Curse-Project-ID: <id>". Script: scripts/curseforge_upload.py.
 name: curseforge
 
@@ -40,10 +40,10 @@ jobs:
     steps:
       - name: CF_API_TOKEN is set
         env:
-          CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          CF_API_TOKEN: ${{ secrets.CF_API_TOKEN || secrets.CURSEFORGE }}
         run: |
           if [ -z "$CF_API_TOKEN" ]; then
-            echo "::error::Repo secret CF_API_TOKEN is missing (the owner makes it on CurseForge and adds it to GitHub)."
+            echo "::error::Repo secret CF_API_TOKEN (or CURSEFORGE) is missing (the owner makes it on CurseForge and adds it to GitHub)."
             exit 1
           fi
 
@@ -79,7 +79,7 @@ jobs:
 
       - name: Upload to CurseForge
         env:
-          CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          CF_API_TOKEN: ${{ secrets.CF_API_TOKEN || secrets.CURSEFORGE }}
           TAG: ${{ inputs.tag }}
           RELEASE_TYPE: ${{ inputs.release_type }}
           DRY_RUN: ${{ inputs.dry_run }}
