@@ -2432,10 +2432,14 @@ function UI.isShown() return ns.Framework.isModuleShown("roster") end
 -- Export window
 ---------------------------------------------------------------------------
 
+-- GF-059-A: the website is named only for a guild on the sync list.
+local function siteGuild() return ns.Sync and ns.Sync.siteGuild and ns.Sync.siteGuild() or false end
+function UI.exportJsonName() return siteGuild() and "JSON（供網站匯入）" or "JSON（給程式讀）" end
+
 local function rosterInfo()
     local s = ns.Roster.current()
     return string.format("%s｜公會：%s｜掃描：%s（本機）",
-        exportFormat == "json" and "JSON（供網站匯入）" or "TSV（供試算表使用）",
+        exportFormat == "json" and UI.exportJsonName() or "TSV（供試算表使用）",
         str(s and s.guild), Export.timestampText(s))
 end
 
@@ -2473,7 +2477,7 @@ local function createExport()
     instruction:SetPoint("TOPLEFT", 20, -58)
     instruction:SetWidth(870)
     instruction:SetJustifyH("LEFT")
-    instruction:SetText(UI.EXPORT_INSTRUCTION)
+    instruction:SetText(UI.exportInstruction())
     exportInstruction = instruction
     button(f, "全選內容", 120, 26, 20, -79, function()
         exportEdit:SetFocus()
@@ -2509,6 +2513,8 @@ end
 UI.EXPORT_TITLE = "｜報告匯出" -- GF-026-A A2: after the theme's name (UI.exportTitle)
 function UI.exportTitle() return ns.Themes.name() .. UI.EXPORT_TITLE end
 UI.EXPORT_INSTRUCTION = "點「全選內容」，按 Ctrl+C 複製；JSON 每段都是有效 JSON，網站匯入時按 part 合併。"
+UI.EXPORT_INSTRUCTION_PLAIN = "點「全選內容」，按 Ctrl+C 複製；JSON 每段都是有效 JSON，分成幾段時按 part 合併。" -- GF-059-A
+function UI.exportInstruction() return siteGuild() and UI.EXPORT_INSTRUCTION or UI.EXPORT_INSTRUCTION_PLAIN end
 
 -- GF-018-E: show parts in the export window. o = { parts, format, info
 -- (string or function), title, instruction }; left out = the roster's words.
@@ -2521,7 +2527,7 @@ function UI.showExport(o)
     exportInfoFn = type(info) == "function" and info or (info ~= nil and function() return info end) or nil
     createExport()
     if exportWindow.TitleText then exportWindow.TitleText:SetText(o.title or UI.exportTitle()) end
-    exportInstruction:SetText(o.instruction or UI.EXPORT_INSTRUCTION)
+    exportInstruction:SetText(o.instruction or UI.exportInstruction())
     refreshExport()
     exportWindow:Show()
     return exportWindow

@@ -1,0 +1,99 @@
+# Upload a PUBLISHED GitHub Release to CurseForge, by hand (GF-059-A).
+# release.yml (tag push) only makes a draft; claude-pm checks it, the owner's
+# consent publishes it, then someone runs this with the tag:
+#   gh workflow run curseforge.yml -f tag=v0.16.68-beta1 [-f release_type=beta] [-f dry_run=true]
+# The release's own zip is downloaded, checked against its SHA256SUMS.txt and
+# sent as it is (nothing is packaged again), with only that version's
+# CHANGELOG section. Fails clearly without the repo secret CF_API_TOKEN or the
+# TOC line "## X-Curse-Project-ID: <id>". Script: scripts/curseforge_upload.py.
+name: curseforge
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Published GitHub Release tag, e.g. v0.16.68-beta1"
+        required: true
+        type: string
+      release_type:
+        description: "CurseForge file type"
+        required: true
+        type: choice
+        options: [beta, alpha, release]
+        default: beta
+      dry_run:
+        description: "Only check (download, SHA256, TOC, changelog, game version); do not upload"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: curseforge-${{ inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    steps:
+      - name: CF_API_TOKEN is set
+        env:
+          CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+        run: |
+          if [ -z "$CF_API_TOKEN" ]; then
+            echo "::error::Repo secret CF_API_TOKEN is missing (the owner makes it on CurseForge and adds it to GitHub)."
+            exit 1
+          fi
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Download the published release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.]+)?$ ]]; then
+            echo "::error::tag must look like v0.16.68 or v0.16.68-beta1"
+            exit 1
+          fi
+          draft=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft) || {
+            echo "::error::No published GitHub Release for $TAG (a draft cannot be uploaded; publish it first)."
+            exit 1
+          }
+          if [ "$draft" != "false" ]; then
+            echo "::error::$TAG is still a draft; publish it first."
+            exit 1
+          fi
+          mkdir rel
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir rel \
+            --pattern 'GreenFangToolkit-*.zip' --pattern 'SHA256SUMS.txt'
+          ls -l rel
+          [ "$(ls rel/GreenFangToolkit-*.zip | wc -l)" = "1" ] || { echo "::error::expected one zip in the release"; exit 1; }
+          (cd rel && sha256sum -c SHA256SUMS.txt)
+
+      - name: Upload to CurseForge
+        env:
+          CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          TAG: ${{ inputs.tag }}
+          RELEASE_TYPE: ${{ inputs.release_type }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          zip=$(ls rel/GreenFangToolkit-*.zip)
+          dry=""
+          [ "$DRY_RUN" = "true" ] && dry="--dry-run"
+          python scripts/curseforge_upload.py upload --zip "$zip" --sums rel/SHA256SUMS.txt \
+            --tag "$TAG" --release-type "$RELEASE_TYPE" --metadata-out cf-metadata.json $dry
+
+      - name: Keep what was sent
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cf-metadata
+          path: cf-metadata.json
+          if-no-files-found: ignore

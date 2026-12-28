@@ -863,11 +863,13 @@ function wow.installGlobals()
     end }
     C_TradeSkillUI = nil
     -- An open profession window (GF-001-D10): state.tradeSkill =
-    --   { skillLine = 164, recipes = { [id] = learned }, linked, guild, guildMember, ready }
+    --   { skillLine = 164, recipes = { [id] = learned }, linked, guild, guildMember, ready, skillLevel, skillModifier }
     if state.tradeSkill then
         local ts = state.tradeSkill
         C_TradeSkillUI = {
-            GetBaseProfessionInfo = function() return { professionID = ts.skillLine, professionName = "x" } end,
+            GetBaseProfessionInfo = function() -- GF-057-A: skillLevel / skillModifier when a test sets them
+                return { professionID = ts.skillLine, professionName = "x", skillLevel = ts.skillLevel, skillModifier = ts.skillModifier }
+            end,
             GetAllRecipeIDs = function()
                 local ids = {}
                 for id in pairs(ts.recipes or {}) do ids[#ids + 1] = id end
