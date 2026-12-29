@@ -387,6 +387,30 @@ local function cacheKey()
         ns.AttuneRank and ns.AttuneRank.key() or "") -- GF-053-C: the rank setting in force
 end
 
+-- GF-060-A: may author a mark others now, and from when? nil = no; 0 = every
+-- mark of theirs counts; else server seconds (an 審核幹部's appointment: only
+-- marks not older count). Read-only, from the roster as it is now; the merge
+-- below uses it as it always did (the 團本管理者 「跟龍火護符一樣」 reads it too).
+function At.markFloor(a, leaderA)
+    if a == nil then return nil end
+    if leaderA == nil then leaderA = B().rosterLeader() end
+    local floor
+    if a == leaderA then floor = 0
+    elseif inRoster(a) then
+        local on, e = B().isOfficer(a)
+        if on and e then floor = e.epoch end
+        -- GF-053-C: at the picked rank or above now: all their marks count.
+        if ns.AttuneRank and ns.AttuneRank.allows(a) then floor = 0 end
+    end
+    return floor
+end
+-- For caches that depend on markFloor (officers, the rank setting, the guild master).
+function At.floorKey()
+    local off = B().officers()
+    return table.concat({ str(B().rosterLeader()), tostring(off.state) .. ":" .. tostring(off.list and off.list.epoch),
+        ns.AttuneRank and ns.AttuneRank.key() or "" }, "|")
+end
+
 local function build()
     local key = cacheKey()
     if cache.key == key then return cache end
@@ -400,14 +424,7 @@ local function build()
             local list = S().decoded(a, At.MARK_GROUP)
             if list then
                 c.markers = c.markers + 1
-                local floor -- nil: may not mark others
-                if a == leaderA then floor = 0
-                elseif inRoster(a) then
-                    local on, e = B().isOfficer(a)
-                    if on and e then floor = e.epoch end
-                    -- GF-053-C: at the picked rank or above now: all their marks count.
-                    if ns.AttuneRank and ns.AttuneRank.allows(a) then floor = 0 end
-                end
+                local floor = At.markFloor(a, leaderA) -- nil: may not mark others
                 for _, e in ipairs(list) do
                     local valid = e.a == a or (floor ~= nil and e.t >= floor)
                     if valid then

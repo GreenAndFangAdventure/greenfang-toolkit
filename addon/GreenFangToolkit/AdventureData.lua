@@ -95,12 +95,14 @@ Data.DUNGEONS = {
     -- the classic 249, also unverified. No art yet: GameIcons' fallback (the key).
     -- hours = the default slot length of a new ticket (P1-2). key = what it takes
     -- to enter (a hint, never checked). The ids go on the wire: never change them.
+    -- GF-060-A: code = the raid's one letter in 團本意願 (RW / RWM, GF-054-A §5.1):
+    -- only add, never change one; "c" is never a code (RWM's 清除).
     { id = "barrow", short = "地深", name = "地深獸穴", min = 60, max = 60, category = "raid", size = 10, forever = true,
-        hours = 3, unverified = true },
+        hours = 3, unverified = true, code = "b" },
     { id = "hyjal", short = "海加爾", name = "海加爾山之巔", min = 60, max = 60, category = "raid", size = 20, forever = true,
-        hours = 3, unverified = true },
+        hours = 3, unverified = true, code = "h" },
     { id = "onyxia", short = "奧妮", name = "奧妮克希亞的巢穴", min = 60, max = 60, category = "raid", size = 40,
-        forever = true, instance = 249, hours = 3, unverified = true, key = "drakefire" },
+        forever = true, instance = 249, hours = 3, unverified = true, key = "drakefire", code = "o" },
 }
 
 -- Fill the defaults and the index. Call again after adding lines (Data.add).

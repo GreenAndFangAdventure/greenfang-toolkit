@@ -83,6 +83,7 @@ function Raid.roster(v)
         p.at, p.refilled, p.main = m.at, m.refilled, m.main
         p.alt = m.main ~= nil and m.main ~= m.role -- seated on the second role
         p.added, p.addedAt = m.added, m.addedAt -- GF-056-A: 團長加的
+        p.mgr = m.mgr -- GF-060-A: the 團本管理者 who added them
         add(p, m.role)
     end
     for _, list in ipairs({ { v.waitlist, out.bench }, { v.pending, out.pending } }) do
@@ -90,6 +91,7 @@ function Raid.roster(v)
             local p = Raid.person(m.a)
             p.at, p.main, p.late = m.at, m.main, m.late
             p.added, p.addedAt, p.held = m.added, m.addedAt, m.held -- GF-056-A
+            p.mgr = m.mgr -- GF-060-A
             list[2][#list[2] + 1] = p
         end
     end

@@ -924,6 +924,9 @@ function UI.invite(v, a, w, owner)
     return "slots"
 end
 
+-- GF-060-A: the right-click menu on someone else's ticket (empty here; RaidUI adds to it).
+function UI.otherMenu(v) return {} end
+
 -- Leader's menu on their own ticket: kick, approve, the admission mode (R-4.5, R-6.6).
 function UI.leaderMenu(v)
     local items = {}
@@ -1102,6 +1105,10 @@ local function newRow(i)
         local v = self.view
         if v and v.leader == S().selfAuthor() and mouse == "RightButton" then
             ns.showMenu(self, UI.leaderMenu(v))
+        elseif v and mouse == "RightButton" and not v.closed then
+            -- GF-060-A: someone else's ticket (RaidUI adds 名單 for a 團本管理者).
+            local items = UI.otherMenu(v)
+            if items and #items > 0 then ns.showMenu(self, items) end
         end
         -- GF-UI-J: a worker ticket taller than the screen: a click shows it all, scrolling.
         if self.workerTip and mouse ~= "RightButton" and UI.workerTipTooTall(self.workerTip.lines) then
@@ -1973,6 +1980,9 @@ function UI.refresh()
     end
     if UI.zoneButton then UI.zoneButton.refreshText() end
     if UI.tab == "ended" then UI.clearButton:Show() else UI.clearButton:Hide() end
+    if UI.wishButton then -- GF-060-A: 我的團本意願 on the 團本 view
+        if UI.filter.kind == "raid" and ns.RaidWishUI then UI.wishButton:Show() else UI.wishButton:Hide() end
+    end
     if #A().pendingInvites() > 0 then UI.nextInvite:Show() else UI.nextInvite:Hide() end
     if ns.NativeLFG and ns.NativeLFG.canSearch() then UI.lfgButton:Show() else UI.lfgButton:Hide() end
     if UI.xgBar then -- GF-035-D
@@ -2059,6 +2069,10 @@ local function build(p)
     -- GF-028-C: 團隊組成規劃 without a ticket (the leader's menu on a raid ticket opens it too).
     UI.planButton = ns.OrdersUI.textButton(p, "團隊規劃", function() ns.RaidPlanUI.open() end)
     UI.planButton:SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", -40, 10)
+    -- GF-060-A: 我的團本意願 left of it, on the 團本 view only (UI.refresh).
+    UI.wishButton = ns.OrdersUI.textButton(p, "我的團本意願", function() if ns.RaidWishUI then ns.RaidWishUI.openMine() end end)
+    UI.wishButton:SetPoint("RIGHT", UI.planButton, "LEFT", -10, 0)
+    UI.wishButton:Hide()
     -- GF-035-D: 跨公會's filter row (同公會／其他公會／沒有公會／黑名單) and its channel
     -- hint, at the bottom; shown only while the switch is on (UI.refresh).
     local XGUI = ns.CrossGuildUI

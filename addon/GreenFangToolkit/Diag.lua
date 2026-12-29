@@ -317,6 +317,7 @@ local SECTIONS = {
     { title = "龍火護符（GF-052-B）", text = function() return ns.Attune and ns.Attune.diagText() or "" end },
     { title = "名冊的龍火護符（GF-053-A）", text = function() return ns.UI and ns.UI.amuletDiagText and ns.UI.amuletDiagText() or "" end },
     { title = "龍火護符誰可以標記（GF-053-C）", text = function() return ns.AttuneRank and ns.AttuneRank.diagText() or "" end },
+    { title = "團本意願（GF-060-A）", text = function() return ns.RaidWish and ns.RaidWish.diagText() or "" end },
     -- GF-UI-AC: GF-006-K's 推薦 (my 成交 log, the members' logs received).
     { title = "推薦（GF-006-K）", text = function() return ns.Recommend and ns.Recommend.diagText() or "" end },
     { title = "名冊天賦（GF-011）", text = function() return ns.Talents and ns.Talents.diagText() or "" end },

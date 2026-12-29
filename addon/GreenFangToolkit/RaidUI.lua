@@ -10,6 +10,12 @@
 -- members by hand, toolkit or not: Adventure.leaderAdd), the mark （團長加的）,
 -- and a right-click on a column or the bench line for the people added there
 -- (改職責, 移到候補, 移出). Only these write, only on the leader's own ticket.
+-- GF-060-A (GF-054-A §3.6, batch 1A): a 團本管理者 opens this window on other
+-- leaders' raid tickets (their right-click menu: 名單) and gets 加人 and 復原
+-- and the right-click for the people managers added (（某某加的）); 邀請 and
+-- 轉團隊 stay the leader's. The leader sees who a manager added, may 移出 them
+-- or keep them as 團長加的 (改成我加的), and is told when a manager's adds
+-- stopped counting (no longer 團本管理者: right-click the line below).
 
 local _, ns = ...
 
@@ -33,6 +39,11 @@ RUI.FULL_ASK = "%s坐滿了，把%s放候補？"
 RUI.LEFT_ASK = "%s自己退出過這張單，還是要加回來？"
 RUI.HINT_SETTING = "raidAddHinted" -- moduleSettings("adventure"): the hint was shown once
 RUI.ADD_TIP = "從公會名冊加人（沒裝工具箱的也可以），算人數與成團。在名單欄位上按右鍵可以改職責、移到候補或移出。"
+-- GF-060-A
+RUI.MGR_MARK = "（%s加的）"
+RUI.MGR_HINT = "你是團本管理者：加的人算人數與成團，標「你的名字加的」。團長可以移出；團長移出的人你不能再加回去。舊版工具箱的人看不到。"
+RUI.MGR_HINT_SETTING = "raidMgrHinted"
+RUI.LAPSED = "%s加的 %d 人已失效：%s已不是團本管理者（在這一行按右鍵可以「改成我加的」）"
 
 local window
 local ticketId
@@ -53,6 +64,7 @@ function RUI.personText(p)
     if p.leader then s = s .. "（團長）" end
     if p.alt then s = s .. "（副）" end
     if p.added then s = s .. RUI.ADDED_MARK end -- GF-056-A
+    if p.mgr then s = s .. string.format(RUI.MGR_MARK, Raid().person(p.mgr).name) end -- GF-060-A
     if not p.online and not p.leader then s = s .. "（離線）" end
     return s
 end
@@ -86,10 +98,25 @@ function RUI.lines(v)
     end
     if r.leader then out.leaderLine = "團長沒有佔位：" .. RUI.personText(r.leader) end
     -- GF-056-A: people I added who left by themselves (their 退出 counts).
-    local left = {}
-    for a in pairs(v.selfLeft or {}) do left[#left + 1] = R.person(a).name end
-    table.sort(left)
-    if #left > 0 then out.selfLeft = "自己退出（團長加的）：" .. table.concat(left, "、") end
+    local left, leftMgr = {}, {}
+    for a in pairs(v.selfLeft or {}) do
+        local by = v.selfLeftBy and v.selfLeftBy[a]
+        if by then leftMgr[#leftMgr + 1] = R.person(a).name .. string.format(RUI.MGR_MARK, R.person(by).name)
+        else left[#left + 1] = R.person(a).name end
+    end
+    table.sort(left); table.sort(leftMgr)
+    local parts = {}
+    if #left > 0 then parts[#parts + 1] = "自己退出（團長加的）：" .. table.concat(left, "、") end
+    if #leftMgr > 0 then parts[#parts + 1] = "自己退出：" .. table.concat(leftMgr, "、") end -- GF-060-A
+    if #parts > 0 then out.selfLeft = table.concat(parts, "\n") end
+    -- GF-060-A: a manager's adds that stopped counting (the leader may keep them).
+    local lapsed = {}
+    for by, list in pairs(ns.Adventure.lapsedBy and ns.Adventure.lapsedBy(v) or {}) do
+        local who = R.person(by).name
+        lapsed[#lapsed + 1] = string.format(RUI.LAPSED, who, #list, who)
+    end
+    table.sort(lapsed)
+    if #lapsed > 0 then out.lapsed = table.concat(lapsed, "\n") end
     out.classes = R.classText(r)
     out.why = R.whyNot(v)
     out.status = R.statusText()
@@ -210,6 +237,7 @@ function RUI.refresh()
     if L.pending then lower[#lower + 1] = L.pending end
     if L.leaderLine then lower[#lower + 1] = L.leaderLine end
     if L.selfLeft then lower[#lower + 1] = L.selfLeft end -- GF-056-A
+    if L.lapsed and v.leader == ns.Share.selfAuthor() then lower[#lower + 1] = L.lapsed end -- GF-060-A
     lower[#lower + 1] = L.classes
     window.lower:SetText(table.concat(lower, "\n"))
     window.lower:ClearAllPoints()
@@ -226,10 +254,16 @@ function RUI.refresh()
     window.status:ClearAllPoints()
     window.status:SetPoint("BOTTOMLEFT", window, "BOTTOMLEFT", 20, 16 + ns.BUTTON_H + 10)
     enable(window.inviteButton, L.why == nil or L.why == "none" or L.why == "full")
-    enable(window.convertButton, Raid().canConvert())
+    enable(window.convertButton, Raid().canConvert() and not RUI.asManager(v)) -- GF-060-A: 轉團隊 stays the leader's
     window.settingButton:SetText(Raid().inviteOn() and RUI.SETTING_ON or RUI.SETTING_OFF)
-    enable(window.addButton, ns.Adventure.canAddTo(v)) -- GF-056-A
-    enable(window.undoButton, ns.Adventure.canAddTo(v) and ns.Adventure.canAddUndo(v.id))
+    local Adv = ns.Adventure
+    if RUI.asManager(v) then -- GF-060-A: someone else's ticket, as 團本管理者
+        enable(window.addButton, Adv.canMgrAdd(v))
+        enable(window.undoButton, Adv.canMgrAdd(v) and Adv.canMgrUndo(v.id))
+    else
+        enable(window.addButton, Adv.canAddTo(v)) -- GF-056-A
+        enable(window.undoButton, Adv.canAddTo(v) and Adv.canAddUndo(v.id))
+    end
 end
 
 function RUI.open(v)
@@ -296,14 +330,31 @@ local function ask(textToAsk, run)
     return nil
 end
 
+-- GF-060-A: on someone else's ticket I act as 團本管理者 (when I am one; else
+-- the leader's path answers 「只有開這張單的團長可以加人」 as before).
+function RUI.asManager(v)
+    return v ~= nil and v.leader ~= ns.Share.selfAuthor() and ns.RaidWish ~= nil and ns.RaidWish.Rank.isManager()
+end
+local function ops(v)
+    local Adv = A()
+    if RUI.asManager(v) then
+        return { blocked = Adv.mgrBlocked, check = Adv.mgrAddCheck, add = Adv.mgrAdd, change = Adv.mgrChange,
+            remove = Adv.mgrRemove, undo = Adv.mgrUndoLast, hint = RUI.MGR_HINT, hintKey = RUI.MGR_HINT_SETTING }
+    end
+    return { blocked = Adv.addBlocked, check = Adv.addCheck, add = Adv.leaderAdd, change = Adv.leaderAddChange,
+        remove = Adv.leaderAddRemove, undo = Adv.addUndoLast, hint = RUI.ADD_HINT, hintKey = RUI.HINT_SETTING }
+end
+RUI.ops = ops
+
 -- 加人: the hint once (舊版看不到), then the name.
 function RUI.pressAdd(owner)
     local v = current()
-    local why = A().addBlocked(v)
+    local o = ops(v)
+    local why = o.blocked(v)
     if why then say(A().ADD_WHY[why]); return why end
     local function next() return ask(RUI.ADD_ASK, function(text) RUI.addByName(text, owner) end) end
-    if not settings()[RUI.HINT_SETTING] then
-        return confirm(RUI.ADD_HINT, function() settings()[RUI.HINT_SETTING] = true; next() end)
+    if not settings()[o.hintKey] then
+        return confirm(o.hint, function() settings()[o.hintKey] = true; next() end)
     end
     return next()
 end
@@ -329,7 +380,7 @@ end
 -- 坦／補／輸出 for a (the suggested one first).
 function RUI.roleMenu(a, owner)
     local v = current()
-    local c = A().addCheck(v, a)
+    local c = ops(v).check(v, a)
     if not c.can then say(A().ADD_WHY[c.why] or c.why); return nil end
     local R = Raid()
     local items = { { text = "加入 " .. nameOf(a) .. "：選職責", header = true } }
@@ -345,7 +396,8 @@ end
 -- Add a as role: asks first when they left by themselves, and when the role is full.
 function RUI.addAs(a, role)
     local v = current()
-    local c = A().addCheck(v, a)
+    local o = ops(v)
+    local c = o.check(v, a)
     if not c.can then say(A().ADD_WHY[c.why] or c.why); return nil end
     local R = Raid()
     local name = nameOf(a)
@@ -360,7 +412,7 @@ function RUI.addAs(a, role)
         if A().myTicketBytes() > A().ADD_BIG then s = s .. "你的冒險單資料快滿了，請清掉結束的單。" end
         say(s)
     end
-    local function add() done(A().leaderAdd(ticketId, a, role)) end
+    local function add() done(o.add(ticketId, a, role)) end
     local function seat()
         if (v.seats and (v.seats[role] or 0) <= 0) and c.place ~= "w" then
             return confirm(string.format(RUI.FULL_ASK, R.ROLE_NAME[role], name), add)
@@ -372,24 +424,90 @@ function RUI.addAs(a, role)
 end
 
 -- The people I added in a column ("t" / "h" / "d") or on the bench ("bench").
+-- GF-060-A: and the ones managers added (the leader sees both; a manager those).
 function RUI.addedIn(key)
     local v = current()
     if not v then return {} end
     local r = Raid().roster(v)
     local out = {}
-    for _, p in ipairs(key == "bench" and r.bench or r.cols[key] or {}) do if p.added then out[#out + 1] = p end end
+    local mgr = RUI.asManager(v)
+    for _, p in ipairs(key == "bench" and r.bench or r.cols[key] or {}) do
+        if (p.added and not mgr) or p.mgr then out[#out + 1] = p end
+    end
+    -- The leader: people whose manager's add stopped counting, on the bench line.
+    if key == "bench" and not mgr then
+        for a in pairs(v.lapsed or {}) do
+            local p = Raid().person(a)
+            p.lapsed = true
+            out[#out + 1] = p
+        end
+    end
     return out
 end
 
 -- Right-click on a column: one person added there -> their menu; several -> pick one.
 function RUI.columnMenu(key, owner)
     local v = current()
-    if not A().canAddTo(v) then return nil end
+    local canLead, canMgr = A().canAddTo(v), RUI.asManager(v) and A().canMgrAdd(v)
+    if not (canLead or canMgr) then return nil end
     local list = RUI.addedIn(key)
     if #list == 0 then return nil end
-    if #list == 1 then return RUI.personMenu(list[1].a, owner) end
-    local items = { { text = "團長加的人", header = true } }
-    for _, p in ipairs(list) do items[#items + 1] = { text = p.name, fn = function() RUI.personMenu(p.a, owner) end } end
+    local function menuFor(p)
+        if p.added then return RUI.personMenu(p.a, owner) end
+        return RUI.managedMenu(p.a, owner)
+    end
+    if #list == 1 then return menuFor(list[1]) end
+    local items = { { text = canMgr and "團本管理者加的人" or "團長或團本管理者加的人", header = true } }
+    for _, p in ipairs(list) do
+        local mark = p.added and RUI.ADDED_MARK or p.mgr and string.format(RUI.MGR_MARK, Raid().person(p.mgr).name) or "（已失效）"
+        items[#items + 1] = { text = p.name .. mark, fn = function() menuFor(p) end }
+    end
+    ns.showMenu(owner, items)
+    return items
+end
+
+-- GF-060-A: a person a manager added. The leader: 改成我加的, 移出. A manager:
+-- 改職責, 移到候補 / 回到名單, 移出.
+function RUI.managedMenu(a, owner)
+    local v = current()
+    if not v then return nil end
+    local R = Raid()
+    local name = nameOf(a)
+    local function run(ok, why, s) say(ok and s or (A().ADD_WHY[why] or "改不了。")) end
+    local x = (v.managed and v.managed[a]) or nil
+    if not RUI.asManager(v) then
+        local lapsed = v.lapsed and v.lapsed[a]
+        if not (x or lapsed) then return nil end
+        local by = (x and x.by) or (lapsed and lapsed.by)
+        local items = { { text = name .. string.format(RUI.MGR_MARK, R.person(by).name), header = true } }
+        items[#items + 1] = { text = "改成我加的", fn = function()
+            run(A().leaderAdopt(ticketId, a), nil, name .. " 改成團長加的（可以按「復原」）。")
+        end }
+        if x then
+            items[#items + 1] = { text = "移出", fn = function()
+                run(A().leaderRemoveManaged(ticketId, a), nil, "已移出 " .. name .. "（團本管理者不能再加回；可以按「復原」）。")
+            end }
+        end
+        ns.showMenu(owner, items)
+        return items
+    end
+    if not x then return nil end
+    local items = { { text = name .. string.format(RUI.MGR_MARK, R.person(x.by).name), header = true } }
+    for _, r in ipairs(R.ROLES) do
+        if r ~= x.role then
+            items[#items + 1] = { text = "改成" .. R.ROLE_NAME[r], fn = function()
+                run(A().mgrChange(ticketId, a, { role = r }), nil, name .. " 改成" .. R.ROLE_NAME[r] .. "。")
+            end }
+        end
+    end
+    items[#items + 1] = { text = x.bench and "回到名單" or "移到候補", fn = function()
+        local ok, why = A().mgrChange(ticketId, a, { bench = not x.bench })
+        run(ok, why, name .. (x.bench and " 回到名單（沒有空位就排候補）。" or " 移到候補。"))
+    end }
+    items[#items + 1] = { text = "移出", fn = function()
+        local ok, why = A().mgrRemove(ticketId, a)
+        run(ok, why, "已移出 " .. name .. "（可以按「復原」）。")
+    end }
     ns.showMenu(owner, items)
     return items
 end
@@ -430,7 +548,7 @@ function RUI.personMenu(a, owner)
 end
 
 function RUI.pressUndo()
-    local ok, why, a = A().addUndoLast(ticketId)
+    local ok, why, a = ops(current()).undo(ticketId)
     if ok then say("已復原：" .. nameOf(a) .. "。")
     else say(why == "none" and "沒有可以復原的。" or (A().ADD_WHY[why] or "復原不了。")) end
     return ok
@@ -446,6 +564,15 @@ do
     function AUI.leaderMenu(v)
         local items = leaderMenu(v)
         if Raid().isRaid(v) then table.insert(items, 1, { text = "名單", fn = function() RUI.open(v) end }) end
+        return items
+    end
+    -- GF-060-A: a 團本管理者's right-click on someone else's open raid ticket: 名單.
+    local otherMenu = AUI.otherMenu
+    function AUI.otherMenu(v)
+        local items = otherMenu and otherMenu(v) or {}
+        if Raid().isRaid(v) and ns.Adventure.canMgrAdd(v) then
+            table.insert(items, 1, { text = "名單（團本管理者）", fn = function() RUI.open(v) end })
+        end
         return items
     end
 end
