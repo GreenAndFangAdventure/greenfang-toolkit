@@ -4,7 +4,7 @@
 
 安裝：把 `GreenFangToolkit` 資料夾放到 `World of Warcraft\_forever_\Interface\AddOns\`。在遊戲裡按小地圖按鈕，或輸入 `/gftk` 打開工具箱。
 
-## 未發布
+## 0.16.70（團本意願統計第一期）
 
 只做過離線測試，未實機驗證。時間一律用伺服器時間（GetServerTime 配這台電腦的時區，跟冒險單一樣）；0.16.68 的「伺服器時間」探測結果回來後可能再調整。
 
