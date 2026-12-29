@@ -615,7 +615,9 @@ function Adv.view(t, leader, actions, opts)
     -- Nothing new on the wire (tk.decisions keeps one per worker).
     local invitedAt = {}
     local addRoles = Adv.decodeAddRoles(t.mr) -- GF-056-A
+    local leaderDec = {} -- GF-060-A: the leader's one decision per person
     for _, d in ipairs(Adv.decodeDecisions(t.dc, true)) do
+        leaderDec[d.a] = d.k
         if d.k == "m" then
             local ar = addRoles[d.a] or {}
             events[#events + 1] = { t = d.t, a = d.a, kind = "add", main = ar.role or "d", held = ar.bench }
@@ -624,6 +626,31 @@ function Adv.view(t, leader, actions, opts)
             events[#events + 1] = { t = d.t, a = d.a, kind = d.k == "k" and "kick" or d.k == "p" and "approve" or "invite" }
         end
         if d.k == "i" then invitedAt[d.a] = d.t end
+    end
+    -- GF-060-A (GF-054-A §3.6, §5.8b): 團本管理者 adds (RMA, the newest counting
+    -- entry per person; opts.managed). The leader's own decision wins: after a
+    -- 移出 (k) a manager cannot add that person back (v.mgrBlocked), and a
+    -- person the leader added (m) is the leader's. A manager's 移出 (x) only
+    -- takes back the managers' add. Entries of someone no longer 團本管理者
+    -- do not count (v.lapsed: the leader is told, and may keep them as theirs).
+    v.managed, v.mgrBlocked, v.lapsed = {}, {}, {}
+    local managed = opts.managed
+    if managed and t.ds and t.ds ~= "" and ns.AdventureData.category(t.ds) == "raid" then
+        for a, e in pairs(managed.use or {}) do
+            if a ~= leader then
+                local ld = leaderDec[a]
+                if ld == "k" then
+                    if e.k == "m" then v.mgrBlocked[a] = e end
+                elseif ld ~= "m" and e.k == "m" then
+                    events[#events + 1] = { t = e.t, a = a, kind = "add", main = e.r, held = e.b, by = e.by }
+                    v.managed[a] = { at = e.t, role = e.r, bench = e.b, by = e.by }
+                end
+            end
+        end
+        for a, e in pairs(managed.lapsed or {}) do
+            local ld = leaderDec[a]
+            if a ~= leader and ld ~= "k" and ld ~= "m" then v.lapsed[a] = e end
+        end
     end
     local roles = {}
     local detected = {} -- [a] = the earliest auto completion that author saw (R-16.24)
@@ -748,9 +775,9 @@ function Adv.view(t, leader, actions, opts)
                     if not signed then chosen[e.a] = nil end
                     if e.held then status[e.a] = { s = "wait", at = e.t, held = true }
                     else admit(e.a, { t = e.t, main = e.main }) end
-                    addedNow[e.a] = { at = e.t, signed = signed }
+                    addedNow[e.a] = { at = e.t, signed = signed, by = e.by }
                 else
-                    addedNow[e.a] = { at = e.t, signed = true }
+                    addedNow[e.a] = { at = e.t, signed = true, by = e.by }
                 end
             end
         elseif e.kind == "approve" then
@@ -772,7 +799,10 @@ function Adv.view(t, leader, actions, opts)
         elseif e.kind == "withdraw" then
             -- GF-002-I (R-17.9): withdrawn because the worker ticket expired: the leader is told.
             if status[e.a] and e.wr == "x" then v.workerGone[#v.workerGone + 1] = { a = e.a, at = e.t } end
-            if status[e.a] and addedNow[e.a] and not addedNow[e.a].signed then v.selfLeft[e.a] = e.t end -- GF-056-A
+            if status[e.a] and addedNow[e.a] and not addedNow[e.a].signed then
+                v.selfLeft[e.a] = e.t -- GF-056-A
+                if addedNow[e.a].by then v.selfLeftBy = v.selfLeftBy or {}; v.selfLeftBy[e.a] = addedNow[e.a].by end -- GF-060-A
+            end
             if status[e.a] then leave(e.a, e.t) end
         elseif e.kind == "kick" then
             invited[e.a] = nil
@@ -791,7 +821,9 @@ function Adv.view(t, leader, actions, opts)
             online = opts.online and opts.online(a), slots = idList(chosen[a]),
             main = roles[a] and roles[a].main or nil, -- GF-028-B: the role they asked for (the raid roster's bench)
             -- GF-056-A: 團長加的 (not when they had signed up themselves), and 團長放在候補.
-            added = (addedNow[a] and not addedNow[a].signed) or nil, addedAt = addedNow[a] and addedNow[a].at or nil,
+            -- GF-060-A: mgr = the 團本管理者 who added them (then added is nil).
+            added = (addedNow[a] and not addedNow[a].signed and not addedNow[a].by) or nil, addedAt = addedNow[a] and addedNow[a].at or nil,
+            mgr = (addedNow[a] and not addedNow[a].signed and addedNow[a].by) or nil,
             held = st.held or nil }
         if st.s == "member" then v.members[#v.members + 1] = row
         elseif st.s == "wait" then v.waitlist[#v.waitlist + 1] = row
@@ -941,7 +973,10 @@ end
 -- Every ticket: { [id] = view }, cached until the ledger changes or a minute passes.
 function Adv.all()
     local t = now()
-    if cache.version == led.version and cache.views and t - (cache.at or 0) < 60 then return cache.views end
+    local RWm = ns.RaidWish -- GF-060-A: 團本管理者 adds (RMA) are replayed with the tickets
+    local addsKey = RWm and RWm.addsKey() or ""
+    if cache.version == led.version and cache.addsKey == addsKey and cache.views and t - (cache.at or 0) < 60 then return cache.views end
+    local managed = RWm and RWm.managedAdds() or {}
     local actionsBy = {}
     for _, a in ipairs(led:authors()) do
         for _, e in ipairs(listOf(a, "A")) do
@@ -958,11 +993,11 @@ function Adv.all()
             -- GF-031-A (R13-10): two leaders with one id: the one the id names wins.
             local had = views[e.id]
             if not (had and Adv.idOwner(e.id, had.leader) and not Adv.idOwner(e.id, a)) then
-                views[e.id] = Adv.view(e, a, actionsBy[e.id], { now = t, offline = off, online = Adv.isOnline })
+                views[e.id] = Adv.view(e, a, actionsBy[e.id], { now = t, offline = off, online = Adv.isOnline, managed = managed[e.id] })
             end
         end
     end
-    cache.version, cache.views, cache.at = led.version, views, t
+    cache.version, cache.views, cache.at, cache.addsKey = led.version, views, t, addsKey
     return views
 end
 function Adv.get(id) return Adv.all()[id] end
@@ -1835,6 +1870,145 @@ function Adv.addUndoLast(id)
     local ok, w = setDecision(id, x.a, function() return x.dec, x.mr end, true)
     if ok then table.remove(st) end
     return ok, w, x.a
+end
+
+---------------------------------------------------------------------------
+-- GF-060-A (GF-054-A §3.6, §5.8b, batch 1A; owner §8 第 7、8 題): a 團本管理者
+-- (RaidWish.Rank, RMS) adds guild members to any leader's raid ticket. The
+-- adds are the manager's own GFTKS record (RMA1..RMA4), replayed with the
+-- ticket on every computer (Adv.view, opts.managed); the leader's own
+-- decisions win (after the leader's 移出 a manager cannot add them back:
+-- "kicked"). A manager changes or takes out only people managers added.
+-- 復原: the last ADD_UNDO_MAX steps of this login, per ticket. The leader's
+-- side: 「改成我加的」 (the person becomes 團長加的, an "m" in dc) and 移出
+-- (a kick through the same 復原 list as GF-056-A).
+---------------------------------------------------------------------------
+Adv.MGR_WHY = {
+    manager = "只有團本管理者可以在別人的團本單加人",
+    kicked = "團長已移出，請跟團長確認",
+    ["not-managed"] = "這個人不是團本管理者加的",
+    leader = "這是你自己的單，用團長加人",
+}
+for k, v in pairs(Adv.MGR_WHY) do Adv.ADD_WHY[k] = Adv.ADD_WHY[k] or v end
+Adv.mgrUndo = {} -- [ticket id] = { { a, prev } } (this login)
+
+local function RWm() return ns.RaidWish end
+-- Why I cannot add to someone else's raid ticket v as 團本管理者 (an ADD_WHY key), or nil.
+function Adv.mgrBlocked(v)
+    if not v then return "unknown" end
+    if v.leader == me() then return "leader" end
+    if not Adv.isRaidTicket(v) then return "raid" end
+    if v.closed or v.departed then return "closed" end
+    if not (RWm() and RWm().Rank.isManager()) then return "manager" end
+    return nil
+end
+function Adv.canMgrAdd(v) return Adv.mgrBlocked(v) == nil end
+
+function Adv.mgrAddCheck(v, a)
+    local out = { a = a }
+    local m = a and S().memberFor(a)
+    out.member, out.name = m, m and m.name or nil
+    out.why = Adv.mgrBlocked(v)
+    if out.why then return out end
+    if not m then out.why = a and "not-member" or "unknown"; return out end
+    if a == me() then out.why = "self"; return out end
+    if a == v.leader then out.why = "already"; return out end
+    if v.mgrBlocked and v.mgrBlocked[a] or v.kicked[a] then out.why = "kicked"; return out end
+    local place = Adv.placeOn(v, a)
+    if place == "m" or (v.added and v.added[a]) then out.why = "already"; return out end
+    local n = 0
+    for _ in pairs(v.managed or {}) do n = n + 1 end
+    if n >= Adv.ADD_MAX and not (v.managed or {})[a] then out.why = "many"; return out end
+    out.place, out.reach, out.left = place, Adv.reach(a), v.selfLeft and v.selfLeft[a] or nil
+    out.role = Adv.addRoleFor(a)
+    out.can = true
+    return out
+end
+
+local function mgrWrite(id, a, e)
+    local prev = RWm().myAdd(id, a)
+    local st = Adv.mgrUndo[id] or {}
+    Adv.mgrUndo[id] = st
+    st[#st + 1] = { a = a, prev = prev and { k = prev.k, r = prev.r, b = prev.b, t = prev.t } or nil }
+    while #st > Adv.ADD_UNDO_MAX do table.remove(st, 1) end
+    RWm().setAdd(id, a, e)
+    events("observeId", id)
+    return true
+end
+
+function Adv.mgrAdd(id, a, role, bench)
+    if not (role == "t" or role == "h" or role == "d") then return false, "role" end
+    local c = Adv.mgrAddCheck(Adv.get(id), a)
+    if not c.can then return false, c.why end
+    return mgrWrite(id, a, { k = "m", r = role, b = bench and true or nil })
+end
+
+-- A person a manager added (v.managed): change = { role } and / or { bench }. The
+-- add keeps its time (their own 退出 after it still counts): my own entry keeps
+-- its t; another manager's is replaced one second after theirs.
+function Adv.mgrChange(id, a, change)
+    local v = Adv.get(id)
+    local why = Adv.mgrBlocked(v)
+    if why then return false, why end
+    local x = v.managed and v.managed[a]
+    if not x then return false, "not-managed" end
+    if change.role and not (change.role == "t" or change.role == "h" or change.role == "d") then return false, "role" end
+    local b = x.bench
+    if change.bench ~= nil then b = change.bench and true or nil end
+    local keep = x.by == me() and x.at or (x.at + 1)
+    return mgrWrite(id, a, { k = "m", r = change.role or x.role, b = b, keepT = keep })
+end
+
+function Adv.mgrRemove(id, a)
+    local v = Adv.get(id)
+    local why = Adv.mgrBlocked(v)
+    if why then return false, why end
+    local x = v.managed and v.managed[a]
+    if not x then return false, "not-managed" end
+    return mgrWrite(id, a, { k = "x", r = x.role, keepT = math.max(now(), x.at + 1) })
+end
+
+function Adv.canMgrUndo(id) return Adv.mgrUndo[id] ~= nil and #Adv.mgrUndo[id] > 0 end
+function Adv.mgrUndoLast(id)
+    local st = Adv.mgrUndo[id]
+    if not st or #st == 0 then return false, "none" end
+    local why = Adv.mgrBlocked(Adv.get(id))
+    if why then return false, why end
+    local x = table.remove(st)
+    RWm().setAdd(id, x.a, x.prev and { k = x.prev.k, r = x.prev.r, b = x.prev.b, keepT = x.prev.t } or nil)
+    return true, nil, x.a
+end
+
+-- The leader: keep a person a manager added (still counting, or lapsed) as 團長加的.
+function Adv.leaderAdopt(id, a)
+    local v = Adv.get(id)
+    local why = Adv.addBlocked(v)
+    if why then return false, why end
+    local x = (v.managed and v.managed[a]) or (v.lapsed and v.lapsed[a])
+    if not x then return false, "not-managed" end
+    local role = x.role or x.r or "d"
+    local bench = x.bench
+    if bench == nil then bench = x.b end
+    local t = now()
+    return setDecision(id, a, function() return { k = "m", t = t }, { role = role, bench = bench and true or nil } end)
+end
+-- The leader takes out a person a manager added (a kick; 復原 takes it back).
+function Adv.leaderRemoveManaged(id, a)
+    local v = Adv.get(id)
+    local why = Adv.addBlocked(v)
+    if why then return false, why end
+    if not (v.managed and v.managed[a]) then return false, "not-managed" end
+    local t = now()
+    return setDecision(id, a, function(dec, mr) return { k = "k", t = t }, nil end)
+end
+-- { [manager] = { people } } of entries that stopped counting (the leader's notice).
+function Adv.lapsedBy(v)
+    local out = {}
+    for a, e in pairs(v and v.lapsed or {}) do
+        out[e.by] = out[e.by] or {}
+        table.insert(out[e.by], a)
+    end
+    return out
 end
 
 -- How full my T record is (bytes; the cap is 12,000).
@@ -3618,7 +3792,11 @@ function Adv.notifyEvents(v, my, prev, t, prevInvite)
         if v.closed then return out end
         for _, list in ipairs({ v.members, v.waitlist, v.pending }) do
             for _, x in ipairs(list) do
-                if x.a ~= my and not x.added then -- GF-056-A: not the people I added myself
+                if x.a ~= my and x.mgr then
+                    -- GF-060-A: a 團本管理者 added them (adv_signup, §3.6).
+                    add("adv_signup", "mgradd|" .. x.a .. "|" .. tostring(x.addedAt or 0), x.addedAt,
+                        personName(x.mgr) .. " 把 " .. personName(x.a) .. " 加進了你的冒險單 " .. dest())
+                elseif x.a ~= my and not x.added then -- GF-056-A: not the people I added myself
                     add("adv_signup", "sign|" .. x.a .. "|" .. tostring(x.at or 0), x.at, nil,
                         { a = x.a, pending = list == v.pending })
                 end
@@ -3677,8 +3855,9 @@ function Adv.notifyEvents(v, my, prev, t, prevInvite)
             end
         end
         -- GF-056-A: the leader added me (adv_result, as 錄取).
-        if st and mine.added and mine.addedAt then
-            add("adv_result", "added|" .. tostring(mine.addedAt), mine.addedAt, leader() .. " 把你加進了冒險單 " .. dest()
+        if st and (mine.added or mine.mgr) and mine.addedAt then
+            add("adv_result", "added|" .. tostring(mine.addedAt), mine.addedAt,
+                (mine.mgr and personName(mine.mgr) or leader()) .. " 把你加進了冒險單 " .. dest() -- GF-060-A: or a 團本管理者
                 .. (st == "w" and "（候補）" or ""))
         end
         if st == "m" and mine.refilled then

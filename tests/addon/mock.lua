@@ -52,6 +52,8 @@ TOC_FILES[#TOC_FILES + 1] = "AttuneUI.lua"
 TOC_FILES[#TOC_FILES + 1] = "AttuneGuideData.lua" -- GF-053-B
 TOC_FILES[#TOC_FILES + 1] = "AttuneGuide.lua"
 TOC_FILES[#TOC_FILES + 1] = "AttuneRank.lua" -- GF-053-C
+TOC_FILES[#TOC_FILES + 1] = "RaidWish.lua" -- GF-060-A
+TOC_FILES[#TOC_FILES + 1] = "RaidWishUI.lua"
 wow.TOC_FILES = TOC_FILES
 
 ---------------------------------------------------------------------------
