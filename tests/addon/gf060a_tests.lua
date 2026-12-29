@@ -418,6 +418,123 @@ return function(T)
         IsGuildLeader = function() return false end
     end)
 
+    test("GF-060-A2 1 the window drags; ＋ 加人 from the whole roster; 移出; grey with a line for a member", function()
+        local ns = login({ leader = true })
+        local RW, UI = ns.RaidWish, ns.RaidWishUI
+        ns.Framework.open("roster"); ns.UI.refresh(true)
+        wow.click(ns.UI.raidWishButton)
+        local f = UI.window()
+        local c = UI.c
+        ok(f:GetScript("OnDragStart") and f:GetScript("OnDragStop"), "the window drags")
+        -- ＋ 加人: on for a 團本管理者; F (no toolkit, nothing set) is in the list without 只看沒裝工具箱.
+        ok(c.add._enabled ~= false, "＋ 加人 on")
+        eq(c.addNote:GetText(), UI.ADD_NOTE, "the line for a 團本管理者")
+        eq(UI.opts.notool, false, "no filter on")
+        local p = UI.openPick()
+        ok(p and p:IsShown(), "the picker")
+        ok(p:GetScript("OnDragStart"), "the picker drags")
+        local seen = {}
+        for _, r in ipairs(UI.pick.list) do seen[r.a] = UI.pickState(r) end
+        eq(seen[F], "沒裝工具箱", "F, no toolkit")
+        eq(seen[A], nil, "not me")
+        ok(seen[B] and seen[C], "members with the toolkit too")
+        UI.pick.search:SetText("己"); UI.pick.search:GetScript("OnTextChanged")(UI.pick.search)
+        eq(#UI.pick.list, 1, "typing narrows")
+        eq(UI.pick.list[1].a, F, "測試己")
+        wow.click(UI.pick.rows[1])
+        ok(not p:IsShown(), "the picker closes")
+        local e = UI.edit
+        ok(e.win:IsShown() and e.a == F, "the 設定 popup for F")
+        ok(e.win:GetScript("OnDragStart"), "the 設定 popup drags")
+        wow.click(e.editor.boxes[1])
+        eq(UI.saveEdit(), "ok", "儲存")
+        eq(L(ns, F).mgr.raids, "b", "F set")
+        eq(L(ns, F).self, nil, "nothing of F's own")
+        -- F is on the list now (a wish); 移出 clears only the manager's side, 復原 brings it back.
+        local fr
+        for _, r in ipairs(c.rows) do if r.entry and r.entry.a == F then fr = r end end
+        ok(fr, "F listed")
+        eq(fr.clr:GetText(), "移出", "移出")
+        ok(fr.clr._enabled ~= false, "移出 on")
+        wow.click(fr.clr)
+        eq(L(ns, F).mgr, nil, "移出")
+        ok(c.result:GetText():find("已移出", 1, true), "said: " .. c.result:GetText())
+        wow.click(c.undo)
+        eq(L(ns, F).mgr.raids, "b", "復原")
+        -- 移出 is grey on a row with only the member's own wish.
+        offer(ns, C, "RW", "1;h;")
+        UI.draw()
+        local cr
+        for _, r in ipairs(c.rows) do if r.entry and r.entry.a == C then cr = r end end
+        ok(cr and cr.set._enabled ~= false and cr.clr._enabled == false, "C: 設定 on, 移出 grey (nothing of the manager's)")
+        -- My own row: no 設定 / 移出 (我的設定 is up top).
+        wow.click(c.editor.boxes[1])
+        UI.draw()
+        for _, r in ipairs(c.rows) do if r.entry and r.entry.a == A then ok(not r.set:IsShown() and not r.clr:IsShown(), "not on my row") end end
+        -- The copy popup drags too.
+        UI.openCopy()
+        ok(UI.copyState.win:GetScript("OnDragStart"), "複製名單 drags")
+    end)
+
+    test("GF-060-A2 2 a member who is not 團本管理者: ＋ 加人 and the rows' buttons grey, a line says why", function()
+        local ns = login()
+        local RW, UI = ns.RaidWish, ns.RaidWishUI
+        ok(not RW.Rank.isManager(), "A (會員) is not 團本管理者")
+        offer(ns, C, "RW", "1;h;")
+        ns.Framework.open("roster"); ns.UI.refresh(true)
+        wow.click(ns.UI.raidWishButton)
+        local c = UI.c
+        eq(c.add._enabled, false, "＋ 加人 grey")
+        eq(c.addNote:GetText(), UI.ADD_NOTE_NO, "the line why")
+        eq(UI.openPick(), nil, "no picker")
+        eq(c.result:GetText(), UI.RESULT["no-authority"], "said why")
+        local cr
+        for _, r in ipairs(c.rows) do if r.entry and r.entry.a == C then cr = r end end
+        ok(cr and cr.set:IsShown() and cr.set._enabled == false and cr.clr._enabled == false, "設定 / 移出 shown grey")
+        eq(wow.click(cr.set), "ignored", "a grey 設定 does nothing")
+    end)
+
+    test("GF-060-A2 3 the layout: the hour ruler 0-24 clear of the raid buttons, the grid fills the width, 全部, nothing overlaps; a small screen scales", function()
+        local ns = login({ leader = true })
+        local UI = ns.RaidWishUI
+        UI.open()
+        local c, Y, BH = UI.c, UI.Y, ns.BUTTON_H
+        eq(#c.hours, 9, "0, 3, ... 24")
+        eq(c.hours[1]:GetText(), "0", "0")
+        eq(c.hours[9]:GetText(), "24", "24")
+        ok(Y.hours <= Y.raids - BH, "the ruler under the raid buttons")
+        ok(UI.GRID_Y <= Y.hours - 14, "the grid under the ruler")
+        local gridRight = 20 + UI.GRID_X + 48 * UI.CELL_W
+        ok(gridRight <= UI.W - 20 and gridRight >= UI.W - 100, "the grid fills the width: " .. gridRight)
+        ok(gridRight + 20 <= UI.W - 4, "24 inside the window")
+        ok(Y.rankNote <= Y.rank - BH, "目前包含 under the rank choice")
+        ok(Y.mine <= Y.intro - 3 * 18, "the intro has three lines of room")
+        ok(Y.share <= Y.editor - 3 * 34 + 2 and Y.stat <= Y.share - BH, "我的設定 then 統計")
+        ok(Y.best <= UI.GRID_Y - 7 * UI.CELL_H and Y.list <= Y.best - 30, "the grid, the best hours, the list")
+        ok(UI.LIST_Y + 22 <= Y.note - 18, "the heads under the note line")
+        ok(UI.LIST_Y - UI.ROWS * UI.ROW_H - 20 >= -(UI.H - 12 - BH), "the rows above the bottom buttons")
+        local right = 20 + 70 + 8
+        for _, b in ipairs(c.raidButtons) do right = right + b.gfWidth + 8 end
+        ok(right - 8 <= UI.W - 20, "the raid buttons fit in one row: " .. right)
+        -- 全部 and a raid: a filter, the chosen one lit.
+        UI.pickRaid("o")
+        eq(UI.opts.raid, "o", "奧妮")
+        ok(c.raidFilter:GetText():find("名單只看", 1, true), "the line says so")
+        wow.click(c.allRaids)
+        eq(UI.opts.raid, nil, "全部")
+        ok(c.raidButtons[1]:GetText():find(" 人", 1, true), "N 人: " .. c.raidButtons[1]:GetText())
+        -- A small screen: the window is one of Theme's fitted windows (scaled down
+        -- evenly when it opens on a screen too small for 960 x 800).
+        local f, T = UI.window(), ns.Theme
+        local fitted = false
+        for _, x in ipairs(T.fitFrames) do if x == f then fitted = true end end
+        ok(fitted, "fitted like every window")
+        UIParent.GetWidth, UIParent.GetHeight = function() return 1280 end, function() return 640 end
+        local s = T.fitScale(UI.W, UI.H)
+        UIParent.GetWidth, UIParent.GetHeight = nil, nil
+        ok(s < 1 and math.abs(s - (640 - 2 * T.FIT_MARGIN) / UI.H) < 0.01, "scaled on a 640-high screen: " .. tostring(s))
+    end)
+
     test("GF-060-A 10 manager adds on someone else's raid ticket: counted, （某某加的）, the leader's 移出 wins, lapsed when demoted", function()
         local ns = login({ leader = true }) -- A guild master = 團本管理者; B leads the ticket
         local Adv, R, RW = ns.Adventure, ns.Raid, ns.RaidWish
