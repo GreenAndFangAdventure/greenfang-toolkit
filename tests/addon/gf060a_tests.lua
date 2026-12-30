@@ -382,6 +382,7 @@ return function(T)
         wow.click(c.editor.boxes[2])
         eq(RW.mine().noGo, nil, "ticking a raid undoes 不去")
         -- The list: me; F without the toolkit after a 設定.
+        UI.showPage("list")
         UI.opts.notool = true; UI.draw()
         local fr
         for _, r in ipairs(c.rows) do if r.entry and r.entry.a == F then fr = r end end
@@ -425,6 +426,7 @@ return function(T)
         wow.click(ns.UI.raidWishButton)
         local f = UI.window()
         local c = UI.c
+        UI.showPage("list")
         ok(f:GetScript("OnDragStart") and f:GetScript("OnDragStop"), "the window drags")
         -- ＋ 加人: on for a 團本管理者; F (no toolkit, nothing set) is in the list without 只看沒裝工具箱.
         ok(c.add._enabled ~= false, "＋ 加人 on")
@@ -467,9 +469,10 @@ return function(T)
         local cr
         for _, r in ipairs(c.rows) do if r.entry and r.entry.a == C then cr = r end end
         ok(cr and cr.set._enabled ~= false and cr.clr._enabled == false, "C: 設定 on, 移出 grey (nothing of the manager's)")
-        -- My own row: no 設定 / 移出 (我的設定 is up top).
+        -- My own row: no 設定 / 移出 (我的設定 has its own page).
+        UI.showPage("mine")
         wow.click(c.editor.boxes[1])
-        UI.draw()
+        UI.showPage("list")
         for _, r in ipairs(c.rows) do if r.entry and r.entry.a == A then ok(not r.set:IsShown() and not r.clr:IsShown(), "not on my row") end end
         -- The copy popup drags too.
         UI.openCopy()
@@ -484,6 +487,7 @@ return function(T)
         ns.Framework.open("roster"); ns.UI.refresh(true)
         wow.click(ns.UI.raidWishButton)
         local c = UI.c
+        UI.showPage("list")
         eq(c.add._enabled, false, "＋ 加人 grey")
         eq(c.addNote:GetText(), UI.ADD_NOTE_NO, "the line why")
         eq(UI.openPick(), nil, "no picker")
@@ -507,19 +511,24 @@ return function(T)
         local gridRight = 20 + UI.GRID_X + 48 * UI.CELL_W
         ok(gridRight <= UI.W - 20 and gridRight >= UI.W - 100, "the grid fills the width: " .. gridRight)
         ok(gridRight + 20 <= UI.W - 4, "24 inside the window")
+        -- The header on every page; each page below it (GF-060-A3).
         ok(Y.rankNote <= Y.rank - BH, "目前包含 under the rank choice")
-        ok(Y.mine <= Y.intro - 3 * 18, "the intro has three lines of room")
-        ok(Y.share <= Y.editor - 3 * 34 + 2 and Y.stat <= Y.share - BH, "我的設定 then 統計")
-        ok(Y.best <= UI.GRID_Y - 7 * UI.CELL_H and Y.list <= Y.best - 30, "the grid, the best hours, the list")
-        ok(UI.LIST_Y + 22 <= Y.note - 18, "the heads under the note line")
+        ok(Y.list <= Y.rankNote - 30 and Y.stat <= Y.rankNote - 30 and Y.mine <= Y.rankNote - 30, "the pages under the header")
+        ok(Y.intro <= Y.mine - 26 and Y.editor <= Y.intro - 2 * 18 - 16, "我的設定: head, intro, editor")
+        ok(Y.share <= Y.editor - 3 * 36 + 4, "the editor, then 分享")
+        ok(Y.best <= UI.GRID_Y - 7 * UI.CELL_H - 4 and Y.goList <= Y.best - 36, "統計: the grid, the best hours, 到名單看")
+        ok(Y.note <= Y.list - BH and UI.LIST_Y + 22 <= Y.note - BH, "名單: the filters, 團本 and the note, the heads")
+        ok(UI.ROWS >= 15, "15 rows or more: " .. UI.ROWS)
         ok(UI.LIST_Y - UI.ROWS * UI.ROW_H - 20 >= -(UI.H - 12 - BH), "the rows above the bottom buttons")
+        ok(UI.H <= 720, "not taller than before")
         local right = 20 + 70 + 8
         for _, b in ipairs(c.raidButtons) do right = right + b.gfWidth + 8 end
         ok(right - 8 <= UI.W - 20, "the raid buttons fit in one row: " .. right)
         -- 全部 and a raid: a filter, the chosen one lit.
         UI.pickRaid("o")
         eq(UI.opts.raid, "o", "奧妮")
-        ok(c.raidFilter:GetText():find("名單只看", 1, true), "the line says so")
+        ok(c.raidFilter:GetText():find("名單也只看", 1, true), "the line says so")
+        UI.showPage("stats")
         wow.click(c.allRaids)
         eq(UI.opts.raid, nil, "全部")
         ok(c.raidButtons[1]:GetText():find(" 人", 1, true), "N 人: " .. c.raidButtons[1]:GetText())
@@ -533,6 +542,82 @@ return function(T)
         local s = T.fitScale(UI.W, UI.H)
         UIParent.GetWidth, UIParent.GetHeight = nil, nil
         ok(s < 1 and math.abs(s - (640 - 2 * T.FIT_MARGIN) / UI.H) < 0.01, "scaled on a 640-high screen: " .. tostring(s))
+    end)
+
+    test("GF-060-A3 1 three pages: which one opens, remembered this login, 我的團本意願 opens 我的設定, 到名單看 and the 團本 choice", function()
+        local ns = login({ leader = true })
+        local RW, UI = ns.RaidWish, ns.RaidWishUI
+        eq(UI.page, nil, "nothing remembered at login")
+        ns.Framework.open("roster"); ns.UI.refresh(true)
+        wow.click(ns.UI.raidWishButton)
+        local c = UI.c
+        eq(#c.tabs.buttons, 3, "名單 / 統計 / 我的設定")
+        eq(c.tabs.buttons[1]:GetText() .. c.tabs.buttons[2]:GetText() .. c.tabs.buttons[3]:GetText(), "名單統計我的設定", "the tabs")
+        -- Never filled: 我的設定 first.
+        eq(UI.page, "mine", "我的設定 for someone who never filled")
+        ok(c.pages.mine:IsShown() and not c.pages.list:IsShown() and not c.pages.stats:IsShown(), "one page at a time")
+        ok(c.editor.boxes[1]:IsVisible() and not c.rows[1]:IsVisible(), "the editor shows, the list does not")
+        ok(c.rankLabel:IsVisible(), "團本管理者 in the header")
+        wow.click(c.editor.boxes[1]) -- now filled
+        -- The tabs; the page is remembered while this login lasts.
+        wow.click(c.tabs.buttons[2])
+        eq(UI.page, "stats", "統計")
+        eq(c.tabs.key, "stats", "the tab chosen")
+        ok(c.rankLabel:IsVisible(), "團本管理者 on 統計 too")
+        UI.window():Hide()
+        UI.toggle()
+        eq(UI.page, "stats", "reopens where I was")
+        -- No page remembered: filled -> 名單; 我不去團本 counts as filled.
+        UI.window():Hide(); UI.page = nil
+        UI.open()
+        eq(UI.page, "list", "名單 once filled")
+        RW.setMine({ raids = "", slots = {}, noGo = true })
+        UI.window():Hide(); UI.page = nil
+        UI.open()
+        eq(UI.page, "list", "不去 is filled")
+        RW.clearMine()
+        UI.window():Hide(); UI.page = nil
+        UI.open()
+        eq(UI.page, "mine", "cleared: 我的設定 again")
+        -- 我的團本意願 (and UI.open("mine")) opens 我的設定 whatever was remembered.
+        UI.showPage("stats")
+        UI.window():Hide()
+        UI.openMine()
+        eq(UI.page, "mine", "openMine")
+        UI.window():Hide()
+        UI.open("list")
+        eq(UI.page, "list", "open(page)")
+        UI.window():Hide()
+        UI.open("nonsense")
+        eq(UI.page, "list", "an unknown page: the usual rule")
+        -- 名單: 15 rows.
+        eq(#c.rows, 15, "15 rows")
+        -- 統計: a raid, then 到名單看 goes to 名單 with the same raid chosen.
+        offer(ns, C, "RW", "1;h;")
+        offer(ns, E, "RW", "1;o;")
+        UI.showPage("stats")
+        local hName = RW.raidByCode("h").name
+        UI.pickRaid("h")
+        ok(c.goList:GetText():find(hName, 1, true) and c.goList:GetText():find("1 人", 1, true), "到名單看: " .. c.goList:GetText())
+        wow.click(c.goList)
+        eq(UI.page, "list", "到名單看 opens 名單")
+        eq(UI.opts.raid, "h", "the raid kept")
+        eq(c.listRaid:GetText(), hName, "the 團本 choice shows it")
+        eq(#c.list, 1, "only C")
+        eq(c.list[1].a, C, "C")
+        -- The 團本 choice on 名單: picking the same one keeps it; 全部團本 clears it.
+        c.listRaid.choose("h")
+        eq(UI.opts.raid, "h", "no toggling")
+        c.listRaid.choose(nil)
+        eq(UI.opts.raid, nil, "全部團本")
+        eq(c.listRaid:GetText(), UI.ALL_RAIDS, "shown")
+        c.listRaid.choose("o")
+        UI.showPage("stats")
+        ok(c.raidButtons[3].gfSelected, "統計 shows the same raid chosen")
+        UI.pickRaid(nil)
+        ok(c.goList:GetText():find("全部", 1, true), "到名單看全部")
+        -- The help page knows the tabs.
+        ok(ns.Help.TEXT.rw_tabs, "rw_tabs")
     end)
 
     test("GF-060-A 10 manager adds on someone else's raid ticket: counted, （某某加的）, the leader's 移出 wins, lapsed when demoted", function()
