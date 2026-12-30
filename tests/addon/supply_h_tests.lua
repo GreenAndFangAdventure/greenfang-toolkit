@@ -301,12 +301,13 @@ return function(T)
         boxes[#boxes + 1] = rect(UI.postButton)
         boxes[#boxes + 1] = rect(UI.groupButton)
         boxes[#boxes + 1] = rect(UI.groupLabel, wow.textWidth("收集組", ns.FIELD_FONT), 18)
-        for _, c in ipairs({ UI.autoBox, UI.manualBox }) do
-            local r = rect(c)
-            r.r = r.r + 2 + wow.textWidth(c.label._text, ns.LABEL_FONT) -- the label on its right
-            r.name = c.label._text
-            boxes[#boxes + 1] = r
-        end
+        -- GF-067-A: the switches' place holds one line of state, 「個人設定」 and 集料項目.
+        local h = UI.personalHint
+        local tr = rect(h.text, wow.textWidth(h.text._text, ns.LABEL_FONT), 18)
+        tr.name = h.text._text
+        boxes[#boxes + 1] = tr
+        boxes[#boxes + 1] = rect(h.button)
+        boxes[#boxes + 1] = rect(UI.itemsButton)
         for i = 1, #boxes do
             for j = i + 1, #boxes do
                 local a, b = boxes[i], boxes[j]

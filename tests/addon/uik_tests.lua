@@ -278,8 +278,12 @@ return function(T)
         ok(-pt[5] + UI.postButton._h <= -UI.HEAD_Y, "above the column header")
         -- B2
         -- GF-FIX-F: 「啟用：」 + two boxes became two switch rows (開／關 in words).
-        eq(UI.autoBox.label._text, "自動集料", "自動集料"); eq(UI.manualBox.label._text, "手動刊登", "手動刊登")
-        ok(UI.SWITCH_X.name + ns.labelWidth("自動集料") <= UI.SWITCH_X.button, "the name ends before its switch")
+        -- GF-067-A: the switches moved to 個人設定 → 物資調度; 調貨所 keeps one line of state.
+        local sup = ns.SettingsUI.controls.supply
+        ns.SettingsUI.open("supply")
+        eq(sup.auto.name._text, "自動集料", "自動集料"); eq(sup.manual.name._text, "手動刊登", "手動刊登")
+        ok(ns.SettingsUI.LEFT_X + ns.labelWidth("自動集料") <= ns.SettingsUI.LEFT_X + ns.SettingsUI.SUPPLY_PAIR_X, "the name ends before its switch")
+        ns.Framework.open("supply")
         -- B3
         eq(UI.header.cells[2]._text, "類型／數量", "the column says what the cell shows")
         -- B4: the live one first, the ended one after and faded.

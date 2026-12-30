@@ -216,7 +216,7 @@ return function(T)
         C_QuestLog = { IsQuestFlaggedCompleted = function() return false end, IsOnQuest = function() return false end }
         local okRun, err = pcall(function()
             ns.Framework.open("supply")
-            UI.autoBox.help._scripts.OnClick(UI.autoBox.help)
+            UI.itemsButton._scripts.OnClick(UI.itemsButton) -- GF-067-A (was autoBox.help)
             local f = UI.card("auto")
             local first = f.itemRows[1]
             ok(first and first:IsShown(), "item rows")

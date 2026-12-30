@@ -263,14 +263,19 @@ return function(T)
         local published = S.stats.published
         S.setShareAll(false)
         eq(S.stats.published, published, "unchanged: not sent again")
-        -- From the card: the 全部 cell turns it back.
+        -- GF-067-A: the card keeps a line of state; the 全部 cell on 個人設定 → 物資調度 turns it back.
         ns.Framework.open("supply")
         local f = ns.SupplyUI.openCard("auto")
-        eq(f.shareLabel._text, "分享的餘料", "the setting's name")
-        eq(f.share.cells.on.text._text, "全部", "全部"); eq(f.share.cells.off.text._text, "只算身上", "只算身上")
-        eq(f.share.cells.off.gfLit, true, "只算身上 lit"); eq(f.share.cells.on.gfLit, false, "全部 grey")
-        f.share.cells.on._scripts.OnClick(f.share.cells.on)
-        eq(S.shareAllOn(), true, "全部 again"); eq(f.share.cells.on.gfLit, true, "lit")
+        eq(f.shareHint.text._text, "分享的餘料：只算身上", "the card's line")
+        ns.SettingsUI.open("supply")
+        local row = ns.SettingsUI.controls.supply.shareAll
+        eq(row.name._text, "分享的餘料", "the setting's name")
+        local pair = row.pair
+        eq(pair.cells.on.text._text, "全部", "全部"); eq(pair.cells.off.text._text, "只算身上", "只算身上")
+        eq(pair.cells.off.gfLit, true, "只算身上 lit"); eq(pair.cells.on.gfLit, false, "全部 grey")
+        pair.cells.on._scripts.OnClick(pair.cells.on)
+        eq(S.shareAllOn(), true, "全部 again"); eq(pair.cells.on.gfLit, true, "lit")
+        eq(f.shareHint.text._text, "分享的餘料：全部", "the card follows")
         eq(snap(ns).surplus[P4], 2, "bank back in the surplus")
         -- After a reload the choice stays.
         S.setShareAll(false)
@@ -324,15 +329,20 @@ return function(T)
     test("GF-009-15 switch: 「開｜關」 side by side; the current one lit gold, the other grey; a click sets that state", done(function()
         local ns = login({ auto = false })
         local UI, S, Th = ns.SupplyUI, ns.Supply, ns.Theme
+        -- GF-067-A: the switches are on 個人設定 → 物資調度 (same cells, same setters).
+        local SU = ns.SettingsUI
         ns.Framework.open("supply")
-        for _, c in ipairs({ UI.autoBox, UI.manualBox }) do
+        SU.open("supply")
+        local rows = SU.controls.supply
+        for _, r in ipairs({ rows.auto, rows.manual }) do
+            local c = r.pair
             local on, off = c.cells.on, c.cells.off
             eq(on.text._text, "ON", "left cell"); eq(off.text._text, "OFF", "right cell") -- GF-UI-X
             eq(on._points[1][4], 0, "開 first"); eq(off._points[1][4], UI.SWITCH_CELL_W, "關 right next to it")
-            ok(c._points[1][4] > UI.SWITCH_X.name + ns.labelWidth(c.label._text), "the name on the left")
-            ok(UI.SWITCH_X.button + UI.SWITCH_W + 8 <= UI.SWITCH_X.line, "the line after the pair")
+            ok(c._points[1][4] >= SU.LEFT_X + ns.labelWidth(r.name._text), "the name on the left")
+            ok(SU.SUPPLY_PAIR_X + UI.SWITCH_W + 8 <= SU.SUPPLY_DESC_X, "the line after the pair")
         end
-        local a = UI.autoBox
+        local a = rows.auto.pair
         eq(a.cells.off.gfLit, true, "off: 關 lit"); eq(a.cells.on.gfLit, false, "開 grey")
         local gold = Th.C.gold
         eq(a.cells.off.text._color[1], gold[1], "lit text is gold")
@@ -347,8 +357,8 @@ return function(T)
         eq(calls, 1, "the other: set"); eq(S.autoOn(), true, "on")
         eq(a.cells.on.gfLit, true, "開 lit"); eq(a.cells.off.gfLit, false, "關 grey")
         S.setAuto = real
-        ok(a.help and a.help._text == UI.SWITCH_HELP.auto.text, "說明 kept")
-        ok(a.line._text == UI.SWITCH_LINE.auto.on, "one line kept")
+        ok(UI.itemsButton and UI.itemsButton._text == UI.SWITCH_HELP.auto.text, "集料項目 kept on 調貨所")
+        ok(rows.auto.desc._text == UI.SWITCH_LINE.auto.on, "one line kept")
     end))
 
     test("GF-009-15 my page: each item says where it is and how many; bank and mailbox with their time", done(function()
@@ -390,7 +400,7 @@ return function(T)
         local ns = login({})
         local UI = ns.SupplyUI
         ns.Framework.open("supply")
-        local f = UI.openCard("auto", UI.autoBox.help)
+        local f = UI.openCard("auto", UI.itemsButton) -- GF-067-A (was autoBox.help)
         ok(f, "the card (GF-UI-S: 集料項目, the items only)")
         -- GF-UI-S: the card's sentences are in the 說明 mode now (one or two sentences).
         local all = ns.Help.TEXT.supply_auto[2]

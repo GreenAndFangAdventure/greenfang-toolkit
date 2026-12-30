@@ -5355,6 +5355,8 @@ assert(loadfile(ROOT .. "/tests/addon/gf063a_tests.lua"))()({ test = test, eq = 
 
 assert(loadfile(ROOT .. "/tests/addon/gf064a_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow, ADDON_DIR = ADDON_DIR }) -- GF-064-A: 個人設定集中到個人頁面
 
+assert(loadfile(ROOT .. "/tests/addon/gf067a_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow, ADDON_DIR = ADDON_DIR }) -- GF-067-A: 介面收尾（個人開關、拖曳、清除篩選）
+
 -- GF-043-A: every test starts from the globals as they are here. A test that
 -- sets a global (WorldMapFrame, a named frame, a stub API) no longer leaves it
 -- for the next ones: before, each later login hooked a frame left by an earlier

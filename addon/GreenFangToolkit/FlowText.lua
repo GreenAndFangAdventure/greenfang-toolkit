@@ -85,7 +85,7 @@ function T.lines(key)
         local list = {}
         for _, d in ipairs(L.DAYS) do list[#list + 1] = tostring(d) end
         head("edit", "手動刊登：" .. L.DIRECTION_TEXT.need .. "或" .. L.DIRECTION_TEXT.offer)
-        m("右上" .. q(U.MANUAL_TEXT) .. "要是 " .. U.SWITCH_STATE.on .. "（預設 " .. U.SWITCH_STATE.on .. "）才能刊登。")
+        m(q(U.MANUAL_TEXT) .. "要是 " .. U.SWITCH_STATE.on .. "（預設 " .. U.SWITCH_STATE.on .. "，在「個人設定」改）才能刊登。") -- GF-067-A (was 右上)
         m("按" .. q(U.POST_TEXT) .. "，選徵求或供應、數量、交易條件和天數。")
         a("刊登會分享給公會，開著手動刊登的會友都看得到。")
         a("天數到了自動下架（可選 " .. table.concat(list, "／") .. " 天，預設 " .. L.DEFAULT_DAYS .. " 天）。")
@@ -98,7 +98,7 @@ function T.lines(key)
         m("談好之後記得按「結束」，看板上才不會一直掛著。")
         head("refresh", "自動出現在看板上的")
         a(ns.Themes.tr("臨時黑箱的存貨自動出現在看板，標") .. q(U.STOCK_TEXT) .. "。")
-        a(q(U.AUTO_TEXT) .. "預設 " .. U.SWITCH_STATE.on .. "，可隨時關；關了就不算、不分享。")
+        a(q(U.AUTO_TEXT) .. "預設 " .. U.SWITCH_STATE.on .. "，在「個人設定」可以關；關了就不算、不分享。") -- GF-067-A
         a("開著的時候，依任務和存貨算出缺的、多的，分享給公會。")
     elseif key == "bank" then
         local R = ns.BankRequests

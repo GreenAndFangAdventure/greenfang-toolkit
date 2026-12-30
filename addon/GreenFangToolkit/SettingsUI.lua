@@ -2,16 +2,20 @@
 -- 「個人設定」, the second page of the personnel file. The owner (D-038):
 -- 「個人要設定的資訊，是否都集中到個人頁面去? 其他頁面只要有提示到這邊設定就可」.
 --
---   left   分享給公會   職責定位 / 龍火護符 / 團本意願 / 所在地區 / 參加評價
---          外觀         [自動][綠皮][爐石][中性]  (重新載入介面 when needed)
+--   left   分享給公會   職責定位 / 龍火護符 / 團本意願 / 所在地區 / 參加評價 /
+--                       感謝名單 (GF-067-A)
+--          物資調度     自動集料 / 手動刊登 / 分享的餘料 (GF-067-A: were on 調貨所)
 --          在其他頁設定的  one line of state + 「去設定」 each (read only)
 --   right  通知         every 業務通知 switch (NotifyUI.buildSettings)
+--          外觀         [自動][綠皮][爐石][中性]  (重新載入介面 when needed;
+--                       GF-067-A: moved under 通知 so the left column fits)
 --
 -- Nothing is stored here and no saved key is new, renamed or moved: every
 -- switch calls the same setter its old place called (Profile.setShare,
 -- Attune.setShare, RaidWish.setShare, Sync.setShareLocation,
 -- Recommend.setOptOut, Themes.choose, Notify.setEnabled / setChat,
--- WorkerMatch.set). Each row says whether it is kept for this character only
+-- WorkerMatch.set; GF-067-A: GuildThanks.setOut, Supply.setAuto / setManual /
+-- setShareAll). Each row says whether it is kept for this character only
 -- or for every character on this computer (where it is saved today).
 -- The old places keep one line of state and a 「個人設定」 button
 -- (SettingsUI.hint); SettingsUI.open(section) opens this page with that part
@@ -36,12 +40,14 @@ SU.ROW = 34
 SU.DESC_X, SU.DESC_W = 150, 286   -- from the row's left
 SU.SCOPE_W = 120                  -- right-aligned at the column's right
 SU.NAME_W, SU.STATE_X, SU.STATE_W = 96, 100, 344
-SU.Y = { share = -40, theme = -256, other = -366, notify = -40 }
+-- GF-067-A: 物資調度 joins the left column and 外觀 moves under 通知 on the
+-- right (the 21 notice switches need two columns of 11 rows at 36 px: 400 high).
+SU.Y = { share = -40, supply = -290, other = -440, notify = -40, theme = -530 }
 SU.NOTIFY_BOX_Y = -100
-SU.NOTIFY_ROOM = 556 -- the switches' height (two columns when they do not fit one)
+SU.NOTIFY_ROOM = 400 -- the switches' height (two columns when they do not fit one)
 SU.NOTIFY_NOTE = "通知開關所有角色共用；職工單配對的三項只記這隻角色"
 
-SU.HEAD = { share = "分享給公會", theme = "外觀", other = "在其他頁設定的", notify = "通知" }
+SU.HEAD = { share = "分享給公會", supply = "物資調度", theme = "外觀", other = "在其他頁設定的", notify = "通知" }
 
 ---------------------------------------------------------------------------
 -- 分享給公會: the plain switches (each the same setting as before)
@@ -74,6 +80,13 @@ SU.SHARE = {
         ready = function() return R().own() ~= nil end,
         get = function() return R().participating() end,
         set = function(on) R().setOptOut(not on) end },
+    -- GF-067-A: was 「不要列出我」 on 公會銀行 → 感謝名單 (saved in my own share
+    -- record, as before: GuildThanks.setOut). Out asks first, as it did there.
+    { key = "thanks", name = "感謝名單", desc = "捐款達到門檻時列出我", scope = "char",
+        has = function() return ns.GuildThanks ~= nil and ns.GuildThanks.setOut ~= nil end,
+        when = function() return ns.guildState and ns.guildState() == "guild" end, -- only in a guild (drawn then)
+        get = function() return not ns.GuildThanks.optedOut() end,
+        set = function(on) SU.setThanks(on) end },
 }
 SU.SHARE_TIP = {
     prof = "打勾：公會看得到你的主職責與可支援。職責本身在「角色資料」設定。",
@@ -81,7 +94,75 @@ SU.SHARE_TIP = {
     raid = "打勾：公會看得到你想去的團本與時段；取消就撤回（大家看到「沒分享」）。想去哪些、哪些時段在團本意願視窗填。",
     where = "打勾：在線時會友看得到你在哪個地區（不含座標），也用在職業服務。這台電腦所有角色共用一個設定。",
     rec = "不打勾＝不參加評價：不記成交紀錄、不能推薦別人，別人也不能推薦你；你給過的推薦一起收回。",
+    thanks = "打勾：捐款累積達到門檻時，公會的感謝名單列出你。取消前會先問一次；隨時可以再勾回來。",
 }
+
+-- GF-067-A: 感謝名單 in or out (GuildThanks.setOut, the setter the old
+-- 「不要列出我」 button called). Out asks first; back in does not. A refusal
+-- (not in a guild yet, nothing changed) is said in the chat frame.
+SU.THANKS_ASK = "不要把你列在感謝名單？會友的名單上也不會有你，隨時可以再勾回來。"
+local function thanksSaid(r)
+    local TH = ns.GuildThanks
+    if r ~= "ok" and r ~= "same" and ns.say then ns.say((TH.RESULT and TH.RESULT[r]) or tostring(r)) end
+    SU.refresh()
+    if ns.GuildBankUI and ns.GuildBankUI.refreshView and ns.GuildThanksUI then pcall(ns.GuildBankUI.refreshView, ns.GuildThanksUI.KEY) end
+    return r
+end
+function SU.setThanks(on)
+    local TH = ns.GuildThanks
+    if on then return thanksSaid(TH.setOut(false)) end
+    if TH.optedOut() then SU.refresh(); return "same" end
+    ns.Widgets.confirm(SU.THANKS_ASK, function() thanksSaid(TH.setOut(true)) end, function() SU.refresh() end)
+    return "ask"
+end
+
+---------------------------------------------------------------------------
+-- GF-067-A 物資調度: the switches that were at 調貨所's top right and on its
+-- 集料項目 card. The same two cells (SupplyUI.cellPair) and setters; saved
+-- where they always were (db.supply.auto / manual / shareAll: every
+-- character on this computer).
+---------------------------------------------------------------------------
+
+local function SUP() return ns.SupplyUI end
+local function supplyRedraw()
+    local U = SUP()
+    if U and U.drawCard and U.card and U.card("auto") then pcall(U.drawCard, "auto") end
+    if U and U.refresh then pcall(U.refresh) end
+end
+SU.SUPPLY = {
+    { key = "auto", name = "自動集料",
+        texts = function() return SUP().SWITCH_STATE end, widths = function() return { on = SUP().SWITCH_CELL_W, off = SUP().SWITCH_CELL_W } end,
+        get = function() return ns.Supply.autoOn() end,
+        set = function(on) ns.Supply.setAuto(on) end,
+        desc = function(on) return SUP().switchLine("auto", on) end,
+        tip = function() return SUP().SWITCH_TIP.auto end },
+    { key = "manual", name = "手動刊登",
+        texts = function() return SUP().SWITCH_STATE end, widths = function() return { on = SUP().SWITCH_CELL_W, off = SUP().SWITCH_CELL_W } end,
+        get = function() return ns.Supply.manualOn() end,
+        set = function(on) ns.Supply.setManual(on) end,
+        desc = function(on) return SUP().switchLine("manual", on) end,
+        tip = function() return SUP().SWITCH_TIP.manual end },
+    { key = "shareAll", name = "分享的餘料",
+        texts = function() return SUP().SHARE_STATE end, widths = function() return SUP().SHARE_CELL_W end,
+        get = function() return ns.Supply.shareAllOn() end,
+        set = function(on) ns.Supply.setShareAll(on) end,
+        desc = function(on) return on and "行囊、材料袋、銀行、信箱" or "只算行囊和材料袋" end,
+        tip = function() return SUP().SHARE_TIP end },
+}
+SU.SUPPLY_PAIR_X, SU.SUPPLY_DESC_X = 100, 250
+function SU.supplyShown()
+    local U = SUP()
+    return ns.Supply ~= nil and ns.Supply.setAuto ~= nil and U ~= nil and U.cellPair ~= nil
+end
+-- The line the old places keep (SupplyUI's top right, the 集料項目 card).
+function SU.supplyState()
+    local U, S = SUP(), ns.Supply
+    return string.format("%s：%s｜%s：%s", U.AUTO_TEXT, U.switchState(S.autoOn()), U.MANUAL_TEXT, U.switchState(S.manualOn()))
+end
+function SU.shareAllState()
+    local U = SUP()
+    return U.SHARE_TEXT .. "：" .. (ns.Supply.shareAllOn() and U.SHARE_STATE.on or U.SHARE_STATE.off)
+end
 
 ---------------------------------------------------------------------------
 -- 在其他頁設定的: one line of state each, and 「去設定」 (read only here)
@@ -122,12 +203,6 @@ function SU.servicesText()
     return "接單：" .. table.concat(on, "、")
 end
 
-function SU.supplyText()
-    local S = ns.Supply
-    return string.format("自動集料 %s｜手動刊登 %s｜餘料 %s", onOff(S.autoOn()), onOff(S.manualOn()),
-        S.shareAllOn() and "全部" or "只算身上")
-end
-
 SU.BANK_STATE = { on = "分享中", declined = "不同意分享", ask = "還沒同意", noscope = "還沒選範圍", wait = "讀取中" }
 function SU.bankShown()
     local St = ns.BankStock
@@ -140,6 +215,7 @@ function SU.bankText()
     return (ok and SU.BANK_STATE[s]) or "讀取中"
 end
 
+-- GF-067-A: the words 感謝名單 keeps on its own view (the switch is on this page).
 function SU.thanksText()
     local ok, out = pcall(ns.GuildThanks.optedOut)
     return (ok and out) and "不列出我" or "有列出我"
@@ -158,25 +234,13 @@ SU.OTHER = {
         text = function() return SU.servicesText() end,
         go = function() ns.OrdersUI.openServices() end,
         tip = "每個專業接不接單、工錢、配方工錢，在「我的服務」視窗設定。" },
-    { key = "supply", name = "調貨所", scope = "account",
-        has = function() return ns.Supply ~= nil and ns.Supply.autoOn ~= nil end,
-        text = function() return SU.supplyText() end,
-        go = function() ns.Framework.open("supply") end,
-        tip = "自動集料、手動刊登、分享的餘料：在調貨所右上與集料項目設定。這台電腦所有角色共用。" },
+    -- GF-067-A: 調貨所 (自動集料, 手動刊登, 分享的餘料) and 感謝名單 are
+    -- switches on this page now (物資調度, 分享給公會): no line here.
     { key = "bank", name = "保管公產", scope = "char",
         has = function() return SU.bankShown() end,
         text = function() return SU.bankText() end,
         go = function() openBankView("setup") end,
         tip = "只有保管人有：我的公產範圍與同意分享，在臨時黑箱「保管人與分享設定」對著自己的格子設定。" },
-    { key = "thanks", name = "感謝名單", scope = "char",
-        has = function() return ns.GuildThanks ~= nil and ns.GuildThanks.optedOut ~= nil and ns.guildState and ns.guildState() == "guild" end,
-        text = function() return SU.thanksText() end,
-        go = function() -- int 0.16.73: GF-063-A 的公會銀行頁「感謝名單」分頁
-            local G = ns.GuildBankUI
-            if G and G.openView and ns.Framework.get("guildbank") and G.openView("guildthanks") then return end
-            openBankView("guildbank")
-        end,
-        tip = "要不要把你列在感謝名單上，在公會銀行的感謝名單設定。" },
     { key = "xg", name = "跨公會", scope = "account",
         has = function() return ns.CrossGuild ~= nil and ns.CrossGuildUI ~= nil end,
         text = function() return SU.xgText() end,
@@ -191,7 +255,7 @@ ns.Themes.register(SU.BANK_STATE)
 ---------------------------------------------------------------------------
 
 local panel
-local c = { share = {}, other = {}, sections = {} }
+local c = { share = {}, supply = {}, other = {}, sections = {} }
 SU.controls = c
 
 local function text(p, font, x, y, w, justify)
@@ -261,8 +325,8 @@ end
 
 local function buildTheme(p)
     local Th = ns.Themes
-    local X, Y = SU.LEFT_X, SU.Y.theme
-    section(p, "theme", X, Y, SU.LEFT_W, 96)
+    local X, Y, W = SU.RIGHT_X, SU.Y.theme, SU.RIGHT_W -- GF-067-A: under 通知
+    section(p, "theme", X, Y, W, 96)
     c.themeButtons = {}
     local x = X
     for _, ch in ipairs(Th.choices()) do
@@ -277,16 +341,43 @@ local function buildTheme(p)
         c.themeButtons[#c.themeButtons + 1] = b
         x = x + (b.gfWidth or b:GetWidth()) + 4
     end
-    c.themeScope = text(p, ns.DISABLED_FONT, X + SU.LEFT_W - SU.SCOPE_W, Y - 36, SU.SCOPE_W, "RIGHT")
+    c.themeScope = text(p, ns.DISABLED_FONT, X + W - SU.SCOPE_W, Y - 36, SU.SCOPE_W, "RIGHT")
     c.themeScope:SetText(SU.SCOPE.char)
     c.reload = ns.OrdersUI.textButton(p, Th.RELOAD_LABEL, function()
         local reload = rawget(_G, "ReloadUI") or (rawget(_G, "C_UI") and C_UI.Reload)
         if type(reload) == "function" then reload() end
     end)
     c.reload:SetPoint("TOPLEFT", p, "TOPLEFT", X, Y - 64)
-    c.reloadNote = text(p, ns.DISABLED_FONT, X + (c.reload.gfWidth or 140) + 10, Y - 70, SU.LEFT_W - 160)
+    c.reloadNote = text(p, ns.DISABLED_FONT, X + (c.reload.gfWidth or 140) + 10, Y - 70, W - 160)
     c.reloadNote:SetText(Th.RELOAD_NOTE)
     c.reload:Hide(); c.reloadNote:Hide()
+end
+
+-- GF-067-A: 物資調度, one row each: the name, the two cells, what it does now, the scope.
+local function buildSupply(p)
+    if not SU.supplyShown() then return end
+    local X, Y = SU.LEFT_X, SU.Y.supply
+    section(p, "supply", X, Y, SU.LEFT_W, #SU.SUPPLY * SU.ROW + 38)
+    -- All three are kept for every character: said once, on the header line.
+    c.supplyScope = text(p, ns.DISABLED_FONT, X + SU.LEFT_W - SU.SCOPE_W, Y - 2, SU.SCOPE_W, "RIGHT")
+    c.supplyScope:SetText(SU.SCOPE.account)
+    local U = SUP()
+    for i, d in ipairs(SU.SUPPLY) do
+        local y = Y - 32 - (i - 1) * SU.ROW
+        local row = { def = d }
+        row.name = text(p, ns.FIELD_FONT, X, y - 6, SU.SUPPLY_PAIR_X - 4)
+        row.name:SetText(d.name)
+        row.pair = U.cellPair(p, d.texts(), d.widths(), d.tip(), function(on)
+            d.set(on)
+            supplyRedraw()
+            SU.refresh()
+        end)
+        row.pair:SetPoint("TOPLEFT", p, "TOPLEFT", X + SU.SUPPLY_PAIR_X, y)
+        row.pair.key = d.key
+        row.desc = text(p, ns.DISABLED_FONT, X + SU.SUPPLY_DESC_X, y - 6, SU.LEFT_W - SU.SUPPLY_DESC_X)
+        c.supply[d.key] = row
+        c.supply[#c.supply + 1] = row
+    end
 end
 
 local function buildOther(p)
@@ -324,9 +415,10 @@ end
 local function build(p)
     panel = p
     buildShare(p)
-    buildTheme(p)
+    buildSupply(p)
     buildOther(p)
     buildNotify(p)
+    buildTheme(p)
     p:HookScript("OnHide", function() SU.setFocus(nil) end)
 end
 SU.build = build
@@ -337,11 +429,30 @@ SU.build = build
 
 function SU.refresh()
     if not panel then return end
+    -- GF-067-A: a row with when() (感謝名單: only in a guild) shows or not; the rows close up.
+    local shownShare = 0
     for _, row in ipairs(c.share) do
         local d = row.def
-        local ready = d.ready == nil or d.ready()
-        row.box.set(ready and d.get() or false)
-        ns.Widgets.setEnabled(row.box, ready)
+        local okWhen, on = true, true
+        if d.when then okWhen, on = pcall(d.when) end
+        if okWhen and on then
+            shownShare = shownShare + 1
+            local y = SU.Y.share - 32 - (shownShare - 1) * SU.ROW
+            row.box:ClearAllPoints(); row.box:SetPoint("TOPLEFT", panel, "TOPLEFT", SU.LEFT_X, y)
+            row.desc:ClearAllPoints(); row.desc:SetPoint("TOPLEFT", panel, "TOPLEFT", SU.LEFT_X + SU.DESC_X, y - 6)
+            row.scope:ClearAllPoints(); row.scope:SetPoint("TOPLEFT", panel, "TOPLEFT", SU.LEFT_X + SU.LEFT_W - SU.SCOPE_W, y - 6)
+            local ready = d.ready == nil or d.ready()
+            row.box.set(ready and d.get() or false)
+            ns.Widgets.setEnabled(row.box, ready)
+            row.box:Show(); row.box.label:Show(); row.desc:Show(); row.scope:Show()
+        else
+            row.box:Hide(); row.box.label:Hide(); row.desc:Hide(); row.scope:Hide()
+        end
+    end
+    for _, row in ipairs(c.supply) do
+        local on = row.def.get()
+        row.pair.setOn(on)
+        row.desc:SetText(row.def.desc(on))
     end
     local Th = ns.Themes
     local choice = Th.choice()

@@ -393,31 +393,41 @@ return function(T)
     test("GF-FIX-F switches: 開／關 in words, the line says what it does now, clicks turn it over", done(function()
         local ns = login({})
         local UI, S = ns.SupplyUI, ns.Supply
+        -- GF-067-A: the two switches are on 個人設定 → 物資調度 (the same cells and
+        -- setters); 調貨所 keeps one line of state and 「個人設定」.
+        local SU = ns.SettingsUI
         ns.Framework.open("supply")
-        local a, m = UI.autoBox, UI.manualBox
-        eq(a.label._text, "自動集料", "name"); eq(m.label._text, "手動刊登", "name")
+        local hint = UI.personalHint
+        eq(hint.text._text, "自動集料：ON｜手動刊登：ON", "調貨所's line")
+        SU.open("supply")
+        local ra, rm = SU.controls.supply.auto, SU.controls.supply.manual
+        local a, m = ra.pair, rm.pair
+        eq(ra.name._text, "自動集料", "name"); eq(rm.name._text, "手動刊登", "name")
         eq(S.autoOn(), true, "自動集料 on by default (GF-009-R: enabled rules)")
-        eq(a.stateText._text, "ON", "reads ON"); eq(a.line._text, UI.SWITCH_LINE.auto.on, "on line")
+        eq(a.gfOn, true, "reads ON"); eq(ra.desc._text, UI.SWITCH_LINE.auto.on, "on line")
         a.cells.off._scripts.OnClick(a.cells.off)
-        eq(S.autoOn(), false, "off"); eq(a.stateText._text, "OFF", "now OFF"); eq(a.line._text, UI.SWITCH_LINE.auto.off, "off line")
-        eq(m.stateText._text, "ON", "reads ON"); eq(m.line._text, UI.SWITCH_LINE.manual.on, "on line")
+        eq(S.autoOn(), false, "off"); eq(a.gfOn, false, "now OFF"); eq(ra.desc._text, UI.SWITCH_LINE.auto.off, "off line")
+        eq(m.gfOn, true, "reads ON"); eq(rm.desc._text, UI.SWITCH_LINE.manual.on, "on line")
         -- GF-009-15: 「開｜關」 cells; a click on a cell sets that state.
         a.cells.on._scripts.OnClick(a.cells.on)
-        eq(S.autoOn(), true, "on"); eq(a.stateText._text, "ON", "now ON"); eq(a.line._text, UI.SWITCH_LINE.auto.on, "on line")
+        eq(S.autoOn(), true, "on"); eq(a.gfOn, true, "now ON"); eq(ra.desc._text, UI.SWITCH_LINE.auto.on, "on line")
         m.cells.off._scripts.OnClick(m.cells.off)
-        eq(S.manualOn(), false, "off"); eq(m.stateText._text, "OFF", "now OFF"); eq(m.line._text, UI.SWITCH_LINE.manual.off, "off line")
+        eq(S.manualOn(), false, "off"); eq(m.gfOn, false, "now OFF"); eq(rm.desc._text, UI.SWITCH_LINE.manual.off, "off line")
         eq(UI.postButton.disabled, true, "刊登 cannot be pressed")
-        -- Fixed place, apart from the tabs and 收集組 on the left; inside the page.
+        eq(hint.text._text, "自動集料：ON｜手動刊登：OFF", "調貨所's line follows")
+        -- 調貨所: the line on the right, apart from the tabs and 收集組 on the left; inside the page.
         local F = ns.Framework
-        for _, c in ipairs({ a, m }) do
-            local pt = c._points[1]
-            ok(pt[4] >= UI.DETAIL_X, "on the right (" .. pt[4] .. ")")
-            ok(UI.SWITCH_RIGHT <= F.PANEL_WIDTH - UI.LIST_X, "keeps the right margin")
-            ok(-pt[5] + c._h <= -UI.HEAD_Y, "above the column header")
-            ok(c.cells.on.tip and c.cells.on.tip ~= "", "a tooltip")
-            ok(ns.labelWidth(c.line._text) <= c.line._fixedWidth, "the line fits: " .. c.line._text)
+        local pt = hint.text._points[1]
+        ok(pt[4] >= UI.DETAIL_X, "on the right (" .. pt[4] .. ")")
+        ok(UI.SWITCH_RIGHT <= F.PANEL_WIDTH - UI.LIST_X, "keeps the right margin")
+        ok(-hint.button._points[1][5] + ns.BUTTON_H <= -UI.HEAD_Y, "above the column header")
+        ok(ns.labelWidth(hint.text._text) <= UI.HINT_W, "the line fits: " .. hint.text._text)
+        ok(UI.HINT_X + UI.HINT_W + 6 + (hint.button.gfWidth or 96) + 8 <= UI.SWITCH_RIGHT - UI.ITEMS_BUTTON.w, "個人設定 before 集料項目")
+        eq(hint.button._points[1][5], UI.BAR_Y, "on the first row")
+        for _, c in ipairs({ a, m }) do ok(c.cells.on.tip and c.cells.on.tip ~= "", "a tooltip") end
+        for _, r in ipairs({ ra, rm }) do
+            ok(ns.labelWidth(r.desc._text) <= (r.desc._fixedWidth or r.desc._w), "the line fits: " .. r.desc._text)
         end
-        eq(a._points[1][5], UI.BAR_Y, "自動集料 on the first row"); eq(m._points[1][5], UI.TOOL_Y, "手動刊登 on the second")
         local last = UI.tabs.buttons[#UI.tabs.buttons]
         ok(last._points[1][4] + last._w + 8 <= UI.SWITCH_X.name, "the tabs end before the switches")
         -- GF-009-16: 收集組 is on the filter row, under the switches' rows.
@@ -433,7 +443,7 @@ return function(T)
         local ns = login({})
         local UI, Rules = ns.SupplyUI, ns.SupplyRules
         ns.Framework.open("supply")
-        UI.autoBox.help._scripts.OnClick(UI.autoBox.help)
+        UI.itemsButton._scripts.OnClick(UI.itemsButton) -- GF-067-A (was autoBox.help)
         local f = UI.card("auto")
         ok(f and f:IsShown(), "the card opens next to the switch")
         -- GF-UI-S: the card is 集料項目 (the items only); its sentences moved to the 說明 mode.
@@ -476,7 +486,7 @@ return function(T)
         local UI = ns.SupplyUI
         ns.Framework.open("supply")
         -- GF-UI-S: no 手動刊登說明 card; what it said is in the 說明 mode.
-        eq(UI.manualBox.help, nil, "no 說明 button")
+        eq(UI.manualBox, nil, "no switch here (GF-067-A: on 個人設定), so no 說明 button")
         eq(UI.openCard("manual"), nil, "no card")
         local all = ns.Help.TEXT.supply_manual[2]
         for _, word in ipairs({ "關掉後", "不分享也不顯示刊登", "再打開就恢復" }) do
