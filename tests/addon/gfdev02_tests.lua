@@ -49,7 +49,7 @@ return function(T)
         opts = opts or {}
         wow.reset()
         local ns = wow.login(ADDON_DIR)
-        for _, id in ipairs({ "orders", "adventure", "supply", "roster", "bank" }) do pcall(ns.Framework.open, id) end
+        for _, id in ipairs({ "orders", "adventure", "supply", "roster", "bank", "mysettings" }) do pcall(ns.Framework.open, id) end -- GF-064-A: 個人設定 (the notice switches) too
         ns.NotifyUI.open(); ns.NotifyUI.list():Hide()
         wow.advance(3)
         if not opts.noDev then C_AddOns.IsAddOnLoaded = function(name) return name == "GreenFangToolkit_Dev" end end
@@ -153,9 +153,9 @@ return function(T)
         local N = ns.Notify
         local before = deepCopy(GreenFangToolkitDB)
         slash("preview settings")
-        local f = ns.NotifyUI.list()
-        ok(f:IsShown() and f.settings:IsShown(), "the switches are shown")
-        local boxes = f.settings.boxes
+        -- GF-064-A: the switches are on 職工檔案 → 個人設定 → 通知.
+        ok(ns.Framework.isModuleShown("mysettings"), "the switches are shown")
+        local boxes = ns.SettingsUI.controls.notify
         eq(#boxes, 21, "21 rows (GF-012-D: 黑箱申領, GF-049-A: 捐款感謝)")
         local cols = {}
         for _, c in ipairs(boxes) do cols[c.col] = true end
@@ -174,7 +174,8 @@ return function(T)
         -- After off the switches save again.
         local sup
         for _, c in ipairs(boxes) do if c.key == "supply" then sup = c end end
-        ns.NotifyUI.open(); click(f.setup)
+        ns.NotifyUI.open(); click(ns.NotifyUI.list().setup)
+        ok(ns.Framework.isModuleShown("mysettings"), "the bell's 設定 opens the page")
         sup:SetChecked(false); click(sup)
         eq(N.enabled("supply"), false, "after off a click saves again")
     end))

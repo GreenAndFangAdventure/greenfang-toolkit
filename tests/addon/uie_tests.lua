@@ -116,7 +116,7 @@ return function(env)
         eq(table.concat(pages, ","), "我的物資,綠皮調貨所,臨時黑箱,公會銀行", "subOrder first; the real supply page (registered first) keeps F.NAMES.page (GF-UI-K: 綠皮調貨所)") -- GF-012 adds 臨時黑箱 (was 公會黑庫); GF-063-A adds 公會銀行
         pages = {}
         for _, d in ipairs(F.pagesOf("profile")) do pages[#pages + 1] = d.id end
-        eq(table.concat(pages, ","), "profile,character", "profile and character share 職工檔案")
+        eq(table.concat(pages, ","), "profile,character,mysettings", "profile, character and (GF-064-A) 個人設定 share 職工檔案")
         eq(F.entryOf(F.get("odd")), "page:odd", "unknown entry: its own")
         eq(F.entryOf(F.get("legacy")), "page:legacy", "no entry, unknown id: its own")
         SlashCmdList.GREENFANGTOOLKIT("legacy")

@@ -131,17 +131,17 @@ return function(T)
         ok(printed():find("/gftk 或 /爐石：開啟工具箱", 1, true), "help")
     end)
 
-    test("GF-026-A2 外觀 is kept per character: another character on the account still goes by its guild; 自動 undoes it", function()
+    test("GF-026-A2 外觀 (個人設定) is kept per character: another character on the account still goes by its guild; 自動 undoes it", function()
         local ns = login(LEGACY)
-        ns.Diag.open()
-        eq(#ns.Diag.themeButtons, 4, "自動 綠皮 爐石 中性")
+        ns.SettingsUI.open("theme") -- GF-064-A: 外觀 moved to 個人設定
+        eq(#ns.SettingsUI.controls.themeButtons, 4, "自動 綠皮 爐石 中性")
         local labels = {}
-        for _, b in ipairs(ns.Diag.themeButtons) do labels[#labels + 1] = b:GetText() end
+        for _, b in ipairs(ns.SettingsUI.controls.themeButtons) do labels[#labels + 1] = b:GetText() end
         eq(table.concat(labels, ","), "自動,綠皮,爐石,中性", "labels")
-        eq(ns.Diag.themeButtons[1].gfSelected, true, "自動 chosen")
-        wow.click(ns.Diag.themeButtons[3])
+        eq(ns.SettingsUI.controls.themeButtons[1].gfSelected, true, "自動 chosen")
+        wow.click(ns.SettingsUI.controls.themeButtons[3])
         eq(ns.Themes.currentId(), "hearth", "chosen 爐石")
-        eq(ns.Diag.themeButtons[3].gfSelected, true, "爐石 gold"); eq(ns.Diag.themeButtons[1].gfSelected, false, "自動 not")
+        eq(ns.SettingsUI.controls.themeButtons[3].gfSelected, true, "爐石 gold"); eq(ns.SettingsUI.controls.themeButtons[1].gfSelected, false, "自動 not")
         local guid = wow.state.player.guid
         local saved = wow.logout()
         eq(saved.GreenFangToolkitDB.settings.modules.theme.characters[guid].choice, "hearth", "kept under this GUID")
@@ -152,8 +152,8 @@ return function(T)
         -- Back on the first: still 爐石; 自動 takes it back to 綠皮.
         ns = login(LEGACY, saved)
         eq(ns.Themes.currentId(), "hearth", "the choice stays")
-        ns.Diag.open()
-        wow.click(ns.Diag.themeButtons[1])
+        ns.SettingsUI.open("theme") -- GF-064-A: 外觀 moved to 個人設定
+        wow.click(ns.SettingsUI.controls.themeButtons[1])
         eq(ns.Themes.currentId(), "greenfang", "自動 again")
         eq(ns.Themes.state().choice, nil, "nothing kept for 自動")
     end)
@@ -162,26 +162,26 @@ return function(T)
         local ns = login(LEGACY)
         ns.Framework.open("roster")
         local text1 = ns.Theme.C.text[1]
-        ns.Diag.open()
-        ok(not ns.Diag.reloadButton:IsShown(), "no reload button")
-        wow.click(ns.Diag.themeButtons[3]) -- 爐石
+        ns.SettingsUI.open("theme") -- GF-064-A: 外觀 moved to 個人設定
+        ok(not ns.SettingsUI.controls.reload:IsShown(), "no reload button")
+        wow.click(ns.SettingsUI.controls.themeButtons[3]) -- 爐石
         ok(title():find("^爐石度假服務台｜"), "title at once: " .. title())
         eq(ns.Theme.C.text[1], text1, "colours not changed under a built window")
         eq(ns.Themes.reloadNeeded, true, "reload needed")
-        ok(ns.Diag.reloadButton:IsShown(), "reload button shown")
+        ok(ns.SettingsUI.controls.reload:IsShown(), "reload button shown")
         ok(ns.Themes.diagText():find(ns.Themes.RELOAD_NOTE, 1, true), "the line says so")
         local reloaded = 0
         local old = rawget(_G, "ReloadUI")
         ReloadUI = function() reloaded = reloaded + 1 end
-        wow.click(ns.Diag.reloadButton)
+        wow.click(ns.SettingsUI.controls.reload)
         ReloadUI = old
         eq(reloaded, 1, "the button reloads")
         -- 中性 has the same colours as 綠皮: no reload asked.
-        wow.click(ns.Diag.themeButtons[4])
+        wow.click(ns.SettingsUI.controls.themeButtons[4])
         eq(ns.Themes.reloadNeeded, false, "neutral = the built colours")
-        ok(not ns.Diag.reloadButton:IsShown(), "button hidden again")
+        ok(not ns.SettingsUI.controls.reload:IsShown(), "button hidden again")
         -- The reload: the 爐石 colours from the start.
-        wow.click(ns.Diag.themeButtons[3])
+        wow.click(ns.SettingsUI.controls.themeButtons[3])
         local saved = wow.logout()
         ns = login(LEGACY, saved)
         ns.Framework.open("roster")

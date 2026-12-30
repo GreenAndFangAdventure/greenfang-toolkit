@@ -673,13 +673,24 @@ return function(T)
         wow.advance(5.5)
         ns.Recommend.refreshWindow()
         eq(f.rows[1].b:GetText(), "已推薦", "已推薦")
-        -- 不參加評價.
-        wow.click(f.optOut)
+        -- 不參加評價. GF-064-A: the switch is 個人設定's 「參加評價」 (the same
+        -- setOptOut, drawn the other way round); the window keeps its state and 「個人設定」.
+        eq(f.optOut.text:GetText(), "參加評價", "the window says I take part")
+        wow.click(f.optOut.button)
+        ok(not f:IsShown(), "個人設定 closes the window")
+        local box = ns.SettingsUI.controls.share.rec.box
+        ok(box.checked, "參加評價 ticked")
+        wow.click(box)
         eq(ns.Recommend.participating(), false, "not taking part")
+        ns.Recommend.openWindow()
         eq(f.rows[1].b.gfEnabled, false, "buttons greyed")
+        eq(f.optOut.text:GetText(), "不參加評價", "the window follows")
+        ns.ProfileUI.refresh() -- the 角色資料 page redraws when shown
         eq(c.recText:GetText(), "不參加評價", "own line follows")
         eq(ns.Share.get(A, "CR"), nil, "my record withdrawn")
-        wow.click(f.optOut)
+        eq(ns.db.recommend.chars[wow.state.player.guid].optOut, true, "saved as before (optOut)")
+        ns.SettingsUI.open("share")
+        wow.click(box)
         eq(ns.Recommend.participating(), true, "taking part again")
         ok(ns.Share.get(A, "CR"), "my record is back")
     end)

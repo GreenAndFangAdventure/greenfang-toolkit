@@ -403,7 +403,7 @@ function Diag.refresh()
     end
     window.state:SetText(ns.Sync.shortStatus())
     if Diag.testCheck then Diag.testCheck.set(ns.Orders and ns.Orders.testOn() or false) end
-    if Diag.locationCheck then Diag.locationCheck.set(ns.Sync.shareLocation()) end -- GF-FIX-A (D-019)
+    -- GF-FIX-A (D-019): 分享位置; GF-064-A: only its state, in the 外觀 line (Diag.paintThemeRow).
     Diag.placeReport(window)
     Diag.paintThemeRow()
     Diag.layout()
@@ -433,6 +433,10 @@ end
 -- GF-026-A A2 (plan §5.2, §5.3): 外觀 [自動][綠皮][爐石][中性] for this
 -- character only; the chosen one is gold. Text changes at once; colours
 -- changed after a window was built say so and give 重新載入介面 (no command).
+-- GF-064-A (D-038 ③): the buttons and 重新載入介面 moved to 職工檔案 → 個人設定
+-- (SettingsUI, the same Themes.choose); this row keeps one line of state,
+-- 「外觀：綠皮（自動）｜分享位置：開」, and a 「個人設定」 button (the 分享位置
+-- switch at the top right went too: one line for both, the top stays the status).
 ---------------------------------------------------------------------------
 Diag.THEME_LABEL = "外觀"
 Diag.THEME_X = 100 -- right of 探測
@@ -446,53 +450,31 @@ function Diag.themeTip()
     return "工具箱的名稱和配色。「" .. Th.AUTO_LABEL .. "」依這個角色的公會：" .. table.concat(parts, "、")
         .. "，其他公會和沒有公會用" .. Th.list.neutral.label .. "。只記在這個角色。"
 end
-Diag.themeButtons = {}
+-- 「外觀：綠皮（自動）」: the theme in use, and 自動 when it goes by the guild.
+function Diag.themeText()
+    local Th = ns.Themes
+    local auto = Th.choice() == Th.AUTO
+    return Diag.THEME_LABEL .. "：" .. Th.current().label .. (auto and ("（" .. Th.AUTO_LABEL .. "）") or "")
+end
+-- The whole line: 外觀 and 分享位置 (D-019), the two personal settings this window had.
+Diag.HINT_W = 270
+function Diag.personalText()
+    return Diag.themeText() .. "｜" .. (ns.SettingsUI and ns.SettingsUI.stateText("分享位置", ns.Sync.shareLocation()) or "")
+end
 
 function Diag.themeRow(f)
-    local Th = ns.Themes
-    local label = ns.freeText(f:CreateFontString(nil, "ARTWORK", ns.FIELD_FONT))
-    label:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", Diag.THEME_X, Diag.REPORT_ROW_Y + 7)
-    label:SetText(Diag.THEME_LABEL)
-    Diag.themeLabel = label
-    local x = Diag.THEME_X + ns.labelWidth(Diag.THEME_LABEL) + 8
-    for _, c in ipairs(Th.choices()) do
-        local b = ns.OrdersUI.textButton(f, c.label, function()
-            Th.choose(c.id)
-            Diag.refresh()
-        end)
-        b:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", x, Diag.REPORT_ROW_Y)
-        b.themeId = c.id
-        b:SetScript("OnEnter", function(self)
-            GameTooltip:SetOwner(self, "ANCHOR_TOP")
-            GameTooltip:AddLine(Diag.themeTip(), 1, 1, 1, true)
-            GameTooltip:Show()
-        end)
-        b:SetScript("OnLeave", function() GameTooltip:Hide() end)
-        Diag.themeButtons[#Diag.themeButtons + 1] = b
-        x = x + (b.gfWidth or b:GetWidth()) + 4
-    end
-    local r = ns.OrdersUI.textButton(f, Th.RELOAD_LABEL, function()
-        local reload = rawget(_G, "ReloadUI") or (rawget(_G, "C_UI") and C_UI.Reload)
-        if type(reload) == "function" then reload() end
-    end)
-    r:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", x + 8, Diag.REPORT_ROW_Y)
-    r:SetScript("OnEnter", function(self)
-        GameTooltip:SetOwner(self, "ANCHOR_TOP")
-        GameTooltip:AddLine(Th.RELOAD_NOTE, 1, 1, 1, true)
-        GameTooltip:Show()
-    end)
-    r:SetScript("OnLeave", function() GameTooltip:Hide() end)
-    r:Hide()
-    Diag.reloadButton = r
-    Diag.paintThemeRow()
+    if not ns.SettingsUI then return end
+    local h = ns.SettingsUI.hint(f, Diag.personalText, nil, f)
+    h.text:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", Diag.THEME_X, Diag.REPORT_ROW_Y + 7)
+    if h.text.SetWidth then h.text:SetWidth(Diag.HINT_W) end
+    h.button:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", Diag.THEME_X + Diag.HINT_W + 8, Diag.REPORT_ROW_Y)
+    Diag.themeHint = h
+    Diag.locationHint = h
+    Diag.themeLabel = h.text
 end
 
 function Diag.paintThemeRow()
-    local choice = ns.Themes.choice()
-    for _, b in ipairs(Diag.themeButtons) do ns.Theme.setSelected(b, b.themeId == choice) end
-    if Diag.reloadButton then
-        if ns.Themes.reloadNeeded then Diag.reloadButton:Show() else Diag.reloadButton:Hide() end
-    end
+    if Diag.themeHint then Diag.themeHint.refresh() end
 end
 
 -- GF-UI-B: 30 px text buttons, 2-4 character names (GF-UI-A §2.11 item 3).
@@ -677,14 +659,8 @@ local function create()
     -- GF-026-A A2: 外觀 on the same row, between 探測 and 問題回報.
     Diag.themeRow(f)
     -- GF-FIX-A (D-019): share my location, on unless the player turns it off.
-    -- Off withdraws the shared one (Sync.setShareLocation). Top right, on the
-    -- status line (the bottom row is full).
-    local lx = Diag.WIDTH - 40 - 28 - ns.labelWidth("分享位置")
-    Diag.locationCheck = ns.checkBox(f, "分享位置", lx, -30, function(on)
-        ns.Sync.setShareLocation(on)
-        Diag.refresh()
-    end)
-    Diag.locationCheck.set(ns.Sync.shareLocation())
+    -- GF-064-A (D-038 ③): the switch is on 職工檔案 → 個人設定 (「所在地區」, the
+    -- same Sync.setShareLocation); its state is in the 外觀 line above.
     f:SetScript("OnShow", Diag.refresh)
     f:Hide()
     window = f

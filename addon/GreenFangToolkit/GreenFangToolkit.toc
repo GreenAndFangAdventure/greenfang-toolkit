@@ -98,3 +98,4 @@ AttuneRank.lua
 RaidWish.lua
 RaidWishUI.lua
 KeyItemsUI.lua
+SettingsUI.lua

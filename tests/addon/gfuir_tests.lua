@@ -174,8 +174,8 @@ return function(T)
         local ns = login()
         ns.Framework.open("character")
         local w = main(ns)
-        local mins = { character = 8, roster = 14, orders = 5, recipes = 7, supply = 12, adventure = 12, sleepingbag = 7 }
-        for _, id in ipairs({ "character", "roster", "orders", "recipes", "supply", "adventure", "sleepingbag" }) do
+        local mins = { character = 8, roster = 14, orders = 5, recipes = 7, supply = 12, adventure = 12, sleepingbag = 7, mysettings = 8 } -- GF-064-A: 個人設定
+        for _, id in ipairs({ "character", "roster", "orders", "recipes", "supply", "adventure", "sleepingbag", "mysettings" }) do
             ns.Framework.open(id)
             eq(ns.Framework.current(), id, id .. " open")
             check(ns, w, mins[id], id)

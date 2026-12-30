@@ -34,12 +34,13 @@ H.TEXT = {
     prof_main = { "主職責", "選你最常擔任的職責（坦克、治療、輸出），開冒險單時大家照這個找人。" },
     prof_clear = { "清除定位", "把主職責和可支援一起清空（會先問你）。" },
     prof_can = { "可支援", "除了主職責，你也能擔任的職責，可以多選。" },
-    prof_share = { "分享給公會", "勾起來，公會其他人才看得到你的職責。" },
+    prof_share = { "職責定位", "打勾，公會其他人才看得到你的主職責與可支援；職責本身在「角色資料」選。" }, -- GF-064-A: now on 個人設定
+    prof_share_hint = { "分享給公會", "你的職責有沒有分享給公會；要改按「個人設定」。" }, -- GF-064-A
     prof_alts = { "主分身", "按「設定」從公會名冊選你的主要角色；對方按「確認」後公會才看得到。有人說是你的分身時也在這裡確認。" },
-    prof_rec = { "推薦", "你的成交紀錄：成交幾單、和幾個人、收到幾個推薦和不推薦；按「明細」看每一筆、推薦、不推薦或撤回，也可以勾「不參加評價」。跨公會打開時，公會外的成交也算進同一組數字，要雙方的工具箱都記到才算。" }, -- GF-UI-AC, GF-035-G
+    prof_rec = { "推薦", "你的成交紀錄：成交幾單、和幾個人、收到幾個推薦和不推薦；按「明細」看每一筆、推薦、不推薦或撤回，「不參加評價」在「個人設定」改。跨公會打開時，公會外的成交也算進同一組數字，要雙方的工具箱都記到才算。" }, -- GF-UI-AC, GF-035-G
     prof_biz = { "我的業務", "你下的委託和參加的冒險單；點一列直接打開那張單。" },
     prof_needs = { "個人需求", "看你現在缺哪些物品（由物資調度算出）。" },
-    prof_amulet = { "龍火護符", "你的龍火護符狀態（有、沒有、還沒標）；工具箱讀不到時可以自己按「有」或「沒有」。勾「分享給公會」，公會名冊才看得到你的狀態（只在公會內，不上傳網站），取消勾選就撤回。" }, -- GF-061-A
+    prof_amulet = { "龍火護符", "你的龍火護符狀態（有、沒有、還沒標）；工具箱讀不到時可以自己按「有」或「沒有」。旁邊寫著有沒有分享給公會（只在公會內，不上傳網站），要改到「個人設定」。" }, -- GF-061-A, GF-064-A
 
     -- 職工名冊
     roster_update = { "更新", "重新讀一次公會名冊。平常會自動更新，資料不對時再按。" },
@@ -212,7 +213,7 @@ H.TEXT = {
 
     -- 業務通知（清單）
     notify_read = { "全部已讀", "把所有通知標成已讀，數字會歸零。" },
-    notify_setup = { "設定", "選哪些事要通知你、要不要在聊天框也說一聲。" },
+    notify_setup = { "設定", "打開職工檔案的「個人設定」，在「通知」那一區選哪些事要通知你、要不要在聊天框也說一聲。" }, -- GF-064-A
     notify_rows = { "通知", "每一則通知；點一下打開那張單，右邊是可以直接做的事。" },
 
     -- 事務設定｜同步與診斷
@@ -225,7 +226,8 @@ H.TEXT = {
     set_clear = { "清除結案", "刪掉你已經結束（成交或取消）的委託紀錄；進行中的委託不會動。按下去會先問你。" },
     set_test = { "測試", "打開測試模式，可以自己下單給自己試用；關掉時會刪掉測試單。" },
     set_report = { "問題回報", "工具箱有問題時按這裡：拿到回報處的連結（按 Ctrl+C 複製），再附這一頁和問題畫面的截圖。" },
-    set_location = { "分享位置", "讓公會看到你在哪個區域；關掉就不分享。" },
+    set_location = { "所在地區", "打勾，在線時讓公會看到你在哪個地區（不含座標），也用在職業服務；這台電腦所有角色共用。原本在同步與診斷的「分享位置」就是這個。" }, -- GF-064-A: now on 個人設定
+    set_personal = { "外觀與分享位置", "你現在用的外觀和有沒有分享位置；要改按「個人設定」。" }, -- GF-064-A
 
     -- 0.16.54 跨公會（測試中）: every widget below shows only while the switch is on.
     orders_xg = { "跨公會篩選", "跨公會打開時才有：勾同公會、其他公會、沒有公會，列出那些人的委託；黑名單的人要勾「顯示黑名單」才列出。公會外的列在名字上面有來源小字，「轉述，未經本人確認」的單不能接，按「上線通知」等他本人上線。" },
@@ -286,7 +288,7 @@ H.register("character", {
     { key = "prof_main", get = function() local c = ns.ProfileUI.controls; return { c.mainLabel, roles(c.main) } end },
     { key = "prof_clear", get = function() return ns.ProfileUI.controls.unset end },
     { key = "prof_can", get = function() local c = ns.ProfileUI.controls; return { c.canLabel, roles(c.can) } end },
-    { key = "prof_share", get = function() return withLabel(ns.ProfileUI.controls.share) end },
+    { key = "prof_share_hint", get = function() local h = ns.ProfileUI.controls.shareHint; return h and { h.text, h.button } end }, -- GF-064-A
     { key = "prof_alts", get = function() local c = ns.ProfileUI.controls; return { c.altLabel, c.altText, c.altSet } end },
     { key = "prof_rec", get = function() local c = ns.ProfileUI.controls; return { c.recLabel, c.recText, c.recOpen } end }, -- GF-UI-AC
     { key = "prof_biz", get = function()
@@ -296,7 +298,7 @@ H.register("character", {
     { key = "prof_needs", get = function() local c = ns.ProfileUI.controls; return { c.needsHead, c.needsButton } end },
     { key = "prof_amulet", get = function() -- GF-061-A
         local c = ns.ProfileUI.controls
-        return c.amuletLabel and { c.amuletLabel, c.amuletText, c.amuletMarks.y, c.amuletMarks.n, withLabel(c.amuletShare) }
+        return c.amuletLabel and { c.amuletLabel, c.amuletText, c.amuletMarks.y, c.amuletMarks.n, c.amuletShare }
     end },
 })
 
@@ -738,7 +740,7 @@ H.POPUP[ns.Diag.WINDOW_NAME] = "settings"
 local function diag() return popup(ns.Diag.WINDOW_NAME) end
 H.register("settings", {
     { key = "set_state", get = function() return diag().state end },
-    { key = "set_location", get = function() return withLabel(ns.Diag.locationCheck) end },
+    { key = "set_personal", get = function() local h = ns.Diag.themeHint; return h and { h.text, h.button } end }, -- GF-064-A
     { key = "set_body", get = function() return diag().scroll end },
     { key = "set_export", get = function() return { diag().exportLabel, ns.Diag.exportTSVButton, ns.Diag.exportJSONButton } end },
     { key = "set_refresh", get = function() return ns.Diag.refreshButton end },
@@ -800,4 +802,48 @@ H.register("keyitems", {
     { key = "ki_search", get = function() local c = ki(); return c.search and { c.search, withLabel(c.online) } end },
     { key = "ki_list", get = function() local c = ki(); return c.rows and c.rows[1] and { c.rows, c.why } end },
     { key = "ki_undo", get = function() local c = ki(); return c.undo and { c.undo, c.hint } end },
+})
+
+---------------------------------------------------------------------------
+-- GF-064-A (D-038 ③④): 職工檔案 → 個人設定 (SettingsUI). prof_share and
+-- set_location moved here with their switches.
+---------------------------------------------------------------------------
+
+H.TEXT.my_amulet = { "龍火護符", "打勾，公會名冊才看得到你的龍火護符有或沒有（只在公會內）；取消就撤回。" }
+H.TEXT.my_raid = { "團本意願", "打勾，公會看得到你想去的團本與時段；取消就撤回，大家看到「沒分享」。想去哪些、哪些時段在團本意願視窗填。" }
+H.TEXT.my_rec = { "參加評價", "打勾才記成交紀錄、可以推薦與被推薦；不打勾就是「不參加評價」，你給過的推薦一起收回。" }
+H.TEXT.my_theme = { "外觀", "工具箱的名稱和配色，只記這隻角色；「自動」依公會。配色要按「重新載入介面」才會全部換好。" }
+H.TEXT.my_other = { "在其他頁設定的", "要一邊看內容一邊設的（團本時段、我的服務、調貨所、保管公產、感謝名單、跨公會），這裡只寫現在的狀態，按「去設定」打開那一頁。" }
+H.TEXT.my_notify = { "通知", "選哪些事要通知你、要不要在聊天框也說一聲（小鈴鐺的「設定」也打開這裡）。這些開關所有角色共用，職工單配對的三項只記這隻角色。" }
+ns.Themes.register(H.TEXT.my_other)
+
+local function myRow(key)
+    local SU = ns.SettingsUI
+    local r = SU and SU.controls.share[key]
+    return r and { withLabel(r.box), r.desc, r.scope }
+end
+H.register("mysettings", {
+    { key = "prof_share", get = function() return myRow("prof") end },
+    { key = "my_amulet", get = function() return myRow("amulet") end },
+    { key = "my_raid", get = function() return myRow("raid") end },
+    { key = "set_location", get = function() return myRow("where") end },
+    { key = "my_rec", get = function() return myRow("rec") end },
+    { key = "my_theme", get = function()
+        local c = ns.SettingsUI and ns.SettingsUI.controls
+        return c and c.themeButtons and { c.themeButtons, c.themeScope, c.reload, c.reloadNote }
+    end },
+    { key = "my_other", get = function()
+        local c = ns.SettingsUI and ns.SettingsUI.controls
+        if not c then return nil end
+        local out = {}
+        for _, r in ipairs(c.other) do out[#out + 1] = { r.name, r.state, r.go } end
+        return out
+    end },
+    { key = "my_notify", get = function()
+        local c = ns.SettingsUI and ns.SettingsUI.controls
+        if not (c and c.notify) then return nil end
+        local out = { c.notifyNote }
+        for _, b in ipairs(c.notify) do out[#out + 1] = { b, b.text } end
+        return out
+    end },
 })

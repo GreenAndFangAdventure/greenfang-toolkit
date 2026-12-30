@@ -277,12 +277,14 @@ return function(T)
         wow.click(b)
         list.close._scripts.OnClick(list.close)
         ok(not list:IsShown(), "X closes it")
-        -- the switches inside the list
+        -- the switches: GF-064-A, 「設定」 opens 職工檔案 → 個人設定 → 通知
         wow.click(b)
         wow.click(list.setup)
-        ok(list.settings:IsShown(), "設定")
+        ok(not list:IsShown(), "the list closes")
+        ok(ns.Framework.isModuleShown("mysettings"), "設定 opens 個人設定")
+        eq(ns.SettingsUI.focus, "notify", "at its 通知 part")
         local radarBox
-        for _, c in ipairs(list.settings.boxes) do if c.key == "radar" then radarBox = c end end
+        for _, c in ipairs(ns.SettingsUI.controls.notify) do if c.key == "radar" then radarBox = c end end
         ok(radarBox and radarBox.gfOn == true, "需求雷達 on")
         radarBox:SetChecked(false); radarBox._scripts.OnClick(radarBox)
         eq(N.enabled("radar"), false, "switched off from the list")

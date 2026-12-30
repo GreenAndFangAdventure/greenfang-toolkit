@@ -1285,6 +1285,7 @@ UI.MAT_ROWS = 4      -- material rows in view; more scroll (a recipe has at most
 UI.MAT_ROW_H = 34
 UI.TEXT = {
     shareWhere = "讓會友看到我在哪個地區", -- GF-042-A
+    shareWhereState = "讓會友看到我在哪個地區", -- GF-064-A: the state line (「…：開」)
     productLoading = "物品資料載入中",
     noList = "還不知道要哪些材料：已向線上會友詢問，有人回答就會自動補上",
     noPrice = "沒有價格",
@@ -1334,7 +1335,7 @@ UI.TEXT = {
 }
 UI.HINT = {
     -- GF-042-A: the 分享位置 switch in 我的服務.
-    shareWhere = { "讓會友看到我在哪個地區", "打勾：在線時，看你服務的會友看得到你在哪個地區（不含座標）。", "和「同步與診斷」的「分享位置」是同一個設定。" },
+    shareWhere = { "讓會友看到我在哪個地區", "開：在線時，看你服務的會友看得到你在哪個地區（不含座標）。", "在職工檔案的「個人設定」裡「所在地區」改（和「分享位置」是同一個設定）。" },
     product = { "成品", "這張單要做的東西。滑鼠移上去看物品說明。" },
     guild = { "公會單", "所有會做這個配方的會友都看得到，最先接單的人負責做。點一下改成公會單。" },
     named = { "指定工匠", "只有你選的那位工匠會收到這張單。點一下從會做的人裡選一位。",
@@ -2624,8 +2625,8 @@ function UI.drawServices()
     local hasService = false
     for _, skill in ipairs(skills) do if ns.ClassServices and ns.ClassServices.isSkill(skill) then hasService = true end end
     if f.where then
-        if hasService then f.where.set(ns.Sync.shareLocation()); f.where:Show(); f.where.label:Show()
-        else f.where:Hide(); f.where.label:Hide() end
+        f.where.refresh()
+        f.where.show(hasService)
     end
     f:SetHeight(160 + math.max(1, #skills) * ns.WINDOW_ROW)
 end
@@ -2653,16 +2654,16 @@ function UI.openServices()
         f.recipeFees:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", UI.FIELD_X, 16)
         f.close = UI.textButton(f, "完成", function() f:Hide() end, 96)
         f.close:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -20, 16)
-        -- GF-042-A 地區: the same switch as 「分享位置」 in 同步與診斷 (one setting):
-        -- on, members who see my class services see which area I am in.
-        f.where = ns.checkBox(f, UI.TEXT.shareWhere, UI.FIELD_X + 140, -46, function(on)
-            ns.Sync.setShareLocation(on)
-            UI.drawServices()
-        end)
-        f.where:ClearAllPoints()
-        f.where:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", UI.FIELD_X + 140, 18)
-        f.where:SetScript("OnEnter", function(self) UI.hint(self, UI.HINT.shareWhere) end)
-        f.where:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        -- GF-042-A 地區: the same setting as 「分享位置」 (D-019): on, members who
+        -- see my class services see which area I am in. GF-064-A (D-038 ③): the
+        -- switch is on 職工檔案 → 個人設定 (「所在地區」); here its state and 「個人設定」.
+        if ns.SettingsUI then
+            f.where = ns.SettingsUI.hint(f, function() return ns.SettingsUI.stateText(UI.TEXT.shareWhereState, ns.Sync.shareLocation()) end, "share", f)
+            f.where.text:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", UI.FIELD_X + 140, 22)
+            f.where.button:SetPoint("LEFT", f.where.text, "RIGHT", 8, 0)
+            f.where.button.tip = UI.HINT.shareWhere[3]
+            f.where.show(false)
+        end
         f:Hide()
         UI.servicesPopup = f
     end
