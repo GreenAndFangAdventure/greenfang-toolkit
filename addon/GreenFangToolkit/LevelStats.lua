@@ -155,6 +155,11 @@ function LS.buildRosterButtons(page)
         local b = ns.RaidWishUI.buildRosterButton(page, x, y)
         if b then x = x + b.gfWidth + 10 end
     end
+    -- GF-065-A: 重要道具 right of 團本意願 (KeyItemsUI, loaded later).
+    if ns.KeyItemsUI and ns.KeyItemsUI.buildRosterButton then
+        local b = ns.KeyItemsUI.buildRosterButton(page, x, y)
+        if b then x = x + b.gfWidth + 10 end
+    end
     c.filterX = x
     c.filter = ns.freeText(page:CreateFontString(nil, "ARTWORK", ns.LABEL_FONT))
     c.filter:SetPoint("BOTTOMLEFT", page, "BOTTOMLEFT", x, y + 7)

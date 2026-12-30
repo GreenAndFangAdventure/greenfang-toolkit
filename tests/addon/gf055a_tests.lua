@@ -1,6 +1,6 @@
 -- GF-055-A: 名冊直接看、直接標龍火護符 (owner 2026-12-27 「我想要在職工清單介面
 -- 就可看出龍火護符與設定比較方便」). On the roster, added only:
---   1. (GF-061-A) 任務做完但身上沒有 is 沒有 on the roster: no icon; 有 only.
+--   1. (GF-061-A) 任務做完但身上沒有 is 沒有 on the roster; (GF-065-A) no icon in the rows at all.
 --   2. The member card: a 龍火護符 line for everyone (有／沒有／還沒標), with where it is from.
 --   3. The member menu: 龍火護符 (有／沒有／清除／復原), by Attune's own rule;
 --      (GF-061-A) who may not mark sees it greyed with the reason.
@@ -74,40 +74,35 @@ return function(T)
         return n
     end
 
-    test("GF-055-A 1 (GF-061-A) 有 only: bright; 任務做完, 沒有, 還沒標: none; the level still fits; reuse resets it", done(function()
+    test("GF-055-A 1 (GF-065-A) no icon in the rows: the level keeps the whole cell for 有, 任務做完, 沒有, 還沒標; reuse keeps it", done(function()
         local ns = login()
         offer(ns, B, "AT", "1;o=h"); offer(ns, C, "AT", "1;o=q"); offer(ns, D, "AT", "1;o=n") -- E: not known
         local UI = openPage(ns)
         local rb, rc, rd, re = rowOf(UI, B), rowOf(UI, C), rowOf(UI, D), rowOf(UI, E)
-        ok(rb.atIcon:IsShown() and rb.atIcon._desaturated == false and rb.atIcon._alpha == 1, "有: bright")
-        eq(rb.atIcon._texture, ICON, "the game's own icon")
-        ok(not rc.atIcon:IsShown(), "任務做完但身上沒有 is 沒有: none")
-        ok(not rd.atIcon:IsShown() and not re.atIcon:IsShown(), "沒有、還沒標: none")
         local lv = UI.columns[UI.CELL.level]
-        ok(rb.cell.level._fixedWidth + UI.AMULET_ICON <= lv.w, "the level and the icon side by side (GF-053-A width)")
-        eq(rc.cell.level:GetText(), tostring(rc.member.level), "the level is still there")
-        eq(rc.cell.level._fixedWidth, rc.levelW, "no icon: the whole cell")
-        -- The tooltip of the icon says its answer.
-        UI.showRowTooltip(rb, rb.atSlot)
-        local l1 = GameTooltip._lines[1]
-        eq(type(l1) == "table" and (l1.text or l1[1]) or l1, "龍火護符：有", "its tooltip")
-        -- 丙 gets it: bright now; 乙 loses it: nothing.
+        for _, r in ipairs({ rb, rc, rd, re }) do
+            eq(r.atIcon, nil, r.member.name .. ": no icon")
+            eq(r.cell.level.colW, lv.w, r.member.name .. ": the whole cell")
+            eq(r.cell.level:GetText(), tostring(r.member.level), r.member.name .. ": the level")
+        end
+        eq(rb.cell.level._fixedWidth, rc.cell.level._fixedWidth, "有 and 任務做完: the same width")
+        -- The answer is still on the card (the hover).
+        ok(UI.amuletCardText(rb.member):find("龍火護符：有", 1, true), "the card: " .. UI.amuletCardText(rb.member))
+        -- 丙 gets it, 乙 loses it: nothing moves.
         offer(ns, C, "AT", "1;o=h", T0() + 1); offer(ns, B, "AT", "1;o=n", T0() + 1)
         wow.advance(0.5)
         UI.refresh(false)
         rc, rb = rowOf(UI, C), rowOf(UI, B)
-        ok(rc.atIcon:IsShown() and rc.atIcon._desaturated == false and rc.atIcon._alpha == 1, "丙 now 有: bright")
-        ok(not rb.atIcon:IsShown(), "乙 now 沒有: none")
-        -- Sorting the other way: the row frames change members, no icon is left over.
+        eq(rc.cell.level._fixedWidth, rb.cell.level._fixedWidth, "after the change: the same width")
+        ok(UI.amuletCardText(rc.member):find("龍火護符：有", 1, true), "丙 now 有 on the card")
+        -- Sorting the other way: the row frames change members, every level in its cell.
         UI.sortKey, UI.sortAscending = "name", false
         UI.refresh(true)
         for _, r in ipairs(UI.rows()) do
-            if r:IsShown() and r.member then
-                local st = ns.Attune.stateOf(ns.Share.authorOf(r.member.guid)).state
-                eq(r.atIcon:IsShown(), st == "have", r.member.name .. ": shown by its own answer")
-            end
+            if r:IsShown() and r.member then eq(r.cell.level.colW, lv.w, r.member.name .. ": the whole cell after reuse") end
         end
-        eq(UI.AMULET_FADED, nil, "no faded look any more")
+        eq(UI.AMULET_FADED, nil, "no faded look")
+        eq(UI.AMULET_ICON, nil, "no icon at all")
     end))
 
     test("GF-055-A 2 the member card has a 龍火護符 line for every member, with where it is from; it fits", done(function()
