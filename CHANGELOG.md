@@ -4,7 +4,7 @@
 
 安裝：把 `GreenFangToolkit` 資料夾放到 `World of Warcraft\_forever_\Interface\AddOns\`。在遊戲裡按小地圖按鈕，或輸入 `/gftk` 打開工具箱。
 
-## 未發布
+## 0.16.73（重要道具頁、團本意願分頁、倉庫整併、個人設定、小視窗可拖曳）
 
 只做過離線測試，未實機驗證。
 
