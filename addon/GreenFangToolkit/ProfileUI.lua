@@ -25,6 +25,9 @@ ProfileUI.ROLE_STEP = 108          -- icon + 4 + a 2-3 character name + gap
 -- (the answer, 有 / 沒有 for myself when the toolkit cannot read it, and
 -- 分享給公會: Attune.setShare, the same setting the 龍火護符 window had);
 -- 我的業務 moves down 38 px and shows 5 rows (+N for more), 個人需求 stays.
+-- GF-064-A (D-038 ③): the two 分享給公會 switches moved to 職工檔案 → 個人設定
+-- (SettingsUI); here 職責定位 keeps 「分享給公會：開」 and a 「個人設定」 button,
+-- 龍火護符 keeps 「分享：開」.
 ProfileUI.Y = { head = -40, main = -76, can = -120, share = -162, talent = -200, alt = -238, rec = -276, amulet = -314,
     bizHead = -358, biz = -390, needs = -594 }
 ProfileUI.BIZ_ROWS, ProfileUI.BIZ_ROW = 5, 36
@@ -165,7 +168,12 @@ function ProfileUI.build(p)
     -- GF-010-C: 「清除定位」 is an action (both rows at once, confirmed first), not a role.
     controls.unset = ns.OrdersUI.textButton(p, P().CLEAR_NAME, function() ProfileUI.askClear() end)
     controls.unset:SetPoint("TOPLEFT", p, "TOPLEFT", x0 + 3 * ProfileUI.ROLE_STEP, Y.main + 1)
-    controls.share = ns.checkBox(p, "分享給公會", X, Y.share, function(on) P().setShare(on); ProfileUI.refresh() end)
+    -- GF-064-A: the switch is on 個人設定; the line says how it is set.
+    if ns.SettingsUI then
+        controls.shareHint = ns.SettingsUI.hint(p, ProfileUI.shareText, "share")
+        controls.shareHint.text:SetPoint("TOPLEFT", p, "TOPLEFT", X, Y.share - 6)
+        controls.shareHint.button:SetPoint("TOPLEFT", p, "TOPLEFT", X + 250, Y.share)
+    end
     -- GF-011-D: my own talents, the same summary the guild sees, and 「天賦樹」 (the game's window).
     controls.talentLabel = fieldLabel(p, "天賦", X, Y.talent - 6)
     controls.talentText = ns.freeText(p:CreateFontString(nil, "ARTWORK", ns.LABEL_FONT))
@@ -253,10 +261,9 @@ function ProfileUI.buildAmulet(p)
         controls.amuletMarks[s] = b
         bx = bx + ProfileUI.AMULET_MARK_W[s] + 6
     end
-    controls.amuletShare = ns.checkBox(p, ProfileUI.AMULET_SHARE, X + 320, Y.amulet, function(on)
-        ns.Attune.setShare(on)
-        ProfileUI.refreshAmulet()
-    end)
+    -- GF-064-A: 分享給公會 moved to 個人設定 (the same Attune.setShare); the state stays here.
+    controls.amuletShare = ns.freeText(p:CreateFontString(nil, "ARTWORK", ns.DISABLED_FONT))
+    controls.amuletShare:SetPoint("TOPLEFT", p, "TOPLEFT", X + 330, Y.amulet - 6)
     ns.Attune.onChange(function() if panel and ns.isVisible(panel) then ProfileUI.refreshAmulet() end end)
 end
 
@@ -269,7 +276,17 @@ function ProfileUI.refreshAmulet()
     -- My own toolkit's answer wins over any mark: no buttons then.
     local may = a ~= nil and st.src ~= "auto"
     for _, b in pairs(controls.amuletMarks) do if may then b:Show() else b:Hide() end end
-    controls.amuletShare.set(At.sharing())
+    controls.amuletShare:SetText(ProfileUI.amuletShareText())
+end
+
+-- GF-064-A: the state words the page keeps for the moved switches.
+ProfileUI.SHARE_NAME = "分享給公會"
+function ProfileUI.shareText()
+    local own = P().own()
+    return ProfileUI.SHARE_NAME .. "：" .. ((own ~= nil and own.share == true) and "開" or "關")
+end
+function ProfileUI.amuletShareText()
+    return "分享：" .. ((ns.Attune and ns.Attune.sharing()) and "開" or "關")
 end
 
 -- GF-010-C: anything to clear (a main role or a role in 可支援)?
@@ -305,7 +322,7 @@ function ProfileUI.refresh()
     -- greyed only when there is nothing to clear (or the character is not known yet).
     ns.Theme.setSelected(controls.unset, false)
     if ProfileUI.hasRoles(own) then controls.unset:Enable() else controls.unset:Disable() end
-    controls.share.set(own ~= nil and own.share == true)
+    if controls.shareHint then controls.shareHint.refresh() end
     ProfileUI.refreshOwnTalents()
     ProfileUI.refreshAlts()
     ProfileUI.refreshRecommend()

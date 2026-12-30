@@ -180,16 +180,23 @@ return function(T)
         eq(c.amuletLabel:GetText(), "龍火護符", "the row")
         eq(c.amuletText:GetText(), "還沒標", "nothing known yet")
         ok(c.amuletMarks.y:IsShown() and c.amuletMarks.n:IsShown(), "有／沒有 for myself")
-        ok(c.amuletShare.checked, "分享給公會: on by default (Attune.sharing)")
-        eq(c.amuletShare.label:GetText(), "分享給公會", "its words")
+        -- GF-064-A: 分享給公會 moved to 個人設定 (the same Attune.setShare); the row keeps its state.
+        eq(c.amuletShare:GetText(), "分享：開", "on by default (Attune.sharing)")
         local before = {}
         for k in pairs(ns.db.attune) do before[#before + 1] = k end
         table.sort(before)
-        wow.click(c.amuletShare)
+        ns.SettingsUI.open("share")
+        local box = ns.SettingsUI.controls.share.amulet.box
+        ok(box.checked, "個人設定: ticked")
+        wow.click(box)
         eq(ns.Attune.sharing(), false, "off: Attune.setShare")
-        ok(not c.amuletShare.checked, "drawn off")
-        wow.click(c.amuletShare)
+        ok(not box.checked, "drawn off")
+        ns.Framework.open("character")
+        eq(c.amuletShare:GetText(), "分享：關", "the row follows")
+        ns.SettingsUI.open("share")
+        wow.click(box)
         eq(ns.Attune.sharing(), true, "on again")
+        ns.Framework.open("character")
         local after = {}
         for k in pairs(ns.db.attune) do after[#after + 1] = k end
         table.sort(after)
@@ -210,7 +217,7 @@ return function(T)
         local Y = ns2.ProfileUI.Y
         ok(Y.rec > Y.amulet and Y.amulet > Y.bizHead, "between 推薦 and 我的業務")
         ok(Y.biz - ns2.ProfileUI.BIZ_ROWS * ns2.ProfileUI.BIZ_ROW - 4 > Y.needs, "我的業務 still above 個人需求")
-        local right = c2.amuletShare._points[1][4] + 28 + ns2.labelWidth("分享給公會")
+        local right = c2.amuletShare._points[1][4] + ns2.labelWidth("分享：開")
         ok(right <= ns2.ProfileUI.X + ns2.ProfileUI.W, "fits the half: " .. right)
         -- 說明: registered on the page, two sentences.
         local x = ns2.Help.TEXT.prof_amulet

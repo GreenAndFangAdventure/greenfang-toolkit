@@ -436,18 +436,25 @@ end
 ---------------------------------------------------------------------------
 
 local boxSets = {}  -- [box] = its set function while previewing
+-- GF-064-A (D-038 ④): the switches are on 職工檔案 → 個人設定 → 通知 (SettingsUI).
 local function settingsBoxes(ns)
-    local list = ns.NotifyUI.list and ns.NotifyUI.list()
-    return list and list.settings and list.settings.boxes or {}, list
+    local c = ns.SettingsUI and ns.SettingsUI.controls
+    return c and c.notify or {}, c
 end
 local function resync(ns)
-    local _, list = settingsBoxes(ns)
-    if list and list.settings and list.settings.sync then list.settings.sync() end
+    local _, c = settingsBoxes(ns)
+    if c and c.notifySync then c.notifySync() end
 end
 
 function P.settings(ns)
-    local UI, N = ns.NotifyUI, ns.Notify
-    local f = UI.open()
+    local N = ns.Notify
+    if ns.SettingsUI then
+        -- the page opened by the preview is not remembered as the last page (nothing saved)
+        local st = ns.settings and ns.settings()
+        local was = st and st.lastModule
+        ns.SettingsUI.open("notify")
+        if st then st.lastModule = was end
+    end
     active.settings = true
     local function refuse() say("預覽：設定不會儲存（/gftkdev preview off 後才能改）"); resync(ns) end
     swap("settings", N, "setEnabled", function() refuse() end)
@@ -458,8 +465,6 @@ function P.settings(ns)
             c.set = function() say("預覽：設定不會儲存（/gftkdev preview off 後才能改）") end
         end
     end
-    local click = f.setup and f.setup.GetScript and f.setup:GetScript("OnClick")
-    if click then click(f.setup) end
     P.updateBanner()
     local boxes = settingsBoxes(ns)
     local two = false

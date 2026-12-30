@@ -750,7 +750,7 @@ end
 
 function R.refreshWindow()
     if not (win and win:IsShown()) then return end
-    win.optOut.set(not R.participating())
+    if win.optOut then win.optOut.refresh() end
     win.status:SetText("我：" .. R.mineText())
     local list = R.entries()
     win.list = list
@@ -792,14 +792,16 @@ function R.openWindow()
         if f.TitleText then f.TitleText:SetText("推薦") end
         f.status = ns.freeText(f:CreateFontString(nil, "ARTWORK", ns.LABEL_FONT))
         f.status:SetPoint("TOPLEFT", f, "TOPLEFT", 20, -48)
-        f.status:SetWidth(R.W - 40 - 170)
+        f.status:SetWidth(R.W - 40 - 220) -- GF-064-A: room for 「參加評價」 and 「個人設定」
         f.status:SetJustifyH("LEFT")
         if f.status.SetWordWrap then f.status:SetWordWrap(false) end
-        f.optOut = ns.checkBox(f, R.TEXT.optOut, R.W - 180, -42, function(on)
-            R.setOptOut(on)
-            R.refreshWindow()
-        end)
-        f.optOut.tip = "勾起來：不記成交紀錄、不能推薦別人，別人也不能推薦你；你給過的推薦一起收回。"
+        -- GF-064-A (D-038 ③): 不參加評價 is on 職工檔案 → 個人設定 (「參加評價」,
+        -- the same R.setOptOut drawn the other way round); here its state and 「個人設定」.
+        if ns.SettingsUI then
+            f.optOut = ns.SettingsUI.hint(f, function() return R.participating() and "參加評價" or R.TEXT.optOut end, "share", f)
+            f.optOut.button:SetPoint("TOPRIGHT", f, "TOPRIGHT", -20, -40)
+            f.optOut.text:SetPoint("RIGHT", f.optOut.button, "LEFT", -8, 0)
+        end
         f.head = ns.freeText(f:CreateFontString(nil, "ARTWORK", ns.DISABLED_FONT))
         f.head:SetPoint("TOPLEFT", f, "TOPLEFT", 26, -88)
         f.head:SetText("最近成交（成交後 30 天內可以推薦，撤回不限時間）")

@@ -51,6 +51,7 @@ UI.RESULT = { ["no-authority"] = "只有團本管理者可以設定別人", rost
 UI.ROLE_WORD = { t = "坦", h = "補", d = "輸出" }
 
 local c = { rows = {}, raidBoxes = {}, raidButtons = {}, cells = {} }
+UI.controls = c -- GF-064-A: tests look at the 分享給公會 line
 UI.c = c
 UI.opts = { query = "", online = false, notool = false, mismatch = false, raid = nil }
 
@@ -298,9 +299,15 @@ local function build()
     c.mineHead:SetText("我的設定")
     c.editor = buildEditor(f, X, Y.editor, { noGo = true, slotsW = 520,
         onChange = function(st) say(RW().setMine(st)); UI.draw() end, say = say })
-    c.share = ns.checkBox(f, "分享給公會", X, Y.share, function(on) say(RW().setShare(on), on and "已分享" or "已停止分享（公會看到「沒分享」）"); UI.draw() end)
+    -- GF-064-A (D-038 ③): 分享給公會 is on 職工檔案 → 個人設定 (the same
+    -- RaidWish.setShare); here its state and 「個人設定」. 清除我的設定 clears the wish itself: it stays.
     c.clear = O().textButton(f, "清除我的設定", function() say(RW().clearMine(), "已清除"); UI.draw() end)
     c.clear:SetPoint("TOPLEFT", f, "TOPLEFT", X + 200, Y.share)
+    if ns.SettingsUI then
+        c.share = ns.SettingsUI.hint(f, function() return ns.SettingsUI.stateText("分享給公會", RW().sharing()) end, "share", f)
+        c.share.text:SetPoint("TOPLEFT", f, "TOPLEFT", X, Y.share - 6)
+        c.share.button:SetPoint("LEFT", c.clear, "RIGHT", 10, 0)
+    end
     -- 統計. GF-060-A2: the raid buttons are a filter (全部 + each raid, the
     -- chosen one lit), with a line saying so, on their own row under the head.
     c.statHead = text(f, ns.TITLE_FONT, X, Y.stat, 60)
@@ -581,7 +588,7 @@ function UI.draw()
         rt = UI.ROLE_WORD[p.main] .. (#can > 0 and ("（可支援：" .. table.concat(can, "、") .. "）") or "") .. "　（來自「職責定位」）"
     end
     c.editor.roleText:SetText(rt)
-    c.share.set(RW().sharing())
+    if c.share then c.share.refresh() end
     -- 統計
     local v = RW().view(UI.opts)
     UI.lastView = v
@@ -836,13 +843,13 @@ if ns.Help then
     H.TEXT.roster_raidwish = { "團本意願", "每個人想去哪幾座團本、每週什麼時間可以，每座幾人、哪個時段最多人。有裝工具箱的人自己填，團本管理者可以幫沒裝的人設定。" }
     H.TEXT.adv_raidwish = { "我的團本意願", "打開「團本意願」，設定你想去的團本和每週可以的時間（伺服器時間）。" }
     H.TEXT.rw_rank = { "團本管理者", "會長選誰是團本管理者（預設跟龍火護符「誰可以標記別人」一樣，也可以只有會長或某個階級以上），隨時可以改回來。團本管理者可以幫別人設定團本意願，也可以在別人開的團本單上加人。" }
-    H.TEXT.rw_mine = { "我的設定", "勾想去的團本、加每週可以的時段（可以跨午夜，所有團本共用一份），改了馬上存。勾「我不去團本」大家會看到你不去，關掉「分享給公會」就撤回。" }
+    H.TEXT.rw_mine = { "我的設定", "勾想去的團本、加每週可以的時段（可以跨午夜，所有團本共用一份），改了馬上存。勾「我不去團本」大家會看到你不去；要不要分享給公會，按「個人設定」去改。" }
     H.TEXT.rw_stats = { "統計", "每座幾人想去：算本人的意願，本人沒填才算管理者的設定，分身只算一次，30 天沒上線的不算。！是本人和管理者設定不一致的人數，格子越深人越多，滑過看是誰。" }
     H.TEXT.rw_list = { "名單", "本人意願和管理者設定分開兩欄，誰都不蓋過誰，不一致標！；團本管理者可以按「＋ 加人」從公會名冊選人、按每一列的「設定」「移出」（只動管理者那一欄），「復原」收回這次登入最後 50 筆。「複製名單」把現在列的名字放進框裡，按 Ctrl+C 複製。" }
     H.POPUP[UI.WINDOW_NAME] = "raidwish"
     H.register("raidwish", {
         { key = "rw_rank", get = function() return c.rankLabel and { c.rankLabel, c.rankChoice:IsShown() and c.rankChoice or c.rankLine, c.rankNote } end },
-        { key = "rw_mine", get = function() return c.editor and { c.mineHead, c.editor.boxes, c.share, c.clear } end },
+        { key = "rw_mine", get = function() return c.editor and { c.mineHead, c.editor.boxes, c.share and c.share.text, c.share and c.share.button, c.clear } end },
         { key = "rw_stats", get = function() return c.statHead and { c.statHead, c.allRaids, c.raidButtons, c.best } end },
         { key = "rw_list", get = function() return c.listHead and { c.listHead, c.add, c.heads, c.rows, c.undo, c.copy } end },
     })
