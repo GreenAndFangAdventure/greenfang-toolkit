@@ -4,7 +4,7 @@
 
 安裝：把 `GreenFangToolkit` 資料夾放到 `World of Warcraft\_forever_\Interface\AddOns\`。在遊戲裡按小地圖按鈕，或輸入 `/gftk` 打開工具箱。
 
-## 未發布（龍火護符併進公會名冊）
+## 0.16.72（龍火護符併進名冊）
 
 只做過離線測試，未實機驗證。
 
