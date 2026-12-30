@@ -557,14 +557,28 @@ return function(T)
         eq(c.rows[1].when:GetText(), "約 " .. date("%Y/%m/%d", t - DAY), "about when"); eq(c.rows[1].by:GetText(), "我的", "from")
         ok(c.since:GetText():find(date("%Y/%m/%d", t - DAY), 1, true), "counted from: " .. c.since:GetText())
         ok(not c.hides[1]:IsShown(), "no 隱藏 for a member")
-        press(c.me)
+        -- GF-067-A: 不要列出我 is the 感謝名單 switch on 個人設定 (the same setOut,
+        -- the same question first); here one line and 「個人設定」.
+        eq(c.meHint.text:GetText(), "感謝名單：有列出我", "the line")
+        press(c.meHint.button)
+        eq(ns.Framework.current(), "mysettings", "個人設定 opens")
+        local box = ns.SettingsUI.controls.share.thanks.box
+        eq(box.checked, true, "listed: ticked")
+        press(box)
         eq(ns.GuildThanks.optedOut(), false, "asks first")
         press(ns.Widgets.confirmFrame().yes)
         eq(ns.GuildThanks.optedOut(), true, "off"); eq(ns.Share.get(A, "GTN").v, "1;1", "sent to the guild")
-        eq(c.me:GetText(), "重新列出我", "the way back"); ok(not c.rows[1]:IsShown() and c.none:IsShown(), "not in the list")
+        eq(box.checked, false, "unticked")
+        ns.Framework.open("guildbank")
+        ns.GuildBankUI.openView("guildthanks")
+        eq(c.meHint.text:GetText(), "感謝名單：不列出我", "the way back"); ok(not c.rows[1]:IsShown() and c.none:IsShown(), "not in the list")
         wow.advance(10)
-        press(c.me)
-        eq(ns.GuildThanks.optedOut(), false, "back at once"); eq(c.rows[1].name:GetText(), "測試甲", "listed")
+        ns.SettingsUI.open("share")
+        press(box)
+        eq(ns.GuildThanks.optedOut(), false, "back at once")
+        ns.Framework.open("guildbank")
+        ns.GuildBankUI.openView("guildthanks")
+        eq(c.rows[1].name:GetText(), "測試甲", "listed")
         press(G.pg.buttons.guildbank)
         eq(G.currentView(), "guildbank", "back (the first tab; no 「回公會銀行」 button)")
         eq(c.back, nil, "no back button")
@@ -647,8 +661,14 @@ return function(T)
             G.setView("guildthanks")
             p = G.pg.frames.guildthanks
             local U = ns.GuildThanksUI
-            for _, s in ipairs({ U.OUT_TEXT .. U.SINCE:format("2026/12/21"), U.DONE.back, U.OUT_TEXT .. U.NO_SINCE, ns.GuildThanks.RESULT.wait }) do
-                for _, x in ipairs({ c.since, c.result }) do
+            -- GF-067-A: 不要列出我's results are said on 個人設定 now; the results' line here
+            -- is shorter (the 感謝名單 line and 個人設定 sit at its right).
+            local lines = {}
+            for _, s in ipairs({ U.OUT_TEXT .. U.SINCE:format("2026/12/21"), U.OUT_TEXT .. U.NO_SINCE }) do lines[#lines + 1] = { c.since, s } end
+            for _, s in ipairs({ U.DONE.hide, U.DONE.show, ns.GuildThanks.RESULT.wait, ns.GuildThanks.RESULT["no-authority"] }) do lines[#lines + 1] = { c.result, s } end
+            for _, l in ipairs(lines) do
+                local s = l[2]
+                for _, x in ipairs({ l[1] }) do
                     x:SetText(s)
                     eq(table.concat((K.fitProblems(p)), " | "), "", "fits: " .. s)
                 end

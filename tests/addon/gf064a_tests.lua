@@ -60,8 +60,9 @@ return function(T)
         local c = SU.controls
         local names = {}
         for _, r in ipairs(c.share) do names[#names + 1] = r.box.label:GetText() .. "/" .. r.scope:GetText() end
-        eq(table.concat(names, ","), "職責定位/只有這隻角色,龍火護符/只有這隻角色,團本意願/只有這隻角色,所在地區/所有角色共用,參加評價/只有這隻角色",
-            "five rows and where each is kept")
+        -- GF-067-A: 感謝名單 (was 不要列出我 on 公會銀行) is the sixth, in a guild.
+        eq(table.concat(names, ","), "職責定位/只有這隻角色,龍火護符/只有這隻角色,團本意願/只有這隻角色,所在地區/所有角色共用,參加評價/只有這隻角色,感謝名單/只有這隻角色",
+            "six rows and where each is kept")
         local before = shape(GreenFangToolkitDB)
         local guid = wow.state.player.guid
         -- Each switch: off, then on again, through the page.
@@ -193,7 +194,9 @@ return function(T)
         ns.RaidWish.setMine({ raids = "b", slots = { { d = 1, s = 40, l = 4 } } })
         SU.refresh()
         eq(o.raid.state:GetText(), "想去 1 個團本、每週 1 段", "after setting")
-        ok(o.supply.state:GetText():find("^自動集料 ") and o.supply.state:GetText():find("餘料", 1, true), "調貨所: " .. o.supply.state:GetText())
+        -- GF-067-A: 調貨所 and 感謝名單 are switches on this page now (物資調度, 分享給公會): no line here.
+        eq(o.supply, nil, "no 調貨所 line"); eq(o.thanks, nil, "no 感謝名單 line")
+        ok(SU.controls.supply.auto.pair:IsShown(), "物資調度 on the page instead")
         ok(o.xg.state:GetText() == "關", "跨公會 off by default")
         ok(not o.bank.state:IsShown(), "保管公產 only for a custodian")
         ok(o.services.state:IsShown(), "我的服務")
@@ -211,8 +214,6 @@ return function(T)
         wow.click(o.xg.go)
         ok(ns.CrossGuildUI.window():IsShown(), "跨公會 window")
         ns.CrossGuildUI.window():Hide()
-        wow.click(o.supply.go)
-        eq(ns.Framework.current(), "supply", "調貨所 page")
         ns.RaidWish.clearMine()
         -- Reading the lines wrote nothing (the wish set above is cleared again: RaidWish's own fields).
         eq(shape(GreenFangToolkitDB), before, "no saved table gains or loses a key")

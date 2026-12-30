@@ -139,12 +139,7 @@ local function create()
     local f = ns.popupWindow(RUI.WINDOW_NAME, RUI.WIDTH, RUI.HEIGHT)
     ns.Theme.formPanel(f)
     f:SetPoint("CENTER", 0, 0)
-    f:SetMovable(true)
-    f:EnableMouse(true)
-    f:RegisterForDrag("LeftButton")
-    f:SetScript("OnDragStart", f.StartMoving)
-    f:SetScript("OnDragStop", f.StopMovingOrSizing)
-    f:SetClampedToScreen(true)
+    ns.Widgets.draggable(f) -- GF-067-A: one drag for every window (on the screen, back in place when opened again, nothing saved)
     if f.TitleText then f.TitleText:SetText(Raid().featureName() .. "｜名單") end
     local W = RUI.WIDTH - 40
     f.head = text(f, ns.FIELD_FONT, W)

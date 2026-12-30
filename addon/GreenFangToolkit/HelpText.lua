@@ -847,3 +847,52 @@ H.register("mysettings", {
         return out
     end },
 })
+
+---------------------------------------------------------------------------
+-- GF-067-A (D-038 ③, GF-064-A §三): 自動集料, 手動刊登, 分享的餘料 (調貨所)
+-- and 感謝名單 (不要列出我) are switches on 個人設定. Their entries move with
+-- them (appended here: the lines above stay as they were); the old places
+-- keep one line of state and 「個人設定」.
+---------------------------------------------------------------------------
+
+local function entryOf(page, key)
+    for i, e in ipairs(H.pages[page] or {}) do if e.key == key then return e, i end end
+    return nil
+end
+local function drop(page, key)
+    local _, i = entryOf(page, key)
+    if i then table.remove(H.pages[page], i) end
+end
+local function hintParts(h) return h and { h.text, h.button } end
+
+H.TEXT.supply_personal = { "自動集料與手動刊登", "現在開或關；要改按「個人設定」，在「物資調度」那一區。這台電腦所有角色共用。" }
+H.TEXT.supply_auto_help = { "集料項目", "列出自動集料會看哪些物品；分享的餘料要算哪裡在「個人設定」改。" }
+H.TEXT.my_share_all = { "分享的餘料", "分享給公會的「可能多幾個」要算哪裡：全部＝行囊、材料袋、銀行、信箱（未收）；只算身上＝行囊和材料袋。缺幾個一律四處都算。" }
+H.TEXT.my_thanks = { "感謝名單", "打勾，捐款累積達到門檻時公會的感謝名單列出你；取消前會先問一次。每個角色各自設定。" }
+H.TEXT.gt_me = { "感謝名單", "你有沒有列在感謝名單上；要改按「個人設定」。每個角色各自設定。" }
+H.TEXT.my_other = { "在其他頁設定的", "要一邊看內容一邊設的（團本時段、我的服務、保管公產、跨公會），這裡只寫現在的狀態，按「去設定」打開那一頁。" }
+ns.Themes.register(H.TEXT.my_other)
+
+drop("supply", "supply_auto")
+drop("supply", "supply_manual")
+H.register("supply", {
+    { key = "supply_personal", get = function() return hintParts(ns.SupplyUI.personalHint) end },
+})
+do
+    local e = entryOf("supply", "supply_auto_help")
+    if e then e.get = function() return ns.SupplyUI.itemsButton end end
+    e = entryOf("guildbank", "gt_me")
+    if e then e.get = function() return hintParts(ns.GuildThanksUI.c.meHint) end end
+end
+
+local function supplyRow(key)
+    local SU = ns.SettingsUI
+    local r = SU and SU.controls.supply[key]
+    return r and { r.name, r.pair, r.desc, SU.controls.supplyScope }
+end
+H.register("mysettings", {
+    { key = "my_thanks", get = function() return myRow("thanks") end },
+    { key = "supply_auto", get = function() return supplyRow("auto") end },
+    { key = "supply_manual", get = function() return supplyRow("manual") end },
+    { key = "my_share_all", get = function() return supplyRow("shareAll") end },
+})

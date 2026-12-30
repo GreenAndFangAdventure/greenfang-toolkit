@@ -136,11 +136,18 @@ return function(T)
         local L = ns.SupplyListings
         ns.Framework.open("supply")
         local UI = ns.SupplyUI
-        eq(UI.manualBox.label._text, "手動刊登", "name kept")
+        -- GF-067-A: the switch is on 個人設定 → 物資調度 (the same setter); 調貨所 keeps a line.
+        ok(UI.personalHint.text._text:find("手動刊登", 1, true), "name kept on 調貨所's line")
+        ns.SettingsUI.open("supply")
+        local manual = ns.SettingsUI.controls.supply.manual
+        eq(manual.name._text, "手動刊登", "name kept on 個人設定")
+        ns.Framework.open("supply")
         local l = L.create({ direction = "need", itemID = PATTERN, quantity = 1, days = 14, note = "" })
         ok(l, "listed")
         -- GF-009-15: the 「關」 cell of the 「開｜關」 pair.
-        UI.manualBox.cells.off._scripts.OnClick(UI.manualBox.cells.off)
+        ns.SettingsUI.open("supply")
+        manual.pair.cells.off._scripts.OnClick(manual.pair.cells.off)
+        ns.Framework.open("supply")
         eq(ns.Supply.manualOn(), false, "off")
         -- Off: my listings are no longer published (an empty snapshot), the 刊登 button is off.
         local rec = ns.Share.get(ns.Share.selfAuthor(), L.GROUP)

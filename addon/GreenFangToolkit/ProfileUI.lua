@@ -428,6 +428,7 @@ function ProfileUI.openCard(m)
         f = ns.popupWindow(ProfileUI.CARD_NAME, ProfileUI.CARD_W, ProfileUI.CARD_H)
         f:SetPoint("CENTER", 0, 60)
         f:EnableMouse(true)
+        ns.Widgets.draggable(f) -- GF-067-A: drag it; back in place when opened again
         ns.exclusivePopup(f)
         f.classIcon = f:CreateTexture(nil, "ARTWORK"); f.classIcon:SetSize(40, 40)
         f.classIcon:SetPoint("TOPLEFT", f, "TOPLEFT", 24, -48)

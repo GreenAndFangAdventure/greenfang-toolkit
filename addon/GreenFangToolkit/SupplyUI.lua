@@ -57,6 +57,12 @@ UI.SWITCH_LINE = {
     auto = { on = "依任務與存貨算缺件並分享", off = "已關閉：不計算、不分享" }, -- GF-009-15
     manual = { on = "自己發布徵求或供應並分享", off = "已關閉：不分享、不顯示刊登" },
 }
+-- GF-067-A (D-038 ③, GF-064-A §三): the two switches and 分享的餘料 are on
+-- 職工檔案 → 個人設定 → 物資調度 now (the same setters and saved fields);
+-- here one line of state and 「個人設定」 (SettingsUI.hint) at the top right,
+-- 集料項目 at its right end. The words above stay: 個人設定 uses them.
+UI.HINT_X, UI.HINT_W = UI.SWITCH_X.name, 270
+UI.ITEMS_BUTTON = UI.SWITCH_HELP.auto
 UI.SWITCH_TIP = {
     auto = "自動集料（預設開，可隨時關）：依白名單任務的進度和你的行囊、材料袋、銀行、信箱，自動算出缺的和可能多的物品，"
         .. "只把這些物品的數量分享給公會。按「集料項目」看包含的物品。",
@@ -237,7 +243,8 @@ UI.EMPTY = {
     guild = "目前沒有任何徵求、供應或臨時黑箱物品",
     mine = "還沒有刊登",
 }
-UI.EMPTY_FILTERED = "沒有符合的項目，換個篩選試試"
+UI.EMPTY_FILTERED = "目前的篩選沒有符合的物品" -- GF-067-A (was 沒有符合的項目，換個篩選試試): and 清除篩選 under it
+UI.EMPTY_CLEAR = "清除篩選"
 UI.SEARCH_DELAY = 0.15
 UI.SEARCH_W, UI.KIND_W, UI.SCOPE_W, UI.GROUP_W = 150, 96, 130, 170
 UI.FILTER_X = { searchLabel = 22, search = 66, kindLabel = 232, kind = 276, scopeLabel = 388, scope = 432,
@@ -282,7 +289,7 @@ ns.Themes.register(UI, { "STOCK_TEXT", "STOCK_NAME", "STOCK_OWN_NAME", "KIND_TIP
 UI.FILTER_OFF = { search = "", kind = "all", scope = "all", holder = "all" }
 UI.filterStats = { built = 0, hits = 0, base = 0 }
 
-local panel, tabs, statePanel, autoBox, manualBox, postButton, header, detailHeader
+local panel, tabs, statePanel, postButton, header, detailHeader
 local groupLabel, groupButton
 local classLabel, classButton
 local rows, detailRows = {}, {}
@@ -1017,12 +1024,16 @@ function UI.drawState()
     if not statePanel then return end
     local kind = UI.pageState()
     local words = UI.EMPTY[state.tab]
-    if #(state.base or {}) > 0 or UI.holderFilter() then words = UI.EMPTY_FILTERED end -- (保管人 cuts the rows themselves)
+    local filtered = #(state.base or {}) > 0 or UI.holderFilter() -- (保管人 cuts the rows themselves)
+    if filtered then words = UI.EMPTY_FILTERED end
+    if UI.emptyClear then UI.emptyClear:Hide() end
     if not state.preview and not state.failed then
         local key, title, sub = UI.stockEmpty()
         if key then statePanel.set(key == "list" and "unknown" or "empty", title, sub); return end
     end
     statePanel.set(kind, kind == "empty" and words or nil)
+    -- GF-067-A: the filters hide every row: 「清除篩選」 under the words.
+    if UI.emptyClear and kind == "empty" and filtered and not state.preview then UI.emptyClear:Show() end
 end
 -- /gftk supply state <empty|loading|stale|error|off>: show one state for a
 -- screenshot (MANUAL §3uif); nothing is read or changed.
@@ -1732,6 +1743,7 @@ local function buildStockNote()
     local f = ns.popupWindow(UI.STOCK_NOTE_NAME, UI.STOCK_NOTE_W, UI.STOCK_NOTE_H)
     f:SetPoint("CENTER", 0, 80)
     f:EnableMouse(true)
+    W.draggable(f) -- GF-067-A: drag it; back in place when opened again
     ns.exclusivePopup(f)
     if f.TitleText then f.TitleText:SetText(UI.STOCK_NOTE_TITLE) end
     f.icon = f:CreateTexture(nil, "ARTWORK"); f.icon:SetSize(ns.ROW_ICON, ns.ROW_ICON)
@@ -1988,8 +2000,7 @@ function UI.refresh()
     if not panel then return end
     if ns.inCombat() then UI.pending = true; return end
     UI.pending = false
-    autoBox.setOn(Supply.autoOn())
-    manualBox.setOn(Supply.manualOn())
+    if UI.personalHint then UI.personalHint.refresh() end -- GF-067-A
     W.setEnabled(postButton, Supply.manualOn())
     drawFilters()
     UI.drawXG() -- GF-035-C
@@ -2114,59 +2125,6 @@ local function cellPair(parent, texts, widths, tip, onClick)
 end
 UI.cellPair = cellPair
 
-local function switchRow(parent, key, text, y, onClick)
-    local X = UI.SWITCH_X
-    local c = CreateFrame("Frame", nil, parent)
-    c:SetSize(UI.SWITCH_W, ns.BUTTON_H)
-    c:SetPoint("TOPLEFT", parent, "TOPLEFT", X.button, y)
-    c.gfSwitch = key
-    c.cells = {}
-    for i, state in ipairs({ "on", "off" }) do
-        local b = CreateFrame("Button", nil, c)
-        b:SetSize(UI.SWITCH_CELL_W, ns.BUTTON_H)
-        b:SetPoint("TOPLEFT", c, "TOPLEFT", (i - 1) * UI.SWITCH_CELL_W, 0)
-        b.gfFill = Th.fill(b, Th.C.fill, "BACKGROUND")
-        b.gfEdges = Th.border(b, Th.C.line, "BORDER")
-        b.gfHover = Th.fill(b, Th.C.hover, "HIGHLIGHT")
-        b.gfHoverEdges = Th.border(b, Th.C.lineHover, "HIGHLIGHT")
-        b.text = b:CreateFontString(nil, "ARTWORK", ns.FIELD_FONT)
-        b.text:SetPoint("CENTER", b, "CENTER", 0, 0)
-        b.text:SetText(UI.SWITCH_STATE[state])
-        b.gfState = state
-        -- A click sets that cell's state; the lit one does nothing.
-        b:SetScript("OnClick", function(self)
-            local want = self.gfState == "on"
-            if want ~= c.gfOn then onClick(want) end
-        end)
-        b.tip = UI.SWITCH_TIP[key]
-        withTip(b)
-        Th.guardHover(b)
-        c.cells[state] = b
-    end
-    c.label = label(parent, text, ns.FIELD_FONT)
-    c.label:SetPoint("TOPLEFT", parent, "TOPLEFT", X.name, y - 6)
-    c.line = label(parent, "", ns.LABEL_FONT)
-    c.line:SetPoint("TOPLEFT", parent, "TOPLEFT", X.line, y - 6)
-    local help = UI.SWITCH_HELP[key]
-    if help then
-        c.help = Th.button(parent, help.text, help.w, ns.BUTTON_H)
-        c.help:SetPoint("TOPLEFT", parent, "TOPLEFT", UI.SWITCH_RIGHT - help.w, y)
-        c.help:SetScript("OnClick", function(self) UI.openCard(key, self) end)
-    end
-    c.line:SetWidth(UI.SWITCH_RIGHT - (help and (help.w + 8) or 0) - X.line)
-    if c.line.SetWordWrap then c.line:SetWordWrap(false) end
-    function c.setOn(on)
-        on = on and true or false
-        c.gfOn = on
-        paintCell(c.cells.on, on)
-        paintCell(c.cells.off, not on)
-        c.stateText = on and c.cells.on.text or c.cells.off.text
-        c.line:SetText(UI.switchLine(key, on))
-    end
-    c.tip = UI.SWITCH_TIP[key]
-    return c
-end
-UI.switchRow = switchRow
 
 -- GF-FIX-F: what 自動集料 covers, straight from SupplyRules (never a copy):
 -- { { rule, title, state, chapters = { { title, items = { { itemID, label, need } } } } } }.
@@ -2247,19 +2205,19 @@ function UI.drawCard(key)
     if UI.CARD_SUB[key] then f.sub = put(UI.CARD_SUB[key], ns.LABEL_FONT, Th.C.muted, 10) else f.sub = nil end
     if key == "auto" then
         -- GF-009-15: 分享的餘料 全部｜只算身上 (the player's own setting).
-        if not f.share then
-            f.shareLabel = f:CreateFontString(nil, "ARTWORK", ns.FIELD_FONT)
-            f.shareLabel:SetText(UI.SHARE_TEXT)
-            f.share = cellPair(f, UI.SHARE_STATE, UI.SHARE_CELL_W, UI.SHARE_TIP, function(on)
-                Supply.setShareAll(on); UI.drawCard("auto"); UI.refresh()
-            end)
+        -- GF-067-A: set on 個人設定 → 物資調度; here its state and 「個人設定」
+        -- (which closes this card first).
+        local SU = ns.SettingsUI
+        if not f.shareHint and SU and SU.hint then f.shareHint = SU.hint(f, SU.shareAllState, "supply", f) end
+        if f.shareHint then
+            f.shareHint.text:ClearAllPoints()
+            f.shareHint.text:SetPoint("TOPLEFT", f, "TOPLEFT", pad, y - 6)
+            f.shareHint.text:SetWidth(UI.HINT_W)
+            f.shareHint.button:ClearAllPoints()
+            f.shareHint.button:SetPoint("TOPLEFT", f, "TOPLEFT", pad + UI.HINT_W + 6, y)
+            f.shareHint.refresh()
+            y = y - ns.BUTTON_H - 10
         end
-        f.shareLabel:ClearAllPoints()
-        f.shareLabel:SetPoint("TOPLEFT", f, "TOPLEFT", pad, y - 6)
-        f.share:ClearAllPoints()
-        f.share:SetPoint("TOPLEFT", f, "TOPLEFT", pad + 96, y)
-        f.share.setOn(Supply.shareAllOn())
-        y = y - ns.BUTTON_H - 10
     end
     f.lines = {}
     for _, line in ipairs(UI.cardLines(key)) do f.lines[#f.lines + 1] = put(line) end
@@ -2308,6 +2266,7 @@ function UI.openCard(key, owner)
         f = W.flowCard(UI.CARD_NAME[key], UI.CARD_TITLE[key])
         W.closeButton(f)
         if f.SetClampedToScreen then f:SetClampedToScreen(true) end
+        W.draggable(f) -- GF-067-A: drag it; next to its button again when opened again
         cards[key] = f
     end
     UI.drawCard(key)
@@ -2321,11 +2280,21 @@ function UI.card(key) return cards[key] end
 local function build(p)
     panel = p
     -- GF-UI-H: no title line (it sat under the sub-tab row); see UI.BAR_Y.
-    -- GF-FIX-F: two switch rows on the right (was 「啟用：」 + two check boxes).
-    autoBox = switchRow(p, "auto", UI.AUTO_TEXT, UI.BAR_Y, function(on) Supply.setAuto(on); UI.refresh() end)
-    manualBox = switchRow(p, "manual", UI.MANUAL_TEXT, UI.TOOL_Y, function(on) Supply.setManual(on); UI.refresh() end)
-    autoBox.help.tip = "自動集料會看哪些物品"
-    withTip(autoBox.help)
+    -- GF-067-A: the switches moved to 個人設定 (was GF-FIX-F's two switch rows):
+    -- 「自動集料：ON｜手動刊登：ON」, 「個人設定」, and 集料項目 at the right end.
+    local SU = ns.SettingsUI
+    if SU and SU.hint then
+        UI.personalHint = SU.hint(p, SU.supplyState, "supply")
+        UI.personalHint.text:SetPoint("TOPLEFT", p, "TOPLEFT", UI.HINT_X, UI.BAR_Y - 6)
+        UI.personalHint.text:SetWidth(UI.HINT_W)
+        UI.personalHint.button:SetPoint("TOPLEFT", p, "TOPLEFT", UI.HINT_X + UI.HINT_W + 6, UI.BAR_Y)
+    end
+    local IB = UI.ITEMS_BUTTON
+    UI.itemsButton = Th.button(p, IB.text, IB.w, ns.BUTTON_H)
+    UI.itemsButton:SetPoint("TOPLEFT", p, "TOPLEFT", UI.SWITCH_RIGHT - IB.w, UI.BAR_Y)
+    UI.itemsButton:SetScript("OnClick", function(self) UI.openCard("auto", self) end)
+    UI.itemsButton.tip = "自動集料會看哪些物品"
+    withTip(UI.itemsButton)
     tabs = Th.tabStrip(p, (function()
         local items = {}
         for _, t in ipairs(UI.TABS) do items[#items + 1] = { key = t.key, text = t.text } end
@@ -2382,7 +2351,7 @@ local function build(p)
     groupLabel:SetPoint("TOPLEFT", p, "TOPLEFT", FX.groupLabel, FY - 6)
     groupButton = ns.choiceButton(p, UI.GROUP_W, FX.group, FY, UI.groupOptions,
         function(value) UI.setGroup(value) end, "全部")
-    UI.groupLabel, UI.groupButton, UI.autoBox, UI.manualBox = groupLabel, groupButton, autoBox, manualBox
+    UI.groupLabel, UI.groupButton = groupLabel, groupButton
     -- GF-FIX-I: 類別 (multi-select; drawFilters places it per tab).
     classLabel = label(p, "類別", ns.FIELD_FONT)
     classLabel:SetPoint("TOPLEFT", p, "TOPLEFT", FX.classLabel, FY - 6)
@@ -2422,6 +2391,10 @@ local function build(p)
     statePanel = W.statePanel(p, UI.LIST_W, 120)
     statePanel:SetPoint("TOPLEFT", p, "TOPLEFT", UI.LIST_X, UI.TOP - 24)
     UI.statePanel = statePanel
+    -- GF-067-A: every filter off (UI.clearFilters, as a jump does), then the list again.
+    UI.emptyClear = ns.OrdersUI.textButton(p, UI.EMPTY_CLEAR, function() UI.clearFilters(); UI.refresh() end)
+    UI.emptyClear:SetPoint("TOP", statePanel, "BOTTOM", 0, -4)
+    UI.emptyClear:Hide()
     -- A screenshot preview never outlives the page.
     if p.HookScript then p:HookScript("OnHide", function() state.preview = nil end) end
     -- GF-FIX-F: the switch cards go with the page too.
@@ -2443,6 +2416,7 @@ local function build(p)
     UI.listBar:SetPoint("TOPLEFT", p, "TOPLEFT", UI.LIST_X + UI.LIST_W + UI.BAR_GAP, UI.TOP)
     -- GF-UI-V: the old right column is a small window now, opened by a click on a row.
     local dp = ns.popupWindow(UI.DETAIL_NAME, UI.POP_W, UI.POP_H)
+    W.draggable(dp) -- GF-067-A: drag it; next to the row again when another row is opened
     if dp.title and dp.title.SetText then dp.title:SetText(UI.DETAIL_TITLE) end
     dp:Hide()
     UI.detailPop = dp
@@ -2816,6 +2790,7 @@ local function buildForm()
     if f.SetFrameLevel then f:SetFrameLevel(UI.FORM_LEVEL) end
     f:SetPoint("CENTER", UIParent, "CENTER", 0, UI.FORM_Y)
     if f.SetClampedToScreen then f:SetClampedToScreen(true) end
+    W.draggable(f) -- GF-067-A: drag it; back in place when opened again
     f.TitleText:SetText("刊登")
     local x, y = 24, -48
     local function row(text)

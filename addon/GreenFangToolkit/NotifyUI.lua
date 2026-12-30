@@ -292,6 +292,7 @@ local function build()
     if f.SetFrameLevel then f:SetFrameLevel(100) end
     Th.panel(f)
     f:EnableMouse(true)
+    ns.Widgets.draggable(f) -- GF-067-A: drag it; under the bell again when opened again
     f.title = label(f, UI.NAME, ns.FIELD_FONT)
     f.title:SetPoint("TOPLEFT", f, "TOPLEFT", 12, -10)
     f.close = Th.closeButton(f)

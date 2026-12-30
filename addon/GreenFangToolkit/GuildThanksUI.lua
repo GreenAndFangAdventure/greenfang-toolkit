@@ -4,6 +4,9 @@
 -- deposits reached a threshold: the name, the threshold, about when, whose
 -- toolkit knows it. The latest first: no rank, no amounts (GuildThanks.lua).
 -- 不要列出我 / 重新列出我 for oneself; the guild master also sees 隱藏 / 恢復.
+-- GF-067-A (D-038 ③): 不要列出我 is the switch 感謝名單 on 職工檔案 → 個人設定
+-- (the same GuildThanks.setOut, the same question first); here one line,
+-- 「感謝名單：有列出我」, and 「個人設定」 (SettingsUI.hint).
 -- build() makes the rows once; draw() only sets text and shows / hides.
 
 local _, ns = ...
@@ -17,11 +20,11 @@ UI.HEADINGS = { { "會友", 8, 300 }, { "累積捐款達到", 330, 180 }, { "大
 UI.INTRO = "謝謝每一位捐款給公會的會友。只算存入公會銀行的金幣，依達成日期排，不是名次。"
 UI.SINCE = "從 %s 起算（工具箱裡最早的金幣紀錄），更早的捐款遊戲沒有留下，算不到。"
 UI.NO_SINCE = "還沒有金幣紀錄：有會友在遊戲裡打開公會銀行後才會開始算。"
-UI.ME = { on = "不要列出我", off = "重新列出我" }
-UI.ASK_ME = "不要把你列在感謝名單？會友的名單上也不會有你，隨時可以按「重新列出我」改回。"
+UI.ME_STATE = "感謝名單：%s" -- GF-067-A (was the button 不要列出我 / 重新列出我)
+UI.ME_HINT_W = 160
+UI.TEXT_W = UI.W - 380 -- the results' line left of it (短句：已隱藏…, 已恢復)
 UI.ASK_HIDE = "把 %s 從感謝名單隱藏？會友的名單上也不會顯示，之後可以按「恢復」。"
-UI.DONE = { out = "已不列出你，會友那邊稍後也會更新", back = "已重新列出你，達到過門檻的話，稍後會再出現在名單",
-    hide = "已隱藏，會友那邊稍後也會更新", show = "已恢復" }
+UI.DONE = { hide = "已隱藏，會友那邊稍後也會更新", show = "已恢復" }
 UI.OUT_TEXT = "你選擇了不列出自己。"
 UI.NONE = { "還沒有會友的捐款累積達到 %d 金", "達到後會出現在這裡" }
 UI.LOADING = "公會名冊還在載入，稍等一下"
@@ -44,10 +47,9 @@ local function say(r, done)
     UI.draw()
 end
 
--- Out asks first; back in does not.
-function UI.pressMe()
-    if TH().optedOut() then return say(TH().setOut(false), UI.DONE.back) end
-    ns.Widgets.confirm(UI.ASK_ME, function() say(TH().setOut(true), UI.DONE.out) end)
+function UI.meText()
+    local SU = ns.SettingsUI
+    return string.format(UI.ME_STATE, SU and SU.thanksText and SU.thanksText() or "")
 end
 function UI.pressHide(e)
     if not e then return end
@@ -63,10 +65,18 @@ function UI.build(p)
     c.intro = text(p, ns.LABEL_FONT, X, top, UI.W - 140)
     c.intro:SetText(UI.INTRO)
     c.since = text(p, ns.DISABLED_FONT, X, top - 26, UI.W - 140)
-    c.me = ns.Theme.button(p, UI.ME.on, 120, ns.BUTTON_H)
-    c.me:SetPoint("TOPRIGHT", p, "TOPLEFT", X + UI.W, top - 32)
-    c.me:SetScript("OnClick", UI.pressMe)
-    c.result = text(p, ns.LABEL_FONT, X, top - 52, UI.W - 140)
+    -- GF-067-A: 「感謝名單：有列出我」 and 「個人設定」 at the right, on the results'
+    -- line (was 不要列出我, under the 起算 line).
+    local SU = ns.SettingsUI
+    if SU and SU.hint then
+        c.meHint = SU.hint(p, UI.meText, "share")
+        local bw = c.meHint.button.gfWidth or 96
+        c.meHint.button:SetPoint("TOPRIGHT", p, "TOPLEFT", X + UI.W, top - 46)
+        c.meHint.text:SetPoint("TOPLEFT", p, "TOPLEFT", X + UI.W - bw - 8 - UI.ME_HINT_W, top - 52)
+        c.meHint.text:SetWidth(UI.ME_HINT_W)
+        if c.meHint.text.SetJustifyH then c.meHint.text:SetJustifyH("RIGHT") end
+    end
+    c.result = text(p, ns.LABEL_FONT, X, top - 52, UI.TEXT_W)
     for i, hd in ipairs(UI.HEADINGS) do
         c.heads[i] = text(p, ns.FIELD_FONT, X + hd[2], top - 84, hd[3])
         c.heads[i]:SetText(hd[1])
@@ -143,8 +153,7 @@ function UI.draw()
     c.list = v.rows
     c.since:SetText(not guild and "" or (out and UI.OUT_TEXT or "")
         .. (v.since and string.format(UI.SINCE, TH().dayText(v.since)) or UI.NO_SINCE))
-    c.me:SetText(out and UI.ME.off or UI.ME.on)
-    if guild then c.me:Show() else c.me:Hide() end
+    if c.meHint then c.meHint.refresh(); c.meHint.show(guild) end
     local any = #v.rows > 0
     for _, h in ipairs(c.heads) do if any then h:Show() else h:Hide() end end
     if any then c.bar:Show() else c.bar:Hide() end

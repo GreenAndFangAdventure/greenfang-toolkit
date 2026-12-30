@@ -1099,6 +1099,18 @@ UI.EMPTY = {
     noRoster = { art = "refresh", text = "" }, -- the 更新 button itself sits under the icon
     noMatch = { art = "person", text = "沒有", grey = true },
 }
+-- GF-067-A (as 配方 / 冒險業務, GF-066-A): no rows because of a filter: the
+-- words say so, and 「清除篩選」 under them (UI.clearFilters, the 清除 button's).
+UI.EMPTY_FILTERED = "目前的篩選沒有符合的會友"
+UI.EMPTY_CLEAR = "清除篩選"
+-- Any filter or search text that can leave the list empty.
+function UI.anyFilter()
+    local f = UI.filters
+    if f.skill or f.class or f.skills or f.classes or f.roles or f.online or f.active or f.toolkit
+        or f.minLevel or f.levelBand then return true end
+    if type(f.keyItems) == "table" and next(f.keyItems) ~= nil then return true end
+    return searchBox ~= nil and str(searchBox:GetText()) ~= ""
+end
 function UI.emptyState(s)
     local state = ns.guildState()
     if state ~= "guild" then return state end
@@ -2313,13 +2325,16 @@ function UI.drawEmpty(state)
     UI.emptyKey = state
     if not e then
         UI.emptyIcon:Hide(); UI.emptyLabel:SetText(""); UI.emptyLabel:Hide(); UI.emptyUpdate:Hide()
+        if UI.emptyClear then UI.emptyClear:Hide() end
         return
     end
     ns.GameIcons.set(UI.emptyIcon, e.art)
     if UI.emptyIcon.SetDesaturated then UI.emptyIcon:SetDesaturated(e.grey == true) end
-    UI.emptyLabel:SetText(e.text)
-    if e.text ~= "" then UI.emptyLabel:Show() else UI.emptyLabel:Hide() end
+    local filtered = state == "noMatch" and UI.anyFilter() -- GF-067-A
+    UI.emptyLabel:SetText(filtered and UI.EMPTY_FILTERED or e.text)
+    if filtered or e.text ~= "" then UI.emptyLabel:Show() else UI.emptyLabel:Hide() end
     if state == "noRoster" then UI.emptyUpdate:Show() else UI.emptyUpdate:Hide() end
+    if UI.emptyClear then if filtered then UI.emptyClear:Show() else UI.emptyClear:Hide() end end
 end
 
 -- The member count, right-aligned on the tool bar: [人頭] shown/all.
@@ -2436,6 +2451,9 @@ local function build(p)
     UI.emptyUpdate = O.textButton(f, "更新", manualUpdate)
     UI.emptyUpdate:SetPoint("TOP", UI.emptyIcon, "BOTTOM", 0, -10)
     UI.emptyUpdate:Hide()
+    UI.emptyClear = O.textButton(f, UI.EMPTY_CLEAR, function() UI.clearFilters() end) -- GF-067-A
+    UI.emptyClear:SetPoint("TOP", UI.emptyLabel, "BOTTOM", 0, -12)
+    UI.emptyClear:Hide()
     -- GF-001-Q: the selected member's actions (the same as the right-click menu).
     local bar = CreateFrame("Frame", nil, f)
     bar:SetPoint("TOPLEFT", f, "BOTTOMLEFT", 20, UI.LIST_BOTTOM - 6)
@@ -2524,12 +2542,7 @@ local function createExport()
     if exportWindow then return end
     local f = ns.popupWindow("GreenFangToolkit_ExportWindow", 920, 560)
     f:SetPoint("CENTER", 0, 10)
-    f:SetMovable(true)
-    f:EnableMouse(true)
-    f:RegisterForDrag("LeftButton")
-    f:SetScript("OnDragStart", f.StartMoving)
-    f:SetScript("OnDragStop", f.StopMovingOrSizing)
-    f:SetClampedToScreen(true)
+    ns.Widgets.draggable(f) -- GF-067-A: one drag for every window (on the screen, back in place when opened again, nothing saved)
     if f.TitleText then f.TitleText:SetText(UI.exportTitle()) end
     exportWindow = f
     exportInfo = f:CreateFontString(nil, "ARTWORK", ns.LABEL_FONT)

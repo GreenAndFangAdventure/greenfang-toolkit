@@ -608,18 +608,25 @@ return function(T)
         local p = panelOf(ns, "supply")
         local UI = ns.SupplyUI
         local out = {}
-        for _, c in ipairs({ UI.autoBox, UI.manualBox }) do
+        -- GF-067-A: the switches are on 個人設定 → 物資調度; 調貨所 keeps its line.
+        if UI.personalHint.text:IsTruncated() then out[#out + 1] = "調貨所's line cut: " .. plain(UI.personalHint.text._text) end
+        ns.SettingsUI.open("supply")
+        for _, r in ipairs(ns.SettingsUI.controls.supply) do
+            local c = r.pair
             for _, on in ipairs({ true, false }) do
                 c.setOn(on)
+                r.desc:SetText(r.def.desc(on))
                 for _, b in ipairs({ c.cells.on, c.cells.off }) do
                     local need = wow.textWidth(b.text._text, b.text._font) + PAD
                     if need > b._w then out[#out + 1] = string.format("%s (%d + %d px > %d)", b.text._text, need - PAD, PAD, b._w) end
                 end
-                if c.line:IsTruncated() then
-                    out[#out + 1] = string.format("%s cut (%d px > %d)", plain(c.line._text), wow.textWidth(c.line._text, c.line._font), c.line._fixedWidth)
+                if r.desc:IsTruncated() then
+                    out[#out + 1] = string.format("%s cut (%d px > %d)", plain(r.desc._text), wow.textWidth(r.desc._text, r.desc._font), r.desc._fixedWidth)
                 end
             end
         end
+        ns.SettingsUI.refresh()
+        ns.Framework.open("supply")
         report(out, "物資調度 switches")
         report(fitProblems(p), "物資調度 fit")
     end)

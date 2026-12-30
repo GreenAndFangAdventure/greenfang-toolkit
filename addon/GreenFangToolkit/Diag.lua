@@ -530,12 +530,7 @@ local function createReport()
     ns.Theme.formPanel(f)
     f.gfEscLevel = ns.ESC_LEVEL.popup -- ESC closes this before 同步與診斷 under it
     f:SetPoint("CENTER", 0, 40)
-    f:SetMovable(true)
-    f:EnableMouse(true)
-    f:RegisterForDrag("LeftButton")
-    f:SetScript("OnDragStart", f.StartMoving)
-    f:SetScript("OnDragStop", f.StopMovingOrSizing)
-    f:SetClampedToScreen(true)
+    ns.Widgets.draggable(f) -- GF-067-A: one drag for every window (on the screen, back in place when opened again, nothing saved)
     if f.TitleText then f.TitleText:SetText(ns.Themes.name() .. "｜問題回報") end
     local inner = Diag.REPORT_W - 40
     f.how = f:CreateFontString(nil, "ARTWORK", ns.LABEL_FONT)
@@ -587,12 +582,7 @@ local function create()
     -- opaque form colour, as the forms and drop-down lists (Theme.formPanel).
     ns.Theme.formPanel(f)
     f:SetPoint("CENTER", 0, 20)
-    f:SetMovable(true)
-    f:EnableMouse(true)
-    f:RegisterForDrag("LeftButton")
-    f:SetScript("OnDragStart", f.StartMoving)
-    f:SetScript("OnDragStop", f.StopMovingOrSizing)
-    f:SetClampedToScreen(true)
+    ns.Widgets.draggable(f) -- GF-067-A: one drag for every window (on the screen, back in place when opened again, nothing saved)
     if f.TitleText then f.TitleText:SetText(ns.Themes.name() .. "｜同步與診斷") end
     f.state = f:CreateFontString(nil, "ARTWORK", ns.TITLE_FONT)
     f.state:SetPoint("TOPLEFT", f, "TOPLEFT", 20, -36)

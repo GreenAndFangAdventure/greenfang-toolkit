@@ -203,6 +203,7 @@ local function build()
     local f = ns.popupWindow(LS.WINDOW_NAME, LS.W, -H + 96)
     f:SetPoint("CENTER", 0, 40)
     f:EnableMouse(true)
+    ns.Widgets.draggable(f) -- GF-067-A: drag it; back in place when opened again
     ns.exclusivePopup(f)
     if f.TitleText then f.TitleText:SetText(LS.TITLE) end
     local W = LS.W - 40
