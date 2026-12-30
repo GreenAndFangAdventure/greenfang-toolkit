@@ -229,13 +229,16 @@ return function(T)
         eq(R.options()[2].text, "精英　團員以上", "a full-width name as it is")
         eq(R.choose(2), "ok", "團員以上")
         eq(st(ns, D).state .. st(ns, F).state, "havenone", "C (團員) and E (精英) count")
-        ns.AttuneUI.open()
+        local items = R.menuItems()
+        ok(items[1].header and items[1].text:find("團員以上", 1, true), "the menu's gold line: " .. items[1].text)
         -- Renamed: the name is nowhere: the default.
         ranks(ns, { [B] = { "老團員", 2 }, [C] = { "老團員", 2 }, [F] = { "老團員", 2 } })
         eq(R.rule().state, "missing", "the name is gone")
         eq(st(ns, D).state .. st(ns, F).state, "unknownunknown", "the default until picked again")
-        R.draw()
-        eq(R.ui.note:GetText(), R.CHANGED, "the guild master is asked to pick again")
+        items = R.menuItems()
+        eq(items[2].text, R.CHANGED, "the guild master is asked to pick again (GF-061-A: in the right-click menu)")
+        ok(items[2].header, "a line, not a choice")
+        for i = 3, #items do ok(not items[i].text:find(R.CURRENT, 1, true), "nothing says （目前） while the rank is gone") end
         eq(R.choose(2), "ok", "picked again: 老團員以上")
         eq(R.rule().state, "ok", "in force")
         -- Reordered: 老團員 goes up to 1, 精英　團員 down to 2.
@@ -290,37 +293,40 @@ return function(T)
         -- ATM is decoded the same way whatever ATS says (0.16.65 sees ATM only).
         offer(ns, E, "ATM", marks(ns, { { a = C, g = "o", s = "y", t = T0() } }))
         eq(#ns.Share.decoded(E, "ATM"), 1, "ATM as before")
-        -- The window: a member sees one line.
-        local f = ns.AttuneUI.open()
-        local ui = ns.AttuneRank.ui
-        ok(not ui.choice:IsShown() and ui.line:IsShown(), "a member: no menu")
-        eq(ui.line:GetText(), "會員以上", "the setting in force")
-        eq(ui.note:GetText(), "目前包含 5 個角色", "how many")
-        ok(f:IsShown(), "open")
-        local intro = ns.AttuneUI.c.intro:GetText()
-        ok(intro:find("有權限的人標記", 1, true), "the opening line says the new rule")
-        local _, chars = intro:gsub("[^\128-\191]", "")
-        ok(chars * 16 <= ns.AttuneUI.W - 40, "it fits its one line at 16 px: " .. chars)
-        eq(ns.AttuneUI.RESULT["no-authority"], "只有會長、審核幹部和會長選的階級以上可以標記別人", "the refusal")
-        -- The guild master: the menu, a pick from it.
+        -- GF-061-A: no window. A member: no choices, the setting in words.
+        eq(ns.AttuneUI, nil, "no window")
+        eq(#ns.AttuneRank.menuItems(), 0, "a member: no choices")
+        eq(ns.AttuneRank.summary(), "會員以上", "the setting in force")
+        eq(ns.AttuneRank.count(), 5, "how many")
+        ok(ns.AttuneRank.diagText():find("包含 5 個角色", 1, true), "the diag line says it too")
+        eq(ns.UI.AMULET_RESULT["no-authority"], "只有會長、審核幹部和會長選的階級以上可以標記別人", "the refusal")
+        local mi = ns.UI.amuletMenuItems(ns.Roster.current().members[2])
+        for _, it in ipairs(mi) do ok(it.key ~= "amuletrank", "a member has no 誰可以標記別人") end
+        -- The guild master: 誰可以標記別人 in the right-click menu, a pick from its second menu.
         local ns2, setLeader = login({ leader = true })
-        local f2 = ns2.AttuneUI.open()
-        local u2 = ns2.AttuneRank.ui
-        ok(u2.choice:IsShown() and not u2.line:IsShown(), "the guild master: the menu")
-        eq(u2.choice:GetText(), "只有會長和審核幹部", "the default")
-        eq(wow.click(u2.choice), "onclick", "opens")
-        u2.choice.choose(3)
-        eq(ns2.AttuneRank.rule().floor, 3, "picked")
-        eq(u2.choice:GetText(), "新進以上", "shown")
-        eq(ns2.AttuneUI.c.result:GetText(), ns2.AttuneRank.RESULT.ok, "said so")
-        -- Placed right of the scope line, above the search row, inside the window.
         local R2 = ns2.AttuneRank
-        ok(R2.UI_Y - ns2.BUTTON_H > -136, "above the search box")
-        ok(R2.UI_X + R2.LABEL_W + R2.CHOICE_W + 8 + R2.NOTE_W <= ns2.AttuneUI.W - 20, "inside the window")
-        ok(f2:IsShown(), "open")
+        local U2 = ns2.UI
+        local has = false
+        for _, it in ipairs(U2.amuletMenuItems(ns2.Roster.current().members[2])) do if it.key == "amuletrank" then has = true end end
+        ok(has, "the guild master's menu has 誰可以標記別人")
+        ok(U2.openAmuletRank(), "its second menu opens")
+        local items = R2.menuItems(function(res) U2.amuletSay(R2.RESULT[res]) end)
+        ok(items[1].header and items[1].text:find("只有會長和審核幹部", 1, true), "the gold line: " .. items[1].text)
+        eq(items[2].text, R2.DEFAULT_TEXT .. R2.CURRENT, "the default is in force")
+        local pick
+        for _, it in ipairs(items) do if it.key == "atrank-3" then pick = it end end
+        ok(pick and pick.text == "新進以上", "新進以上 is a choice")
+        pick.fn()
+        eq(R2.rule().floor, 3, "picked")
+        eq(R2.lastResult, "ok", "taken")
+        eq(U2.amuletSaid, R2.RESULT.ok, "said so")
+        local again = R2.menuItems()
+        local cur
+        for _, it in ipairs(again) do if it.key == "atrank-3" then cur = it end end
+        eq(cur.text, "新進以上" .. R2.CURRENT, "shown as in force")
         setLeader(false); ns2.Bank.invalidate()
-        ns2.AttuneUI.draw()
-        ok(not u2.choice:IsShown(), "no longer guild master: no menu")
+        eq(#R2.menuItems(), 0, "no longer guild master: no choices")
+        eq(U2.openAmuletRank(), nil, "nor the menu")
         eq(R2.choose(nil), "no-authority", "and no pick")
     end))
 
@@ -371,16 +377,16 @@ return function(T)
         wow.leaveCombat()
     end))
 
-    test("GF-053-C 12 help words: two sentences at most", done(function()
+    test("GF-053-C 12 help words: two sentences at most; the window's words are gone (GF-061-A)", done(function()
         local ns = login()
-        for _, k in ipairs({ "at_rank", "at_mark", "roster_attune" }) do
+        for _, k in ipairs({ "roster_list", "roster_more" }) do
             local x = ns.Help.TEXT[k]
             ok(x and x[1] ~= "" and x[2] ~= "", k)
             local _, n = x[2]:gsub("。", "")
             ok(n <= 2, k .. ": " .. n .. " sentences")
         end
-        local found = false
-        for _, e in ipairs(ns.Help.pages.attune or {}) do if e.key == "at_rank" then found = true end end
-        ok(found, "on the 龍火護符 window's help")
+        ok(ns.Help.TEXT.roster_list[2]:find("誰可以標記別人", 1, true), "the list's help says where 誰可以標記別人 is")
+        for _, k in ipairs({ "at_rank", "at_mark", "roster_attune" }) do eq(ns.Help.TEXT[k], nil, k .. " gone") end
+        eq(ns.Help.pages.attune, nil, "no 龍火護符 window help")
     end))
 end

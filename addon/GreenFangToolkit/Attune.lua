@@ -62,6 +62,13 @@ for _, g in ipairs(At.GATES) do At.byCode[g.code] = g end
 At.STATE = { h = "have", q = "quest", n = "none" }
 At.STATE_TEXT = { have = "有", quest = "任務做完但身上沒有", none = "沒有", unknown = "還不知道" }
 At.ORDER = { "have", "quest", "none", "unknown" }
+-- GF-061-A (owner D-038 「只需要統計有或沒有」): what the roster shows. The
+-- states above stay as they are (the wire, the merge, markFloor); on the
+-- screen 任務做完但身上沒有 counts as 沒有, and nothing known is 還沒標.
+At.SHOWN = { have = "have", quest = "none", none = "none", unknown = "unknown" }
+At.SHOWN_TEXT = { have = "有", none = "沒有", unknown = "還沒標" }
+At.SHOWN_ORDER = { "have", "none", "unknown" }
+function At.shownOf(state) return At.SHOWN[state] or "unknown" end
 
 local stats = { reads = 0, unread = 0, waited = 0, published = 0, marks = 0, ignored = 0, rejected = 0, builds = 0 }
 At.stats = stats
@@ -516,7 +523,7 @@ function At.itemIcon(gate)
 end
 function At.resetIcons() icons = {} end -- tests
 
--- The list for the window. opts: allLevels, state (filter), query, online.
+-- The list (the diag line, tests; GF-061-A: the window is gone). opts: allLevels, state (filter), query, online.
 -- Returns rows { m, a, st }, counts { have, quest, none, unknown, total }
 -- over the level scope (before the other filters), ready (roster known).
 function At.view(opts)
@@ -642,8 +649,8 @@ function At.diagText()
     local mm, count = myMarks(false), 0
     for _, gates in pairs(mm or {}) do for _ in pairs(gates) do count = count + 1 end end
     local cc = build()
-    return string.format("%s（%d 級）：有 %d、任務做完但身上沒有 %d、沒有 %d、還不知道 %d｜全公會本人回報 %d、標記 %d｜自己：%s（%s）｜我的標記 %d 筆、可以標別人：%s｜讀取 %d 次、讀不到 %d、戰鬥中等候 %d、送出 %d｜標記者 %d、不採用的標記 %d、格式不合 %d",
-        At.GATES[1].name, ns.MAX_LEVEL or 60, n.have, n.quest, n.none, n.unknown, auto, marked,
+    return string.format("%s（%d 級）：有 %d、沒有 %d（其中任務做完但身上沒有 %d）、還沒標 %d｜全公會本人回報 %d、標記 %d｜自己：%s（%s）｜我的標記 %d 筆、可以標別人：%s｜讀取 %d 次、讀不到 %d、戰鬥中等候 %d、送出 %d｜標記者 %d、不採用的標記 %d、格式不合 %d",
+        At.GATES[1].name, ns.MAX_LEVEL or 60, n.have, n.none + n.quest, n.quest, n.unknown, auto, marked,
         mine and At.STATE_TEXT[At.STATE[mine]] or "讀不到", At.sharing() and "分享中" or "不分享", count,
         At.isManager() and "是" or "否", stats.reads, stats.unread, stats.waited, stats.published,
         cc.markers, cc.ignored, stats.rejected)

@@ -1,7 +1,8 @@
 -- GF-053-A: 名冊「更多篩選」的龍火護符 (owner 2026-12-27 「篩選器加上龍火護符。
--- 另外是否可以有個符合遊戲龍火護符的標記?」). Four boxes with Attune's words
--- (有／任務做完但身上沒有／沒有／還不知道), several at once, with every other
--- filter; and the game's own icon of item 16309 in 等級 for 有 only.
+-- 另外是否可以有個符合遊戲龍火護符的標記?」). GF-061-A (D-038 「只需要統計有或
+-- 沒有」): three boxes (有／沒有／還沒標; 任務做完但身上沒有 is 沒有), several at
+-- once, with every other filter; and the game's own icon of item 16309 in 等級
+-- for 有 only. The 龍火護符 window (test 9) is gone: the roster shows it.
 -- Offline only (made-up names and GUIDs); nothing checked in game.
 
 return function(T)
@@ -76,24 +77,26 @@ return function(T)
         for _, r in ipairs(UI.rows()) do if r:IsShown() and r.member and r.member.guid == "Player-" .. a then return r end end
     end
 
-    test("GF-053-A 1 four boxes with Attune's words under 等級; each alone shows its members", done(function()
+    test("GF-053-A 1 three boxes (有／沒有／還沒標) under 等級; each alone shows its members", done(function()
         local ns = login()
         answers(ns)
         local UI = openPage(ns)
         local At = ns.Attune
-        for _, k in ipairs(At.ORDER) do
+        local n = 0
+        for _ in pairs(UI.amuletChecks) do n = n + 1 end
+        eq(n, 3, "three boxes, no 任務做完但身上沒有")
+        for _, k in ipairs(At.SHOWN_ORDER) do
             local c = UI.amuletChecks[k]
             ok(c and c._parent == UI.moreFilterMenu, k .. " in the drop-down")
-            eq(c.label:GetText(), At.STATE_TEXT[k], k .. ": Attune's own words")
+            eq(c.label:GetText(), At.SHOWN_TEXT[k], k .. ": the roster's words")
         end
         eq(UI.amuletLabel:GetText(), "龍火護符", "a heading")
         eq(count(UI), "6/6", "nothing ticked: no filter")
         tick(UI, "have"); eq(count(UI), "2/6", "有: 乙, 己")
         tick(UI, "have"); eq(count(UI), "6/6", "off again: everyone")
         eq(UI.filters.amulet, nil, "none ticked = no filter")
-        tick(UI, "quest"); eq(count(UI), "1/6", "任務做完但身上沒有: 丙"); tick(UI, "quest")
-        tick(UI, "none"); eq(count(UI), "2/6", "沒有: 丁 and me (my own read, 0 in bags)"); tick(UI, "none")
-        tick(UI, "unknown"); eq(count(UI), "1/6", "還不知道: 戊"); tick(UI, "unknown")
+        tick(UI, "none"); eq(count(UI), "3/6", "沒有: 丙 (任務做完但身上沒有), 丁 and me (my own read, 0 in bags)"); tick(UI, "none")
+        tick(UI, "unknown"); eq(count(UI), "1/6", "還沒標: 戊"); tick(UI, "unknown")
         eq(count(UI), "6/6", "all off")
     end))
 
@@ -102,14 +105,14 @@ return function(T)
         answers(ns)
         local UI = openPage(ns)
         tick(UI, "have"); tick(UI, "unknown")
-        eq(count(UI), "3/6", "有 or 還不知道: 乙, 己, 戊")
+        eq(count(UI), "3/6", "有 or 還沒標: 乙, 己, 戊")
         UI.onlineCheck._scripts.OnClick(UI.onlineCheck)
         eq(count(UI), "2/6", "and online: 乙, 戊")
         UI.onlineCheck._scripts.OnClick(UI.onlineCheck)
-        tick(UI, "unknown"); tick(UI, "quest") -- 有 or 任務做完
-        eq(count(UI), "3/6", "乙, 己, 丙 (25: no level limit)")
+        tick(UI, "unknown"); tick(UI, "none") -- 有 or 沒有
+        eq(count(UI), "5/6", "乙, 己, 丙, 丁, me (25 and 12: no level limit)")
         UI.levelBox:SetText("30"); UI.levelBox._scripts.OnTextChanged(UI.levelBox); wow.advance(1)
-        eq(count(UI), "2/6", "with 等級 30 以上: 丙 (25) goes")
+        eq(count(UI), "3/6", "with 等級 30 以上: 丙 (25) and 丁 (12) go")
         UI.levelBox:SetText(""); UI.levelBox._scripts.OnTextChanged(UI.levelBox); wow.advance(1)
         UI.filters.classes = { MAGE = true }; UI.refresh(true)
         eq(count(UI), "1/6", "with 職業 法師: 丙")
@@ -118,7 +121,7 @@ return function(T)
         eq(count(UI), "2/6", "with 等級統計 60: 乙, 己")
         ns.LevelStats.setBand(nil)
         local text = UI.filterStatusText()
-        ok(text:find("龍火護符 有、任務做完但身上沒有", 1, true), "同步與診斷 says what is ticked, in order: " .. text)
+        ok(text:find("龍火護符 有、沒有", 1, true), "同步與診斷 says what is ticked, in order: " .. text)
     end))
 
     test("GF-053-A 3 the count on 更多篩選 counts it once; 清除 clears it; the menu still closes outside and on ESC", done(function()
@@ -147,12 +150,14 @@ return function(T)
         for k, c in pairs(UI.amuletChecks) do eq(c.checked, false, k .. " unticked") end
         eq(UI.moreFilterText(), "更多篩選", "no count")
         eq(count(UI), "6/6", "everyone")
-        -- The menu has room for the four boxes under 等級 (not 4 rows any more).
+        -- The menu has room for the three boxes and the hint under 等級 (not 4 rows any more).
         local h = menu._h
-        local lastY = UI.amuletChecks.unknown._points[1][5]
-        ok(h >= -lastY + UI.MORE_FILTER_ROW, "the last box inside the menu: " .. h .. " vs " .. lastY)
+        local lastY = UI.amuletHint._points[1][5]
+        ok(h >= -lastY + UI.MORE_FILTER_ROW - 6, "the hint inside the menu: " .. h .. " vs " .. lastY)
+        ok(lastY < UI.amuletChecks.unknown._points[1][5], "under the last box")
+        eq(UI.amuletHint:GetText(), UI.AMULET_SELF_HINT, "到個人頁面設定")
         local w = menu._w
-        ok(w >= 8 + 28 + ns.labelWidth(ns.Attune.STATE_TEXT.quest), "the longest words fit: " .. w)
+        ok(w >= 8 + 4 + ns.labelWidth(UI.AMULET_SELF_HINT), "the longest words fit: " .. w)
     end))
 
     test("GF-053-A 4 new answers while filtering: the list follows, the scroll place stays", done(function()
@@ -221,10 +226,10 @@ return function(T)
         ok(rowOf(UI, B).atIcon:IsShown(), "asked again later: 乙 (有) has it")
         eq(rowOf(UI, B).atIcon._texture, ICON, "the file the game gave")
         for _, a in ipairs({ D, E }) do
-            ok(not rowOf(UI, a).atIcon:IsShown(), a .. ": not 有, no icon (還不知道 is not 沒有)")
+            ok(not rowOf(UI, a).atIcon:IsShown(), a .. ": not 有, no icon (還沒標 is not 沒有)")
         end
-        -- GF-055-A: 任務做完但身上沒有 (丙) has the same icon, faded.
-        ok(rowOf(UI, C).atIcon:IsShown() and rowOf(UI, C).atIcon._desaturated == true, "丙 (任務做完): the icon, faded")
+        -- GF-061-A: 任務做完但身上沒有 (丙) is 沒有 on the roster: no faded icon any more.
+        ok(not rowOf(UI, C).atIcon:IsShown(), "丙 (任務做完): no icon")
         ok(rowOf(UI, F).atIcon:IsShown(), "己 (有) too")
         ok(UI.amuletDiagText():find("讀得到", 1, true), "diag: the icon is there")
     end))
@@ -264,10 +269,10 @@ return function(T)
         for _, r in ipairs(UI.rows()) do
             if r:IsShown() then
                 local st = ns.Attune.stateOf(ns.Share.authorOf(r.member.guid)).state
-                -- GF-055-A: 任務做完 has it too, faded.
-                eq(r.atIcon:IsShown(), st == "have" or st == "quest", r.member.name .. ": icon only on 有 / 任務做完 after reuse")
-                if r.atIcon:IsShown() then eq(r.atIcon._desaturated == true, st == "quest", r.member.name .. ": faded on 任務做完 only") end
-                if st ~= "have" and st ~= "quest" then eq(r.cell.level._fixedWidth, r.levelW, "and the level width is back") end
+                -- GF-061-A: 有 only (任務做完 is 沒有, no faded icon).
+                eq(r.atIcon:IsShown(), st == "have", r.member.name .. ": icon only on 有 after reuse")
+                if r.atIcon:IsShown() then ok(r.atIcon._desaturated ~= true, r.member.name .. ": bright") end
+                if st ~= "have" then eq(r.cell.level._fixedWidth, r.levelW, "and the level width is back") end
             end
         end
         local rb = rowOf(UI, B)
@@ -276,37 +281,31 @@ return function(T)
         local lines = {}
         for _, l in ipairs(GameTooltip._lines) do lines[#lines + 1] = type(l) == "table" and (l.text or l[1]) or l end
         eq(lines[1], "龍火護符：有", "the item's name and the answer")
-        ok(tostring(lines[2]):find("本人工具箱回報", 1, true), "where from (AttuneUI.sourceText): " .. tostring(lines[2]))
+        ok(tostring(lines[2]):find("本人工具箱回報", 1, true), "where from (UI.amuletSourceText): " .. tostring(lines[2]))
         eq(UI.amuletAt(rb, rb.atSlot.x0 + 2), rb.atSlot, "the cursor over it finds it")
         eq(UI.amuletAt(rowOf(UI, D), rb.atSlot.x0 + 2), nil, "no icon, no tooltip of its own (the card as before)")
         eq(UI.rowClick(rb, "LeftButton", nil, rb.atSlot.x0 + 2), "select", "a click on it selects, as before")
     end))
 
-    test("GF-053-A 9 AttuneUI: the title and the 有 rows get the same icon, none on the others; none from the game: none", done(function()
+    test("GF-053-A 9 (GF-061-A) no 龍火護符 window: the 有 rows of the roster get the icon, the others none; none from the game: none", done(function()
         local ns = login()
         answers(ns)
-        ns.AttuneUI.opts.allLevels = true
-        ns.AttuneUI.open()
-        local c = ns.AttuneUI.c
-        ok(c.titleIcon:IsShown(), "the title")
-        eq(c.titleIcon._texture, ICON, "the game's file")
+        eq(ns.AttuneUI, nil, "the window's module is gone")
+        eq(_G.GreenFangToolkit_Attune, nil, "no window frame")
+        local UI = openPage(ns)
         local seen = 0
-        for _, r in ipairs(c.rows) do
-            if r:IsShown() and r.entry then
-                eq(r.icon:IsShown(), r.entry.st.state == "have", ns.shortName(r.entry.m.name) .. ": only on 有")
-                if r.icon:IsShown() then seen = seen + 1 end
-            elseif not r:IsShown() then
-                ok(not r.icon:IsShown(), "an empty row has none")
+        for _, r in ipairs(UI.rows()) do
+            if r:IsShown() and r.member then
+                local st = ns.Attune.stateOf(ns.Share.authorOf(r.member.guid)).state
+                eq(r.atIcon:IsShown(), st == "have", ns.shortName(r.member.name) .. ": only on 有")
+                if r.atIcon:IsShown() then seen = seen + 1 end
             end
         end
         eq(seen, 2, "乙, 己")
-        c.win:Hide()
         local ns2 = login({ icon = false })
         answers(ns2)
-        ns2.AttuneUI.opts.allLevels = true
-        ns2.AttuneUI.open()
-        ok(not ns2.AttuneUI.c.titleIcon:IsShown(), "no icon from the game: none in the title")
-        for _, r in ipairs(ns2.AttuneUI.c.rows) do ok(not r.icon:IsShown(), "nor in the rows") end
+        local UI2 = openPage(ns2)
+        for _, r in ipairs(UI2.rows()) do if r:IsShown() then ok(not r.atIcon:IsShown(), "no icon from the game: none in the rows") end end
     end))
 
     test("GF-053-A 10 1,000 members: each answer worked out once, redraws read the cache only; quick", done(function()

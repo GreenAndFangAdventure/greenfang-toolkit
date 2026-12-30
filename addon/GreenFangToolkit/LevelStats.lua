@@ -147,13 +147,10 @@ function LS.buildRosterButtons(page)
     c.open = O.textButton(page, LS.BUTTON_TEXT, function() LS.toggle() end)
     c.open:SetPoint("BOTTOMLEFT", page, "BOTTOMLEFT", 20, y)
     ns.UI.levelStatsButton = c.open
-    -- GF-052-B: 龍火護符 right of it (AttuneUI, loaded later).
+    -- GF-061-A: the 龍火護符 button is gone (D-038: it is in the list, 更多篩選
+    -- and the right-click menu); 團本意願 is right of 等級統計.
     local x = 20 + c.open.gfWidth + 10
-    if ns.AttuneUI and ns.AttuneUI.buildRosterButton then
-        local b = ns.AttuneUI.buildRosterButton(page, x, y)
-        if b then x = x + b.gfWidth + 10 end
-    end
-    -- GF-060-A: 團本意願 right of 龍火護符 (RaidWishUI, loaded later).
+    -- GF-060-A: 團本意願 (RaidWishUI, loaded later).
     if ns.RaidWishUI and ns.RaidWishUI.buildRosterButton then
         local b = ns.RaidWishUI.buildRosterButton(page, x, y)
         if b then x = x + b.gfWidth + 10 end

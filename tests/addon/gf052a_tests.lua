@@ -111,7 +111,12 @@ return function(T)
         ns.LevelStats.setBand(ns.LevelStats.bands()[2])
         local function x(w) return w._points[1][4] end
         local list = { UI.levelStatsButton }
-        if ns.AttuneUI and ns.AttuneUI.c.open then list[#list + 1] = ns.AttuneUI.c.open end
+        -- GF-061-A: no 龍火護符 button any more; 團本意願 right after 等級統計.
+        eq(ns.UI.attuneButton, nil, "no 龍火護符 button")
+        if ns.UI.raidWishButton then
+            list[#list + 1] = ns.UI.raidWishButton
+            eq(x(ns.UI.raidWishButton), x(UI.levelStatsButton) + UI.levelStatsButton.gfWidth + 10, "團本意願 right after 等級統計")
+        end
         list[#list + 1] = ns.LevelStats.c.cancel
         for i = 2, #list do ok(x(list[i - 1]) + list[i - 1]._w <= x(list[i]), "in order, no overlap " .. i) end
         local right = x(ns.LevelStats.c.cancel) + ns.LevelStats.c.cancel._w

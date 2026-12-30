@@ -39,27 +39,23 @@ H.TEXT = {
     prof_rec = { "推薦", "你的成交紀錄：成交幾單、和幾個人、收到幾個推薦和不推薦；按「明細」看每一筆、推薦、不推薦或撤回，也可以勾「不參加評價」。跨公會打開時，公會外的成交也算進同一組數字，要雙方的工具箱都記到才算。" }, -- GF-UI-AC, GF-035-G
     prof_biz = { "我的業務", "你下的委託和參加的冒險單；點一列直接打開那張單。" },
     prof_needs = { "個人需求", "看你現在缺哪些物品（由物資調度算出）。" },
+    prof_amulet = { "龍火護符", "你的龍火護符狀態（有、沒有、還沒標）；工具箱讀不到時可以自己按「有」或「沒有」。勾「分享給公會」，公會名冊才看得到你的狀態（只在公會內，不上傳網站），取消勾選就撤回。" }, -- GF-061-A
 
     -- 職工名冊
     roster_update = { "更新", "重新讀一次公會名冊。平常會自動更新，資料不對時再按。" },
     roster_search = { "搜尋", "打名字、職業或專業的字，只列出符合的會友。" },
     roster_skill = { "專業篩選", "勾選專業，只看會這些專業的人；可以複選。" },
     roster_class = { "職業篩選", "勾選職業，只看這些職業；可以複選。" },
-    roster_more = { "更多篩選", "打開後可以勾在線、接單中、有裝工具箱、龍火護符的狀態，或填等級（只看這個等級以上），可以同時勾好幾個；按鈕上的數字是開著幾項。" },
+    roster_more = { "更多篩選", "打開後可以勾在線、接單中、有裝工具箱，或填等級（只看這個等級以上），可以同時勾好幾個；按鈕上的數字是開著幾項。龍火護符自己一類，分有、沒有、還沒標，勾了以後右上角的人數就是符合的人數。" }, -- GF-061-A
     roster_clear = { "清除", "把上面的篩選全部清掉，回到完整名冊。" },
     roster_census = { "職責人數", "公會裡坦克、治療、輸出各有幾人；點圖示只看那個職責，再點一次取消。" },
     roster_head = { "欄位名稱", "點欄位名稱依那一欄排序，再點一次反過來排。" },
-    roster_list = { "會友清單", "滑鼠移上去看詳細資料和龍火護符；點選或按右鍵可以密語、邀請、看配方、標龍火護符。等級旁亮的護符圖示是有龍火護符，淡的是任務做完但身上沒有。" },
+    roster_list = { "會友清單", "滑鼠移上去看詳細資料和龍火護符；點選或按右鍵可以密語、邀請、看配方，也可以把龍火護符標成有、沒有或清除（標錯了在同一個選單按「復原」），會長還能在右鍵選單設定誰可以標記別人。等級旁的護符圖示表示有龍火護符，分享自己的狀態到個人頁面設定。" }, -- GF-061-A
     roster_bar = { "對選到的人", "選了一位會友後，這裡列出可以對他做的事。" },
     roster_invite = { "邀請", "邀請新人加入公會（要有公會的邀請權限）。" },
     roster_info = { "公會", "看公會訊息與公會資訊；有權限的人可以修改。" },
     roster_levels = { "等級統計", "各等級有幾個角色、幾個在線，分身也各算一個。點一列，名冊只看那個等級。" }, -- GF-052-A
     ls_rows = { "各等級人數", "點一列，名冊只看那個等級；再點一次或按「取消篩選」回到全部。" }, -- GF-052-A
-    roster_attune = { "龍火護符", "誰有奧妮克希亞的龍火護符、各有幾人。有裝工具箱的人自動回報，其他人由會長、審核幹部或會長選的階級以上標記。" }, -- GF-052-B
-    at_counts = { "人數", "有、任務做完但身上沒有、沒有、還不知道各幾人，預設只算最高等級；點一個只看那些人。「有」包含放在銀行的，進場時要放在背包。" },
-    at_list = { "名單", "每列寫狀態和從哪裡知道：本人工具箱回報的優先，沒有才用最新的標記。可以搜尋名字、只看在線。" },
-    at_mark = { "標記", "會長、審核幹部和會長選的階級以上按一下就標成有、沒有，或清除標記，不用確認；每個人也能標自己。標錯了按「復原」收回上一筆。" },
-    at_share = { "分享我的護符狀態", "勾著時，你的工具箱會把有沒有龍火護符告訴公會（只在公會內，不上傳網站）。取消勾選就撤回。" },
 
     -- 委託業務｜製作委託
     orders_new = { "＋下單", "請公會工匠幫你做東西：按了切到「工匠配方」，在要的配方那列按「下單」，再填數量和下單價格送出。" },
@@ -300,6 +296,10 @@ H.register("character", {
         return { c.bizHead, c.rows, c.bizEmpty }
     end },
     { key = "prof_needs", get = function() local c = ns.ProfileUI.controls; return { c.needsHead, c.needsButton } end },
+    { key = "prof_amulet", get = function() -- GF-061-A
+        local c = ns.ProfileUI.controls
+        return c.amuletLabel and { c.amuletLabel, c.amuletText, c.amuletMarks.y, c.amuletMarks.n, withLabel(c.amuletShare) }
+    end },
 })
 
 ---------------------------------------------------------------------------
@@ -323,7 +323,6 @@ H.register("roster", {
     { key = "roster_invite", get = function() return ns.UI.inviteButton end },
     { key = "roster_info", get = function() return ns.UI.infoButton end },
     { key = "roster_levels", get = function() return ns.UI.levelStatsButton end }, -- GF-052-A
-    { key = "roster_attune", get = function() return ns.UI.attuneButton end }, -- GF-052-B
 })
 
 -- GF-052-A: 等級統計 (LevelStats loads after this file: its window's name as written there).
@@ -332,16 +331,6 @@ H.register("levelstats", {
     { key = "ls_rows", get = function() return ns.LevelStats and ns.LevelStats.c.rows end },
 })
 
--- GF-052-B: 龍火護符 (AttuneUI loads after this file).
-H.POPUP["GreenFangToolkit_Attune"] = "attune"
-local function atc() return ns.AttuneUI and ns.AttuneUI.c or {} end
-H.register("attune", {
-    { key = "at_counts", get = function() local c = atc(); return c.counts and { c.counts.have, c.counts.quest, c.counts.none, c.counts.unknown, withLabel(c.allLevels) } end },
-    { key = "at_list", get = function() local c = atc(); return c.rows and { c.heads, c.rows } end },
-    { key = "at_mark", get = function() local c = atc(); return c.undo end },
-    { key = "at_share", get = function() local c = atc(); return c.share and withLabel(c.share) end },
-    { key = "at_guide", get = function() local c = atc(); return c.guide end }, -- GF-053-B
-})
 -- GF-059-A: a guild without the website and no GF Sync here reads the plain
 -- words (H.SWAP: key -> function giving the other key, or nil to keep it).
 H.TEXT.set_state_plain = { "同步狀態", "工具箱資料和會友之間傳得順不順利。" }
@@ -350,7 +339,6 @@ H.SWAP.set_state = function()
     if ns.Sync and ns.Sync.mentionSite and ns.Sync.mentionSite() then return nil end
     return "set_state_plain"
 end
-H.TEXT.at_guide = { "任務怎麼做", "打開冒險指南的「龍火護符」頁：你陣營的整條任務，做到哪一步自動打勾。" }
 
 ---------------------------------------------------------------------------
 -- 委託業務

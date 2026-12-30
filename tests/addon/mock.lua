@@ -48,7 +48,6 @@ TOC_FILES[#TOC_FILES + 1] = "GuildThanks.lua" -- GF-049-A (appended, like the TO
 TOC_FILES[#TOC_FILES + 1] = "GuildThanksUI.lua"
 TOC_FILES[#TOC_FILES + 1] = "LevelStats.lua" -- GF-052-A (appended, like the TOC)
 TOC_FILES[#TOC_FILES + 1] = "Attune.lua" -- GF-052-B
-TOC_FILES[#TOC_FILES + 1] = "AttuneUI.lua"
 TOC_FILES[#TOC_FILES + 1] = "AttuneGuideData.lua" -- GF-053-B
 TOC_FILES[#TOC_FILES + 1] = "AttuneGuide.lua"
 TOC_FILES[#TOC_FILES + 1] = "AttuneRank.lua" -- GF-053-C

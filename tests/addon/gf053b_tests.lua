@@ -265,16 +265,19 @@ return function(T)
         ok(not ns.AttuneGuide.pageText():find(ns.AttuneGuide.HAVE, 1, true), "no item API: not said")
     end))
 
-    test("GF-053-B the 龍火護符 window's 任務怎麼做 opens the page", done(function()
+    test("GF-053-B (GF-061-A) the 龍火護符 window is gone: the roster has no 任務怎麼做; 冒險指南 still opens the page", done(function()
         local ns = login()
-        local f = ns.AttuneUI.open()
-        local b = ns.AttuneUI.c.guide
-        ok(b, "the button")
-        eq(b:GetText(), "任務怎麼做", "its words")
-        eq(wow.click(b), "onclick", "pressed")
+        eq(ns.AttuneUI, nil, "no window")
+        ns.Framework.open("roster")
+        ns.UI.refresh(true)
+        local found = false
+        for _, f in ipairs(wow.state.frames or {}) do
+            if f.GetText and f:GetText() == "任務怎麼做" and f:IsShown() then found = true end
+        end
+        ok(not found, "no 任務怎麼做 button on the roster")
+        ns.Framework.open(ns.AttuneGuide.ID)
         eq(ns.Framework.current(), ns.AttuneGuide.ID, "the page is open")
         ok(ns.Framework.isShown(), "the window is shown")
-        ok(not f:IsShown(), "the 龍火護符 window closed")
         eq(ns.Framework.entryOf(ns.Framework.get(ns.AttuneGuide.ID)), "handbook", "under 冒險指南")
         local names = {}
         for _, d in ipairs(ns.Framework.pagesOf("handbook")) do names[#names + 1] = ns.Framework.pageTitle(d) end
