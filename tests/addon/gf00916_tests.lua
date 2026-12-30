@@ -149,7 +149,7 @@ return function(T)
         ok(dr.contact:IsShown(), "聯絡 there")
         eq(dr.contact.disabled, true, "聯絡 grey: it is me")
         -- 種類 黑箱 keeps it, 徵求 hides it.
-        UI.setKind("stock"); ok(find(UI, STOCKED), "種類 黑箱")
+        UI.setKind("stock"); ok(find(UI, STOCKED), "種類 黑箱 (GF-063-B: 存放地點 臨時黑箱)")
         UI.setKind("need"); eq(find(UI, STOCKED), nil, "種類 徵求")
     end))
 
@@ -177,7 +177,8 @@ return function(T)
     -- B. 徵求／供應: own columns, filtered by 種類
     ---------------------------------------------------------------------------
 
-    test("GF-009-16 B: 徵求, 供應 and 黑箱 columns; 種類 全部／徵求／供應／黑箱; the detail follows 種類", done(function()
+    -- GF-063-B: 供應 / 黑箱 are 存放地點 (會友手上 / 臨時黑箱) now; 種類 全部／徵求／有貨.
+    test("GF-009-16 B: 徵求, 會友手上 and 臨時黑箱 columns; 種類 and 存放地點 filter them; the detail follows", done(function()
         local ns = custodian()
         ns.Supply.setManual(true)
         peerListings(ns, { { "need", WANTED, 1, "123123" }, { "offer", OFFERED, 2 }, { "need", STOCKED, 1 } })
@@ -186,7 +187,7 @@ return function(T)
         UI.refresh()
         local heads = {}
         for i = 1, #UI.HEADINGS_WIDE.guild do heads[i] = UI.header.cells[i]:GetText() end
-        eq(table.concat(heads, ","), "物品,徵求,供應,黑箱,可申領,在線,時效,刊登人,交易條件", "one column each (GF-UI-V: 可申領, 刊登人, 交易條件 too)")
+        eq(table.concat(heads, ","), "物品,徵求,會友手上,臨時黑箱,公會倉庫,可申領,在線,時效,刊登人,交易條件", "one column each (GF-UI-V: 可申領, 刊登人, 交易條件 too)")
         local w = find(UI, WANTED)
         eq(w.cells[1], "1 位", "徵求 1"); eq(w.cells[2], "", "供應 none")
         local o = find(UI, OFFERED)
@@ -202,10 +203,10 @@ return function(T)
         end
         UI.kindDrop.choose("need")
         local k = ids(); ok(k[WANTED] and k[STOCKED] and not k[OFFERED], "只看徵求")
-        UI.kindDrop.choose("offer")
-        k = ids(); ok(k[OFFERED] and not k[WANTED] and not k[STOCKED], "只看供應")
-        UI.kindDrop.choose("stock")
-        k = ids(); ok(k[STOCKED] and not k[WANTED] and not k[OFFERED], "只看黑箱")
+        UI.placeDrop.choose("member")
+        k = ids(); ok(k[OFFERED] and not k[WANTED] and not k[STOCKED], "只看會友手上 (was 供應)")
+        UI.placeDrop.choose("stock")
+        k = ids(); ok(k[STOCKED] and not k[WANTED] and not k[OFFERED], "只看臨時黑箱 (was 黑箱)")
         -- The detail of 測試火藥 under 種類 徵求: only the person asking.
         UI.kindDrop.choose("need")
         local _, idx = find(UI, STOCKED)
@@ -256,7 +257,7 @@ return function(T)
         eq(#UI.kindDrop.items, 3, "全部／徵求／供應")
         UI.showTab("guild")
         ok(UI.scopeDrop:IsShown() and UI.groupButton:IsShown(), "back on 調貨看板")
-        eq(#UI.kindDrop.items, 4, "全部／徵求／供應／黑箱")
+        eq(#UI.kindDrop.items, 3, "全部／徵求／有貨 (GF-063-B: where is 存放地點's)")
     end))
 
     test("GF-009-16 C: 範圍 我缺的／我可能有多的／和我有關的; the old tab keys still open them (notices)", done(function()

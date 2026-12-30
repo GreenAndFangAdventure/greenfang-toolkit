@@ -458,7 +458,7 @@ return function(T)
         -- An old caller of the 庫存 tab lands on 調貨看板 (種類＝黑箱).
         ok(UI.setView("stock"), "the old key")
         eq(ns.Framework.current(), "supply", "調貨看板")
-        eq(ns.SupplyUI.state.filter.kind, "stock", "種類＝黑箱")
+        eq(ns.SupplyUI.state.filter.place, "stock", "存放地點＝臨時黑箱") -- GF-063-B (was 種類＝黑箱)
     end))
 
     test("GF-012-C 調貨看板 (GF-063-A, was the 庫存 filters): name, class, 保管人, 只看在線的; the rows kept", done(function()

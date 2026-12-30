@@ -139,15 +139,18 @@ UI.COLS = {
 -- baseW: the width the x's are for (no stretching).
 UI.COLS_WIDE = {
     guild = {
-        baseW = 1056, name = { x = 66, w = 200 },
-        { key = "need", x = 272, w = 56, right = true },
-        { key = "offer", x = 334, w = 56, right = true },
-        { key = "stock", x = 396, w = 64, right = true },
-        { key = "avail", x = 466, w = 60, right = true },
-        { key = "on", x = 536, w = 52 },
-        { key = "fresh", x = 594, w = 52 },
-        { key = "who", x = 656, w = 196 },
-        { key = "terms", x = 858, w = 190 },
+        -- GF-063-B: three place columns of four characters (會友手上, 臨時黑箱,
+        -- 公會倉庫); 物品, 刊登人 and 交易條件 gave the room.
+        baseW = 1056, name = { x = 66, w = 176 },
+        { key = "need", x = 248, w = 56, right = true },
+        { key = "offer", x = 310, w = 72, right = true }, -- 會友手上
+        { key = "stock", x = 388, w = 72, right = true }, -- 臨時黑箱 (custodians)
+        { key = "vault", x = 466, w = 72, right = true }, -- 公會倉庫
+        { key = "avail", x = 544, w = 60, right = true },
+        { key = "on", x = 612, w = 52 },
+        { key = "fresh", x = 670, w = 52 },
+        { key = "who", x = 730, w = 156 },
+        { key = "terms", x = 892, w = 156 },
     },
     mine = {
         baseW = 1056, name = { x = 66, w = 220 },
@@ -158,7 +161,7 @@ UI.COLS_WIDE = {
         { key = "note", x = 748, w = 300 },
     },
 }
-UI.CELLS = 8 -- the most columns after 物品 (調貨看板's, GF-UI-V)
+UI.CELLS = 9 -- the most columns after 物品 (調貨看板's, GF-UI-V; GF-063-B: 公會倉庫 of its own)
 -- Cell colours on 調貨看板: 徵求 gold, 供應 green, 黑箱 the 黑箱 purple.
 UI.NEED_COLOR, UI.OFFER_COLOR = { 1, 0.82, 0 }, { 0.45, 0.9, 0.45 }
 -- The detail list: who, how many, online, how fresh, where from, 聯絡.
@@ -183,7 +186,11 @@ UI.HEADINGS = {
     mine = { "物品", "類型／數量", "狀態", "時效" }, -- GF-UI-K: the cell reads 「徵求 1」
 }
 UI.HEADINGS_WIDE = { -- GF-UI-V
-    guild = { "物品", "徵求", "供應", "黑箱", "可申領", "在線", "時效", "刊登人", "交易條件" },
+    -- GF-063-B (owner 0.16.74: 「調貨所應該要可以篩選出在黑庫還是公倉等等的存放地點」):
+    -- one column per place, so a row says where the thing is: 會友手上 (was
+    -- 供應: people), 臨時黑箱 (custodians only, pieces), 公會倉庫 (pieces). An
+    -- item in more than one place has a number in each of those columns.
+    guild = { "物品", "徵求", "會友手上", "臨時黑箱", "公會倉庫", "可申領", "在線", "時效", "刊登人", "交易條件" },
     mine = { "物品", "類型／數量", "狀態", "時效", "交易條件", "備註" },
 }
 UI.WHO_MAX = 2 -- 刊登人: two names, then 「等 N 位」
@@ -265,28 +272,42 @@ UI.ATTR_W = 100
 UI.ATTR_X = { slotLabel = 250, slot = 294, statLabel = 410, stat = 454 } -- the stat choice ends at 554
 UI.ATTR_ROOM = 16 -- at least this much between the stat choice and 自動集料 (SWITCH_X.name)
 UI.UNKNOWN_AGAIN = 2 -- seconds: a list with a class not loaded yet is built again after this
+-- GF-063-B: 種類 says what is wanted or had (全部／徵求／有貨); where the
+-- goods are is 存放地點's (UI.PLACE_ITEMS), so the two never say the same.
+-- 我的刊登's 有貨 reads 供應 (my 供應 listings). setKind still takes the old
+-- "offer" / "stock" (= 有貨 + 會友手上 / 臨時黑箱).
 UI.KIND_ITEMS = {
-    guild = { { value = "all", text = "全部" }, { value = "need", text = "徵求" }, { value = "offer", text = "供應" },
-        { value = "stock", text = "黑箱" } },
-    mine = { { value = "all", text = "全部" }, { value = "need", text = "徵求" }, { value = "offer", text = "供應" } },
+    guild = { { value = "all", text = "全部" }, { value = "need", text = "徵求" }, { value = "have", text = "有貨" } },
+    mine = { { value = "all", text = "全部" }, { value = "need", text = "徵求" }, { value = "have", text = "供應" } },
 }
-UI.KIND_TIP = "徵求＝有人在找；供應＝會友可能有多或刊登供應；黑箱＝臨時黑箱和公會倉庫的存貨"
+UI.KIND_TIP = "徵求＝有人在找；有貨＝會友手上、臨時黑箱或公會倉庫有（放在哪裡用「存放地點」選）；我的刊登：徵求或供應"
 UI.SCOPE_ITEMS = { { value = "all", text = "全部" }, { value = "need", text = "我缺的" }, { value = "offer", text = "我可能有多的" },
     { value = "match", text = "和我有關的" } }
 UI.SCOPE_TIP = "我缺的／我可能有多的：自動集料算出的或我自己刊登的；和我有關的：我缺而有人供應或臨時黑箱有、我多而有人徵求"
--- GF-063-A (D-038: 存貨只在調貨看板看與申領): while 種類 is 黑箱, 範圍's place
--- is 保管人 (全部保管人／只看在線的／each custodian／公會倉庫), what 臨時黑箱's
--- own stock list had. The other one is set back to 全部 when 種類 changes.
+-- GF-063-B (owner 0.16.74: 公會倉庫 was the last 保管人 choice, after 種類＝黑箱;
+-- he could not find it): 存放地點, always there on 調貨看板 (the 刊登 row, right
+-- half, under 個人設定): 全部／臨時黑箱／公會倉庫／會友手上. A place other than
+-- 全部 sets 種類 to 有貨 (a place is where goods are); 種類 全部 or 徵求 sets
+-- it back to 全部. 我的刊登 has none (my listings are all mine).
+UI.MEMBER_NAME = "會友手上"
+UI.PLACE_ITEMS = { { value = "all", text = "全部" }, { value = "stock", text = "臨時黑箱" },
+    { value = "vault", text = "公會倉庫" }, { value = "member", text = UI.MEMBER_NAME } }
+UI.PLACE_TIP = "東西放在哪裡：臨時黑箱＝保管人身上；公會倉庫＝遊戲的公會倉庫，自己去領；會友手上＝會友有多的或刊登供應。選了地點，種類會變成有貨"
+UI.PLACE_W = 110
+UI.PLACE_X = { label = 586, drop = 664, holderLabel = 790, holder = 852 } -- on UI.TOOL_Y; 保管人 ends at 982
+-- GF-063-A (D-038: 存貨只在調貨看板看與申領): 保管人 (全部保管人／只看在線的／
+-- each custodian), what 臨時黑箱's own stock list had. GF-063-B: right of
+-- 存放地點, only while it is 臨時黑箱; 公會倉庫 is a place of its own now.
 UI.HOLDER_W = 130
-UI.FILTER_X.holderLabel, UI.FILTER_X.holder = UI.FILTER_X.scopeLabel, UI.FILTER_X.scope + 8 -- 「保管人」 is one character longer
+UI.FILTER_X.holderLabel, UI.FILTER_X.holder = UI.PLACE_X.holderLabel, UI.PLACE_X.holder
 UI.HOLDER_ALL, UI.HOLDER_ONLINE = "全部保管人", "只看在線的"
-UI.HOLDER_TIP = "種類選黑箱時：只看某一位保管人身上的、只看在線的保管人，或只看公會倉庫"
+UI.HOLDER_TIP = "存放地點選臨時黑箱時：只看某一位保管人身上的，或只看在線的保管人"
 -- GF-026-A3: the theme's 黑箱 name in the page's fixed words.
 ns.Themes.register(UI.HEADINGS); ns.Themes.register(UI.HEADINGS_WIDE); ns.Themes.register(UI.EMPTY)
-ns.Themes.register(UI.KIND_ITEMS)
-ns.Themes.register(UI, { "STOCK_TEXT", "STOCK_NAME", "STOCK_OWN_NAME", "KIND_TIP", "SCOPE_TIP", "HOLDER_TIP" })
+ns.Themes.register(UI.KIND_ITEMS); ns.Themes.register(UI.PLACE_ITEMS)
+ns.Themes.register(UI, { "STOCK_TEXT", "STOCK_NAME", "STOCK_OWN_NAME", "KIND_TIP", "SCOPE_TIP", "HOLDER_TIP", "PLACE_TIP" })
 -- state.filter: the page's filters; search is lower case, trimmed.
-UI.FILTER_OFF = { search = "", kind = "all", scope = "all", holder = "all" }
+UI.FILTER_OFF = { search = "", kind = "all", scope = "all", holder = "all", place = "all" }
 UI.filterStats = { built = 0, hits = 0, base = 0 }
 
 local panel, tabs, statePanel, postButton, header, detailHeader
@@ -295,7 +316,7 @@ local classLabel, classButton
 local rows, detailRows = {}, {}
 local detail = {}
 local state = { tab = "guild", offset = 0, selected = nil, items = {}, base = {}, group = nil,
-    filter = { search = "", kind = "all", scope = "all", holder = "all" } }
+    filter = { search = "", kind = "all", scope = "all", holder = "all", place = "all" } }
 UI.state = state
 
 -- f.tip under the mouse (check boxes, buttons, edit boxes of this page).
@@ -556,16 +577,20 @@ function UI.stockQty(it) return (it.stock and it.stock.qty or 0) + (it.stockOwn 
 function UI.vaultQty(it) return it.vault and it.vault.qty or 0 end -- GF-045-A: 公會倉庫's part of it
 -- The cells of a 調貨看板 row: 徵求, 供應, 黑箱, 在線, 時效 (empty = none).
 -- GF-UI-V: then 可申領 (黑箱), 在線, 時效, 刊登人, 交易條件.
+-- GF-063-B: 徵求 (people), 會友手上 (people), 臨時黑箱 (custodians' pieces),
+-- 公會倉庫 (pieces), 可申領, 在線, 時效, 刊登人, 交易條件.
 function UI.boardCells(it)
-    local n, o, k = UI.needCount(it), UI.offerCount(it), UI.stockQty(it)
+    local n, o, vq = UI.needCount(it), UI.offerCount(it), UI.vaultQty(it)
+    local k = UI.stockQty(it) - vq
     local on = ""
     if #it.others > 0 then on = it.onlineCount > 0 and (it.onlineCount .. " 位") or "離線" end
     if it.vault and #it.others == 1 then on = UI.VAULT_SELF end -- GF-045-A: nobody to ask
-    local avail = k > UI.vaultQty(it) and UI.stockAvail(it) or nil
+    local avail = k > 0 and UI.stockAvail(it) or nil
     return { n > 0 and (n .. " 位") or "", o > 0 and (o .. " 位") or "", k > 0 and (k .. " 個") or "",
-        avail and (avail .. " 個") or "", on, UI.freshShort(it), UI.whoText(it), UI.termsSummary(it) }
+        vq > 0 and (vq .. " 個") or "", avail and (avail .. " 個") or "", on, UI.freshShort(it), UI.whoText(it),
+        UI.termsSummary(it) }
 end
-UI.BOARD_CELL_COLORS = { UI.NEED_COLOR, UI.OFFER_COLOR, UI.STOCK_COLOR, UI.STOCK_COLOR }
+UI.BOARD_CELL_COLORS = { UI.NEED_COLOR, UI.OFFER_COLOR, UI.STOCK_COLOR, UI.STOCK_COLOR, UI.STOCK_COLOR }
 -- GF-012-D: what of an item's 黑箱 may be asked for now (shared - reserved); nil without BankRequests.
 function UI.stockAvail(it)
     if not ns.BankRequests then return nil end
@@ -732,8 +757,14 @@ function UI.hayOf(d)
 end
 
 -- Does an entry (a person line) pass 種類? need / offer / stock (all = yes).
-function UI.kindPass(e, kind)
+-- GF-063-B: have = offer or stock; and 存放地點 (place): stock = a custodian
+-- line, vault = 公會倉庫's, member = a 供應 (both kept; all / nil = yes).
+function UI.kindPass(e, kind, place)
+    if place == "stock" then return e.direction == "stock" and not e.vault end
+    if place == "vault" then return e.vault == true end
+    if place == "member" then return e.direction == "offer" end
     if not kind or kind == "all" then return true end
+    if kind == "have" then return e.direction == "offer" or e.direction == "stock" end
     return e.direction == kind
 end
 -- Does a row pass the filters f = { search, kind, scope, group } on tab?
@@ -752,7 +783,8 @@ function UI.rowPass(d, f, tab, rule)
     end
     if tab == "mine" then
         local l = d.listing
-        if f.kind ~= "all" and (not l or l.direction ~= f.kind) then return false end
+        local want = f.kind == "have" and "offer" or f.kind -- GF-063-B: 有貨 reads 供應 here
+        if want ~= "all" and (not l or l.direction ~= want) then return false end
     else
         local it = d.item
         if rule and not (rule.items and rule.items[d.itemID]) then return false end
@@ -760,6 +792,11 @@ function UI.rowPass(d, f, tab, rule)
         if k == "need" and UI.needCount(it) == 0 then return false end
         if k == "offer" and UI.offerCount(it) == 0 then return false end
         if k == "stock" and UI.stockQty(it) == 0 then return false end
+        if k == "have" and UI.offerCount(it) == 0 and UI.stockQty(it) == 0 then return false end -- GF-063-B
+        local pl = f.place
+        if pl == "member" and UI.offerCount(it) == 0 then return false end
+        if pl == "stock" and UI.stockQty(it) - UI.vaultQty(it) <= 0 then return false end
+        if pl == "vault" and UI.vaultQty(it) == 0 then return false end
         local s = f.scope
         if s == "need" and not it.mineNeed then return false end
         if s == "offer" and not it.mineOffer then return false end
@@ -783,14 +820,15 @@ end
 function UI.filtersOn()
     local f = state.filter
     return f.search ~= "" or f.kind ~= "all" or f.classes ~= nil or f.slot ~= nil or f.stat ~= nil
-        or (state.tab ~= "mine" and (f.scope ~= "all" or state.group ~= nil))
+        or (state.tab ~= "mine" and (f.scope ~= "all" or state.group ~= nil or (f.place or "all") ~= "all"))
 end
 -- The filtered rows of the page, kept until the rows or a filter change.
 local filtered = {}
 function UI.filteredItems()
     local f = state.filter
     local rule = state.tab ~= "mine" and UI.groupRule() or nil
-    local key = table.concat({ state.tab, f.search, f.kind, state.tab == "mine" and "all" or f.scope, tostring(rule and rule.collectionID),
+    local key = table.concat({ state.tab, f.search, f.kind, state.tab == "mine" and "all" or f.scope,
+        state.tab == "mine" and "all" or (f.place or "all"), tostring(rule and rule.collectionID),
         UI.classKey(f.classes), f.slot or "*", f.stat or "*" }, "\2")
     if filtered.base == state.base and filtered.key == key
         and (not filtered.at or ns.now() - filtered.at < UI.UNKNOWN_AGAIN) then
@@ -833,15 +871,17 @@ function UI.peopleOf(d)
     local it = d and d.item
     if not it then return {} end
     local kind = state.tab ~= "mine" and state.filter.kind or "all"
+    local place = state.tab ~= "mine" and state.filter.place or "all" -- GF-063-B
+    local pk = kind .. "|" .. place
     d.people = d.people or {}
-    if d.people[kind] then return d.people[kind] end
+    if d.people[pk] then return d.people[pk] end
     local out = {}
-    for _, e in ipairs(it.others) do if UI.kindPass(e, kind) then out[#out + 1] = e end end
+    for _, e in ipairs(it.others) do if UI.kindPass(e, kind, place) then out[#out + 1] = e end end
     for _, key in ipairs({ "mineNeed", "mineOffer", "stockOwn" }) do
         local e = it[key]
-        if e and UI.kindPass(e, kind) then out[#out + 1] = e end
+        if e and UI.kindPass(e, kind, place) then out[#out + 1] = e end
     end
-    d.people[kind] = out
+    d.people[pk] = out
     return out
 end
 
@@ -849,10 +889,10 @@ end
 -- (GF-009-16) one for my own (own = true: 「我保管的黑箱」, 聯絡 grey). Only
 -- BankStock.rows() is read: valid custodians in the roster, the epoch rule.
 -- GF-063-A: the 保管人 choice in force (nil = every custodian): only while
--- 種類 is 黑箱 on 調貨看板.
+-- 存放地點 is 臨時黑箱 on 調貨看板 (GF-063-B; was 種類＝黑箱).
 function UI.holderFilter()
     local h = state.filter.holder
-    if state.tab == "mine" or state.filter.kind ~= "stock" or h == nil or h == "all" then return nil end
+    if state.tab == "mine" or state.filter.place ~= "stock" or h == nil or h == "all" then return nil end
     return h
 end
 -- A place passes the 保管人 choice h: one custodian (his author id), 公會倉庫
@@ -1008,7 +1048,7 @@ end
 -- not opened, nothing tradable, no list yet), two lines, the words of 臨時黑箱's
 -- own list (BankUI.STOCK_EMPTY). Returns key, title, sub or nil.
 function UI.stockEmpty()
-    if state.tab == "mine" or state.filter.kind ~= "stock" or #state.items > 0 then return nil end
+    if state.tab == "mine" or state.filter.place ~= "stock" or #state.items > 0 then return nil end -- GF-063-B (was 種類＝黑箱)
     local K, Bk, B = ns.BankStock, ns.Bank, ns.BankUI
     if not (K and Bk and B and B.STOCK_EMPTY) then return nil end
     local okRows, all, why = pcall(K.rows)
@@ -1159,9 +1199,11 @@ local function drawFilters()
     groupButton.refreshText()
     local board = state.tab ~= "mine"
     showIf(groupLabel, board); showIf(groupButton, board)
-    -- GF-063-A: 種類＝黑箱: 保管人 in 範圍's place.
-    local holders = board and state.filter.kind == "stock"
-    showIf(UI.scopeLabel, board and not holders); showIf(UI.scopeDrop, board and not holders)
+    -- GF-063-B: 範圍 always; 存放地點 on 調貨看板; 保管人 only while it is 臨時黑箱.
+    local holders = board and state.filter.place == "stock"
+    showIf(UI.scopeLabel, board); showIf(UI.scopeDrop, board)
+    showIf(UI.placeLabel, board); showIf(UI.placeDrop, board)
+    if UI.placeDrop then UI.placeDrop.setValue(state.filter.place) end
     showIf(UI.holderLabel, holders); showIf(UI.holderDrop, holders)
     if UI.holderDrop and holders then
         local items = UI.holderOptions()
@@ -1194,38 +1236,63 @@ function UI.setSearch(text)
     UI.applyFilters()
     return true
 end
-function UI.setKind(kind)
-    local ok = false
-    for _, it in ipairs(UI.KIND_ITEMS[state.tab == "mine" and "mine" or "guild"]) do if it.value == kind then ok = true end end
-    if not ok then kind = "all" end
-    if kind == state.filter.kind then return false end
-    -- GF-063-A: 範圍 and 保管人 share one place; the one put away goes back to 全部.
+-- GF-063-B: 種類 and 存放地點 together (nothing checked): the page's filters
+-- are set to kind / place (holder back to 全部 unless place is 臨時黑箱), the
+-- drop-downs follow, the rows are read again when a 保管人 cut goes away.
+local function setKindPlace(kind, place)
+    if kind == state.filter.kind and place == state.filter.place then return false end
     local hadHolder = UI.holderFilter() ~= nil
-    state.filter.kind = kind
-    if kind == "stock" then state.filter.scope = "all" else state.filter.holder = "all" end
+    state.filter.kind, state.filter.place = kind, place
+    if place ~= "stock" then state.filter.holder = "all" end
     if UI.kindDrop then UI.kindDrop.setValue(kind) end
-    if hadHolder then UI.refresh() else drawFilters(); UI.applyFilters() end
+    if UI.placeDrop then UI.placeDrop.setValue(place) end
+    if hadHolder and UI.holderFilter() == nil then UI.refresh() else drawFilters(); UI.applyFilters() end
     return true
 end
+-- 種類 (全部／徵求／有貨). GF-063-B: 全部 or 徵求 puts 存放地點 back to 全部
+-- (有貨 keeps it). The old values still work (a jump, BankUI.toBoard):
+-- "stock" = 有貨 + 臨時黑箱, "offer" = 有貨 + 會友手上 (我的刊登: 供應).
+UI.OLD_KIND_PLACE = { stock = "stock", offer = "member" }
+function UI.setKind(kind)
+    local board = state.tab ~= "mine"
+    local place = board and UI.OLD_KIND_PLACE[kind] or nil -- (我的刊登 has no 存放地點: 供應 only)
+    if UI.OLD_KIND_PLACE[kind] then kind = "have" end
+    local ok = false
+    for _, it in ipairs(UI.KIND_ITEMS[board and "guild" or "mine"]) do if it.value == kind then ok = true end end
+    if not ok then kind = "all" end
+    if kind ~= "have" then place = "all" elseif not place then place = state.filter.place end
+    return setKindPlace(kind, place)
+end
+-- 存放地點 (全部／臨時黑箱／公會倉庫／會友手上; unknown = 全部). GF-063-B: a
+-- place sets 種類 to 有貨; 全部 leaves 種類 as it is.
+function UI.setPlace(place)
+    local ok = false
+    for _, it in ipairs(UI.PLACE_ITEMS) do if it.value == place then ok = true end end
+    if not ok then place = "all" end
+    local kind = place ~= "all" and "have" or state.filter.kind
+    return setKindPlace(kind, place)
+end
 -- GF-063-A: the 保管人 choices: 全部保管人, 只看在線的, every custodian on the
--- list in force (mine marked （自己）), 公會倉庫 when anybody has seen it.
--- The same people as 臨時黑箱's own list (BankStock.holders).
+-- list in force (mine marked （自己）). The same people as 臨時黑箱's own
+-- list (BankStock.holders). GF-063-B: 公會倉庫 is a 存放地點 now, not here.
 function UI.holderOptions()
     local out = { { value = "all", text = UI.HOLDER_ALL }, { value = "online", text = UI.HOLDER_ONLINE } }
     local K = ns.BankStock
     if not K then return out end
     local self = ns.BankUI and ns.BankUI.CONTACT_SELF or "（自己）"
     for _, h in ipairs((K.holders())) do out[#out + 1] = { value = h.a, text = h.name .. (h.own and self or "") } end
-    local GS = ns.GuildStock
-    if GS and GS.view().count > 0 then out[#out + 1] = { value = GS.HOLDER_ID, text = GS.NAME } end
     return out
 end
--- The 保管人 choice (only while 種類 is 黑箱). The 黑箱 lines are cut by it, so
--- the rows are read again (UI.refresh), not only filtered.
+-- The 保管人 choice (存放地點 臨時黑箱; GF-063-B: a 保管人 sets it). The 黑箱
+-- lines are cut by it, so the rows are read again (UI.refresh), not only filtered.
+-- The old 公會倉庫 choice (GuildStock.HOLDER_ID) is 存放地點 公會倉庫.
 function UI.setHolder(value)
+    local GS = ns.GuildStock
+    if GS and value == GS.HOLDER_ID then return UI.setPlace("vault") end
     local ok = false
     for _, o in ipairs(UI.holderOptions()) do if o.value == value then ok = true end end
     if not ok then value = "all" end
+    if value ~= "all" and state.filter.place ~= "stock" then UI.setPlace("stock") end
     if value == state.filter.holder then return false end
     state.filter.holder = value
     if UI.holderDrop then UI.holderDrop.setValue(value) end
@@ -1259,6 +1326,7 @@ end
 function UI.clearFilters()
     state.filter.search, state.filter.kind, state.filter.scope = "", "all", "all"
     state.filter.holder = "all" -- GF-063-A
+    state.filter.place = "all" -- GF-063-B
     state.filter.slot, state.filter.stat = nil, nil -- GF-040-A
     if UI.slotChoice then UI.slotChoice.value = nil; UI.slotChoice.refreshText() end
     if UI.statChoice then UI.statChoice.value = nil; UI.statChoice.refreshText() end
@@ -2052,7 +2120,8 @@ function UI.showTab(key)
     if key ~= "mine" then key = "guild" end
     state.tab, state.offset, state.selected = key, 0, nil
     if UI.detailPop then UI.detailPop:Hide() end -- GF-UI-V
-    if key == "mine" and state.filter.kind == "stock" then state.filter.kind, state.filter.holder = "all", "all" end
+    -- GF-063-B: 種類 有貨 reads 供應 on 我的刊登; 存放地點 is kept for 調貨看板.
+
     if tabs then tabs.select(key) end
     UI.refresh()
 end
@@ -2337,11 +2406,20 @@ local function build(p)
     UI.scopeDrop.setItems(UI.SCOPE_ITEMS); UI.scopeDrop.setValue("all")
     UI.scopeDrop.tip = UI.SCOPE_TIP
     withTip(UI.scopeDrop)
-    -- GF-063-A: 保管人 (in 範圍's place while 種類 is 黑箱; drawFilters shows one of the two).
+    -- GF-063-B: 存放地點 on the 刊登 row (UI.PLACE_X), on 調貨看板 only.
+    local PX, TY = UI.PLACE_X, UI.TOOL_Y
+    UI.placeLabel = label(p, "存放地點", ns.FIELD_FONT)
+    UI.placeLabel:SetPoint("TOPLEFT", p, "TOPLEFT", PX.label, TY - 6)
+    UI.placeDrop = W.dropdown(p, UI.PLACE_W, function(v) UI.setPlace(v) end)
+    UI.placeDrop:SetPoint("TOPLEFT", p, "TOPLEFT", PX.drop, TY)
+    UI.placeDrop.setItems(UI.PLACE_ITEMS); UI.placeDrop.setValue("all")
+    UI.placeDrop.tip = UI.PLACE_TIP
+    withTip(UI.placeDrop)
+    -- GF-063-A: 保管人 (GF-063-B: right of 存放地點, while it is 臨時黑箱).
     UI.holderLabel = label(p, "保管人", ns.FIELD_FONT)
-    UI.holderLabel:SetPoint("TOPLEFT", p, "TOPLEFT", FX.holderLabel, FY - 6)
+    UI.holderLabel:SetPoint("TOPLEFT", p, "TOPLEFT", PX.holderLabel, TY - 6)
     UI.holderDrop = W.dropdown(p, UI.HOLDER_W, function(v) UI.setHolder(v) end)
-    UI.holderDrop:SetPoint("TOPLEFT", p, "TOPLEFT", FX.holder, FY)
+    UI.holderDrop:SetPoint("TOPLEFT", p, "TOPLEFT", PX.holder, TY)
     UI.holderDrop.setItems({ { value = "all", text = UI.HOLDER_ALL } }); UI.holderDrop.setValue("all")
     UI.holderDrop.tip = UI.HOLDER_TIP
     withTip(UI.holderDrop)

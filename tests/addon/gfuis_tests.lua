@@ -65,7 +65,7 @@ return function(T)
         eq(U.STOCK_OWN_NAME, "我保管的臨時黑箱", "my own custody")
         eq(U.STOCK_TEXT, "黑箱", "the short word stays for the 條件 cell and the tag")
         eq(U.HEADINGS.guild[4], "黑箱", "the column keeps the short word")
-        eq(U.KIND_ITEMS.guild[4].text, "黑箱", "the 種類 option keeps the short word")
+        eq(U.PLACE_ITEMS[2].text, "臨時黑箱", "GF-063-B: the 存放地點 option (was 種類's short 黑箱)")
         ok(has(U.EMPTY.guild, "臨時黑箱"), "the empty words")
         ok(has(U.SCOPE_TIP, "臨時黑箱"), "the 範圍 tip")
         local R = ns.BankRequests.NOTIFY_TEXT
