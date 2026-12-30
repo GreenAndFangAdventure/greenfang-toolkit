@@ -1190,6 +1190,7 @@ local pastePopup
 function UI.openPaste()
     if not pastePopup then
         local f = ns.popupWindow(UI.PASTE_NAME, 620, 230)
+        ns.Widgets.draggable(f) -- GF-066-A: drag it; back in place when opened again
         f:SetPoint("CENTER", 0, 80)
         f:EnableMouse(true)
         ns.exclusivePopup(f)
@@ -1962,6 +1963,7 @@ UI.POPUP_W = 720
 local function createPopup()
     if popup then return popup end
     local f = ns.popupWindow(UI.POPUP_NAME, UI.POPUP_W, 640)
+    ns.Widgets.draggable(f) -- GF-066-A: drag it; back in place when opened again
     f:SetPoint("CENTER", 0, 40)
     f:EnableMouse(true)
     ns.exclusivePopup(f)
@@ -2281,6 +2283,7 @@ end
 local function createProposal()
     if prop then return prop end
     local f = ns.popupWindow(UI.PROPOSE_NAME, 640, 470)
+    ns.Widgets.draggable(f) -- GF-066-A: drag it; back in place when opened again
     f:SetPoint("CENTER", 0, 60)
     f:EnableMouse(true)
     ns.exclusivePopup(f)
@@ -2492,6 +2495,7 @@ function UI.editFee(target)
     feeTarget = target
     if not feePopup then
         local f = ns.popupWindow(UI.FEE_NAME, 520, 250)
+        ns.Widgets.draggable(f) -- GF-066-A: drag it; back in place when opened again
         f:SetPoint("CENTER", 0, 120)
         f:EnableMouse(true)
         ns.exclusivePopup(f)
@@ -2629,6 +2633,7 @@ end
 function UI.openServices()
     if not UI.servicesPopup then
         local f = ns.popupWindow(UI.SERVICES_NAME, 680, 260)
+        ns.Widgets.draggable(f) -- GF-066-A: drag it; back in place when opened again
         f:SetPoint("CENTER", 0, 80)
         f:EnableMouse(true)
         ns.exclusivePopup(f)

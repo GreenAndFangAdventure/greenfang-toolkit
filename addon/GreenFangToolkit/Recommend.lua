@@ -786,6 +786,7 @@ function R.openWindow()
     local f = win
     if not f then
         f = ns.popupWindow(R.WINDOW_NAME, R.W, R.H)
+        ns.Widgets.draggable(f) -- GF-066-A: drag it; back in place when opened again
         f:SetPoint("CENTER", 0, 40)
         f:EnableMouse(true)
         ns.exclusivePopup(f)

@@ -467,6 +467,7 @@ local confirm
 function W.confirm(text, onYes, onNo)
     if not confirm then
         local f = CreateFrame("Frame", W.CONFIRM_NAME, UIParent)
+        W.draggable(f) -- GF-066-A: drag it; back in place when opened again
         f:SetFrameStrata("TOOLTIP")
         if f.SetFrameLevel then f:SetFrameLevel(70) end
         ns.makeOpaque(f, 0)
@@ -1322,3 +1323,62 @@ function W.textSizer(parent, opts)
     sizer.sync()
     return sizer
 end
+
+---------------------------------------------------------------------------
+-- GF-066-A (owner 0.16.72: 「下單的介面沒辦法拖動，可拖動可能比較好」): a small
+-- window the player can drag. One call after the window is built:
+--   ns.Widgets.draggable(f)        -- also ns.makeDraggable(f)
+-- Held down with the left button on the window (not on its buttons or boxes),
+-- it moves; it stays on the screen (SetClampedToScreen). Closed and opened
+-- again, it is back where it opens (the place it had before the first drag):
+-- nothing is saved, not even in the game's layout file (SetUserPlaced false).
+-- Only plain frames (no secure template): moving them in combat is allowed;
+-- every call is guarded all the same, so a client without one of these
+-- methods only loses the dragging.
+---------------------------------------------------------------------------
+local function savePoints(f)
+    if not (f.GetNumPoints and f.GetPoint) then return nil end
+    local okN, n = pcall(f.GetNumPoints, f)
+    if not okN or type(n) ~= "number" or n < 1 then return nil end
+    local out = {}
+    for i = 1, n do
+        local ok, p, rel, rp, x, y = pcall(f.GetPoint, f, i)
+        if ok and p then out[#out + 1] = { p, rel, rp, x, y } end
+    end
+    return #out > 0 and out or nil
+end
+function W.restorePlace(f)
+    if not (f and f.gfDragMoved) then return false end
+    f.gfDragMoved = nil
+    local pts = f.gfDragHome
+    f.gfDragHome = nil
+    if not pts then return false end
+    pcall(f.ClearAllPoints, f)
+    for _, pt in ipairs(pts) do pcall(f.SetPoint, f, pt[1], pt[2] or UIParent, pt[3] or pt[1], pt[4] or 0, pt[5] or 0) end
+    return true
+end
+function W.draggable(f)
+    if type(f) ~= "table" or f.gfDraggable then return f end
+    f.gfDraggable = true
+    if f.SetMovable then pcall(f.SetMovable, f, true) end
+    if f.EnableMouse then pcall(f.EnableMouse, f, true) end
+    if f.RegisterForDrag then pcall(f.RegisterForDrag, f, "LeftButton") end
+    if f.SetClampedToScreen then pcall(f.SetClampedToScreen, f, true) end
+    f:SetScript("OnDragStart", function(self)
+        -- The place it opened at, once per opening (before it first moves).
+        if not self.gfDragMoved then self.gfDragHome = savePoints(self) end
+        self.gfDragMoved = true
+        if self.StartMoving then pcall(self.StartMoving, self) end
+    end)
+    f:SetScript("OnDragStop", function(self)
+        if self.StopMovingOrSizing then pcall(self.StopMovingOrSizing, self) end
+        if self.SetUserPlaced then pcall(self.SetUserPlaced, self, false) end
+    end)
+    local function back(self)
+        if self.StopMovingOrSizing then pcall(self.StopMovingOrSizing, self) end
+        W.restorePlace(self)
+    end
+    if f.HookScript then f:HookScript("OnHide", back) else f:SetScript("OnHide", back) end
+    return f
+end
+ns.makeDraggable = W.draggable
