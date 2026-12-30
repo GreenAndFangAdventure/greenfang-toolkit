@@ -243,7 +243,8 @@ UI.EMPTY = {
     guild = "目前沒有任何徵求、供應或臨時黑箱物品",
     mine = "還沒有刊登",
 }
-UI.EMPTY_FILTERED = "沒有符合的項目，換個篩選試試"
+UI.EMPTY_FILTERED = "目前的篩選沒有符合的物品" -- GF-067-A (was 沒有符合的項目，換個篩選試試): and 清除篩選 under it
+UI.EMPTY_CLEAR = "清除篩選"
 UI.SEARCH_DELAY = 0.15
 UI.SEARCH_W, UI.KIND_W, UI.SCOPE_W, UI.GROUP_W = 150, 96, 130, 170
 UI.FILTER_X = { searchLabel = 22, search = 66, kindLabel = 232, kind = 276, scopeLabel = 388, scope = 432,
@@ -1023,12 +1024,16 @@ function UI.drawState()
     if not statePanel then return end
     local kind = UI.pageState()
     local words = UI.EMPTY[state.tab]
-    if #(state.base or {}) > 0 or UI.holderFilter() then words = UI.EMPTY_FILTERED end -- (保管人 cuts the rows themselves)
+    local filtered = #(state.base or {}) > 0 or UI.holderFilter() -- (保管人 cuts the rows themselves)
+    if filtered then words = UI.EMPTY_FILTERED end
+    if UI.emptyClear then UI.emptyClear:Hide() end
     if not state.preview and not state.failed then
         local key, title, sub = UI.stockEmpty()
         if key then statePanel.set(key == "list" and "unknown" or "empty", title, sub); return end
     end
     statePanel.set(kind, kind == "empty" and words or nil)
+    -- GF-067-A: the filters hide every row: 「清除篩選」 under the words.
+    if UI.emptyClear and kind == "empty" and filtered and not state.preview then UI.emptyClear:Show() end
 end
 -- /gftk supply state <empty|loading|stale|error|off>: show one state for a
 -- screenshot (MANUAL §3uif); nothing is read or changed.
@@ -1738,12 +1743,12 @@ local function buildStockNote()
     local f = ns.popupWindow(UI.STOCK_NOTE_NAME, UI.STOCK_NOTE_W, UI.STOCK_NOTE_H)
     f:SetPoint("CENTER", 0, 80)
     f:EnableMouse(true)
+    W.draggable(f) -- GF-067-A: drag it; back in place when opened again
     ns.exclusivePopup(f)
     if f.TitleText then f.TitleText:SetText(UI.STOCK_NOTE_TITLE) end
     f.icon = f:CreateTexture(nil, "ARTWORK"); f.icon:SetSize(ns.ROW_ICON, ns.ROW_ICON)
     f.icon:SetPoint("TOPLEFT", f, "TOPLEFT", O.FIELD_X, -44)
     f.item = label(f, "", ns.LABEL_FONT)
-    W.draggable(f) -- GF-067-A: drag it; back in place when opened again
     f.item:SetPoint("TOPLEFT", f, "TOPLEFT", O.FIELD_X + ns.ROW_ICON + 8, -50)
     f.item:SetWidth(UI.STOCK_NOTE_W - O.FIELD_X * 2 - ns.ROW_ICON - 8)
     f.box = Th.editBox(f, UI.STOCK_NOTE_W - O.FIELD_X * 2, 30)
@@ -2261,12 +2266,12 @@ function UI.openCard(key, owner)
         f = W.flowCard(UI.CARD_NAME[key], UI.CARD_TITLE[key])
         W.closeButton(f)
         if f.SetClampedToScreen then f:SetClampedToScreen(true) end
+        W.draggable(f) -- GF-067-A: drag it; next to its button again when opened again
         cards[key] = f
     end
     UI.drawCard(key)
     f:ClearAllPoints()
     if owner then f:SetPoint("TOPRIGHT", owner, "BOTTOMRIGHT", 0, -4) else f:SetPoint("CENTER", UIParent, "CENTER", 0, 40) end
-        W.draggable(f) -- GF-067-A: drag it; next to its button again when opened again
     f:Show()
     return f
 end
@@ -2386,6 +2391,10 @@ local function build(p)
     statePanel = W.statePanel(p, UI.LIST_W, 120)
     statePanel:SetPoint("TOPLEFT", p, "TOPLEFT", UI.LIST_X, UI.TOP - 24)
     UI.statePanel = statePanel
+    -- GF-067-A: every filter off (UI.clearFilters, as a jump does), then the list again.
+    UI.emptyClear = ns.OrdersUI.textButton(p, UI.EMPTY_CLEAR, function() UI.clearFilters(); UI.refresh() end)
+    UI.emptyClear:SetPoint("TOP", statePanel, "BOTTOM", 0, -4)
+    UI.emptyClear:Hide()
     -- A screenshot preview never outlives the page.
     if p.HookScript then p:HookScript("OnHide", function() state.preview = nil end) end
     -- GF-FIX-F: the switch cards go with the page too.
@@ -2407,6 +2416,7 @@ local function build(p)
     UI.listBar:SetPoint("TOPLEFT", p, "TOPLEFT", UI.LIST_X + UI.LIST_W + UI.BAR_GAP, UI.TOP)
     -- GF-UI-V: the old right column is a small window now, opened by a click on a row.
     local dp = ns.popupWindow(UI.DETAIL_NAME, UI.POP_W, UI.POP_H)
+    W.draggable(dp) -- GF-067-A: drag it; next to the row again when another row is opened
     if dp.title and dp.title.SetText then dp.title:SetText(UI.DETAIL_TITLE) end
     dp:Hide()
     UI.detailPop = dp
@@ -2416,7 +2426,6 @@ local function build(p)
         state.detailOffset = o
         UI.drawDetail()
     end)
-    W.draggable(dp) -- GF-067-A: drag it; next to the row again when another row is opened
     UI.detailPoint(UI.detailBar, UI.DETAIL_X + UI.DETAIL_W + UI.BAR_GAP, UI.DETAIL_TOP)
     UI.detailBar:Hide()
     detail.icon = dp:CreateTexture(nil, "ARTWORK")
@@ -2781,6 +2790,7 @@ local function buildForm()
     if f.SetFrameLevel then f:SetFrameLevel(UI.FORM_LEVEL) end
     f:SetPoint("CENTER", UIParent, "CENTER", 0, UI.FORM_Y)
     if f.SetClampedToScreen then f:SetClampedToScreen(true) end
+    W.draggable(f) -- GF-067-A: drag it; back in place when opened again
     f.TitleText:SetText("刊登")
     local x, y = 24, -48
     local function row(text)
@@ -2790,7 +2800,6 @@ local function buildForm()
     end
     row("方向")
     f.dirs = Th.tabStrip(f, { { key = "need", text = "徵求" }, { key = "offer", text = "供應" } }, 104, y,
-    W.draggable(f) -- GF-067-A: drag it; back in place when opened again
         function(key) formState.direction = key; UI.formRecheck() end)
     y = y - 50
     row("物品")

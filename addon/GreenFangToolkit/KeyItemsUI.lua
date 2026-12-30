@@ -39,6 +39,10 @@ UI.INTRO = "誰有%s（%s）。有裝工具箱的人自動回報，其他人由�
 UI.INTRO_NO_RAID = "誰有%s。有裝工具箱的人自動回報，其他人由有權限的人標記；每個人也能標自己。"
 UI.NO_ROSTER = "名冊還沒載入，先到公會名冊按「更新」。"
 UI.NONE = "沒有符合的會友。"
+-- GF-067-A (as 配方 / 冒險業務): the list empty because of 有／沒有／還沒標, 搜尋
+-- or 只看在線: say so, and 「清除篩選」 (全部等級 and the chosen 道具 stay).
+UI.NONE_FILTERED = "目前的篩選沒有符合的會友"
+UI.CLEAR = "清除篩選"
 UI.MORE = "還有 %d 位，用滑鼠滾輪往下看"
 UI.ALL_LEVELS = "全部等級"
 UI.ONLINE = "只看在線"
@@ -265,6 +269,9 @@ local function build()
     c.more = text(f, ns.DISABLED_FONT, X, UI.LIST_Y - UI.ROWS * UI.ROW_H - 4, 400)
     c.why = text(f, ns.DISABLED_FONT, X, UI.LIST_Y - UI.ROWS * UI.ROW_H - 26, UI.W - 40)
     c.none = text(f, ns.LABEL_FONT, X, UI.LIST_Y - 10, UI.W - 40)
+    c.clear = O().textButton(f, UI.CLEAR, function() UI.clearFilters() end)
+    c.clear:SetPoint("TOPLEFT", f, "TOPLEFT", X, UI.LIST_Y - 40)
+    c.clear:Hide()
     c.undo = O().textButton(f, ns.UI.AMULET_UNDO, UI.pressUndo, 80)
     c.undo:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", X, 16)
     c.result = text(f, ns.LABEL_FONT, X + 96, 0, 360)
@@ -380,13 +387,27 @@ function UI.draw()
     if not v.ready then
         c.none:SetText(UI.NO_ROSTER); c.none:Show()
     elseif #v.rows == 0 then
-        c.none:SetText(UI.NONE); c.none:Show()
+        c.none:SetText(UI.anyFilter() and UI.NONE_FILTERED or UI.NONE); c.none:Show()
     else
         c.none:Hide()
     end
+    if v.ready and #v.rows == 0 and UI.anyFilter() then c.clear:Show() else c.clear:Hide() end
     for _, h in ipairs(c.heads) do if #v.rows > 0 then h:Show() else h:Hide() end end
     c.why:SetText(UI.whyText(v.rows))
     UI.drawRows()
+end
+
+-- GF-067-A: a filter that can leave the list empty is on.
+function UI.anyFilter()
+    local o = UI.opts
+    return o.state ~= nil or str(o.query) ~= "" or o.online == true
+end
+-- 清除篩選: 有／沒有／還沒標 back to everyone, the search empty, 只看在線 off.
+function UI.clearFilters()
+    UI.opts.state, UI.opts.query, UI.opts.online = nil, "", false
+    c.offset = 0
+    if c.search and c.search.SetText then c.search:SetText("") end
+    UI.draw()
 end
 
 -- 同步與診斷: one line without names.

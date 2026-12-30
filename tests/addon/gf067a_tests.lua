@@ -327,4 +327,74 @@ return function(T)
         end
         eq(ns.RaidWishUI.movable(withPoints(CreateFrame("Frame", nil, UIParent))).gfDraggable, true, "RaidWishUI.movable is the helper")
     end)
+
+    ---------------------------------------------------------------------------
+    -- 4. 清除篩選
+    ---------------------------------------------------------------------------
+
+    test("GF-067-A 4a 公會名冊: a filter leaves it empty: the words say so, 清除篩選 clears every filter", function()
+        local ns = login()
+        local UI = ns.UI
+        ns.Framework.open("roster")
+        UI.refresh(true)
+        ok(not UI.emptyClear:IsShown(), "rows: no button")
+        UI.searchBox:SetText("沒有這個人"); UI.refresh(true)
+        eq(UI.emptyKey, "noMatch", "no rows")
+        eq(UI.emptyLabel:GetText(), "目前的篩選沒有符合的會友", "says a filter is on")
+        ok(UI.emptyClear:IsShown() and UI.emptyClear:GetText() == "清除篩選", "清除篩選")
+        UI.filters.online = true
+        press(UI.emptyClear)
+        eq(UI.searchBox:GetText(), "", "search cleared"); eq(UI.filters.online, false, "在線 off")
+        eq(UI.emptyKey, nil, "rows again"); ok(not UI.emptyClear:IsShown(), "button gone")
+        -- 只看在線 alone, nobody online.
+        for _, m in ipairs(ns.Roster.current().members) do m.online = false end
+        UI.filters.online = true; UI.refresh(true)
+        if UI.emptyKey == "noMatch" then
+            ok(UI.emptyClear:IsShown(), "在線 alone: 清除篩選")
+            press(UI.emptyClear)
+            eq(UI.filters.online, false, "cleared")
+        end
+        ok(not UI.anyFilter(), "no filter left")
+    end)
+
+    test("GF-067-A 4b 調貨看板: the filters hide every row: the words and 清除篩選", function()
+        local ns = login()
+        local UI = ns.SupplyUI
+        ns.Framework.open("supply")
+        UI.setTab("guild")
+        ok(not UI.emptyClear:IsShown(), "no filter: no button")
+        UI.state.filter.search = "沒有這種東西"
+        UI.searchBox:SetText("沒有這種東西")
+        UI.state.base = { { itemID = 2589, kind = "need" } }
+        UI.applyFilters()
+        UI.drawState()
+        eq(UI.pageState(), "empty", "nothing shown")
+        eq(UI.statePanel.text:GetText(), UI.EMPTY_FILTERED, "目前的篩選沒有符合的物品")
+        eq(UI.EMPTY_FILTERED, "目前的篩選沒有符合的物品", "the words")
+        ok(UI.emptyClear:IsShown() and UI.emptyClear:GetText() == "清除篩選", "清除篩選 under them")
+        press(UI.emptyClear)
+        eq(UI.state.filter.search, "", "search cleared"); eq(UI.state.filter.kind, "all", "種類 全部")
+        ok(not UI.filtersOn(), "every filter off")
+        ok(not UI.emptyClear:IsShown(), "gone")
+    end)
+
+    test("GF-067-A 4c 重要道具: 有／沒有／還沒標, 搜尋, 只看在線 leave it empty: the words and 清除篩選", function()
+        local ns = login()
+        local K = ns.KeyItemsUI
+        K.open()
+        local c = K.c
+        ok(not c.clear:IsShown(), "no filter: no button")
+        c.search:SetText("沒有這個人")
+        K.opts.query = "沒有這個人"; K.draw() -- (the mock's SetText does not run OnTextChanged)
+        eq(#K.lastView.rows, 0, "nobody")
+        eq(c.none:GetText(), "目前的篩選沒有符合的會友", "says a filter is on")
+        ok(c.clear:IsShown(), "清除篩選")
+        K.opts.online = true; K.opts.state = "have"; K.opts.allLevels = true; K.draw()
+        press(c.clear)
+        eq(c.search:GetText(), "", "search cleared"); eq(K.opts.online, false, "只看在線 off"); eq(K.opts.state, nil, "everyone")
+        eq(K.opts.allLevels, true, "全部等級 stays (it adds people, it is not a filter)")
+        ok(not c.clear:IsShown(), "gone")
+        K.opts.allLevels = false
+        _G[K.WINDOW_NAME]:Hide()
+    end)
 end
