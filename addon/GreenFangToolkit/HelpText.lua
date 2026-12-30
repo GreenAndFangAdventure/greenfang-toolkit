@@ -46,15 +46,16 @@ H.TEXT = {
     roster_search = { "搜尋", "打名字、職業或專業的字，只列出符合的會友。" },
     roster_skill = { "專業篩選", "勾選專業，只看會這些專業的人；可以複選。" },
     roster_class = { "職業篩選", "勾選職業，只看這些職業；可以複選。" },
-    roster_more = { "更多篩選", "打開後可以勾在線、接單中、有裝工具箱，或填等級（只看這個等級以上），可以同時勾好幾個；按鈕上的數字是開著幾項。龍火護符自己一類，分有、沒有、還沒標，勾了以後右上角的人數就是符合的人數。" }, -- GF-061-A
+    roster_more = { "更多篩選", "打開後可以勾在線、接單中、有裝工具箱，或填等級（只看這個等級以上），可以同時勾好幾個；按鈕上的數字是開著幾項。每種重要道具（現在是龍火護符）各自一類，分有、沒有、還沒標，勾了以後右上角的人數就是符合的人數。" }, -- GF-061-A, GF-065-A
     roster_clear = { "清除", "把上面的篩選全部清掉，回到完整名冊。" },
     roster_census = { "職責人數", "公會裡坦克、治療、輸出各有幾人；點圖示只看那個職責，再點一次取消。" },
     roster_head = { "欄位名稱", "點欄位名稱依那一欄排序，再點一次反過來排。" },
-    roster_list = { "會友清單", "滑鼠移上去看詳細資料和龍火護符；點選或按右鍵可以密語、邀請、看配方，也可以把龍火護符標成有、沒有或清除（標錯了在同一個選單按「復原」），會長還能在右鍵選單設定誰可以標記別人。等級旁的護符圖示表示有龍火護符，分享自己的狀態到個人頁面設定。" }, -- GF-061-A
+    roster_list = { "會友清單", "滑鼠移上去看詳細資料和重要道具（像龍火護符）的狀態；點選或按右鍵可以密語、邀請、看配方，也可以把重要道具標成有、沒有或清除（標錯了在同一個選單按「復原」），會長還能在右鍵選單設定誰可以標記別人。要一次看全公會誰有，按下方的「重要道具」；分享自己的狀態到個人頁面設定。" }, -- GF-061-A, GF-065-A
     roster_bar = { "對選到的人", "選了一位會友後，這裡列出可以對他做的事。" },
     roster_invite = { "邀請", "邀請新人加入公會（要有公會的邀請權限）。" },
     roster_info = { "公會", "看公會訊息與公會資訊；有權限的人可以修改。" },
     roster_levels = { "等級統計", "各等級有幾個角色、幾個在線，分身也各算一個。點一列，名冊只看那個等級。" }, -- GF-052-A
+    roster_keyitems = { "重要道具", "打開一頁看全公會誰有某樣重要道具（像龍火護符）：有、沒有、還沒標各幾人，有權限的人可以直接標記。" }, -- GF-065-A
     ls_rows = { "各等級人數", "點一列，名冊只看那個等級；再點一次或按「取消篩選」回到全部。" }, -- GF-052-A
 
     -- 委託業務｜製作委託
@@ -323,6 +324,7 @@ H.register("roster", {
     { key = "roster_invite", get = function() return ns.UI.inviteButton end },
     { key = "roster_info", get = function() return ns.UI.infoButton end },
     { key = "roster_levels", get = function() return ns.UI.levelStatsButton end }, -- GF-052-A
+    { key = "roster_keyitems", get = function() return ns.UI.keyItemsButton end }, -- GF-065-A
 })
 
 -- GF-052-A: 等級統計 (LevelStats loads after this file: its window's name as written there).
@@ -775,4 +777,31 @@ H.register("crossguild", {
     { key = "xg_recipes", get = function() local p = xgPanel(); return p and withLabel(p.recipes) end },
     { key = "xg_relay", get = function() local p = xgPanel(); return p and withLabel(p.relay) end },
     { key = "xg_black", get = function() local p = xgPanel(); return p and p.blackButton end },
+})
+
+---------------------------------------------------------------------------
+-- GF-065-A: 重要道具 (KeyItemsUI loads after this file: its window's name as written there).
+---------------------------------------------------------------------------
+
+H.POPUP["GreenFangToolkit_KeyItems"] = "keyitems"
+H.TEXT.ki_item = { "道具", "選要看哪一樣重要道具；現在只有龍火護符，以後加了別的會出現在這裡。" }
+H.TEXT.ki_counts = { "人數", "有、沒有、還沒標各幾人（任務做完但身上沒有的算沒有），點一個只看那些人，再點一次看全部。預設只算最高等級，勾「全部等級」看每個人。" }
+H.TEXT.ki_rank = { "誰可以標記別人", "目前誰可以幫別人標記；會長按右邊的鈕可以改，和名冊右鍵選單是同一個設定。" }
+H.TEXT.ki_search = { "搜尋", "打名字只列出符合的人；勾「只看在線」只看現在在線的。" }
+H.TEXT.ki_list = { "名單", "每個人的狀態和從哪裡知道（本人回報或某某標記）；有權限的人按「有」「沒有」「清除」一下就標好，不用確認。灰色的按鈕是你不能改的，滑鼠移上去和名單下面那行會寫原因。" }
+H.TEXT.ki_undo = { "復原", "收回你這次登入最後一個標記，可以連按。分享自己的狀態到個人頁面設定。" }
+local function ki() return ns.KeyItemsUI and ns.KeyItemsUI.c or {} end
+H.register("keyitems", {
+    { key = "ki_item", get = function() local c = ki(); return c.item and { c.itemLabel, c.item } end },
+    { key = "ki_counts", get = function()
+        local c = ki()
+        if not c.counts then return nil end
+        local out = { withLabel(c.allLevels), c.scope }
+        for _, b in pairs(c.counts) do out[#out + 1] = b end
+        return out
+    end },
+    { key = "ki_rank", get = function() local c = ki(); return c.rankText and { c.rankText, c.rank and c.rank:IsShown() and c.rank or nil } end },
+    { key = "ki_search", get = function() local c = ki(); return c.search and { c.search, withLabel(c.online) } end },
+    { key = "ki_list", get = function() local c = ki(); return c.rows and c.rows[1] and { c.rows, c.why } end },
+    { key = "ki_undo", get = function() local c = ki(); return c.undo and { c.undo, c.hint } end },
 })

@@ -1,8 +1,9 @@
 -- GF-053-A: 名冊「更多篩選」的龍火護符 (owner 2026-12-27 「篩選器加上龍火護符。
 -- 另外是否可以有個符合遊戲龍火護符的標記?」). GF-061-A (D-038 「只需要統計有或
 -- 沒有」): three boxes (有／沒有／還沒標; 任務做完但身上沒有 is 沒有), several at
--- once, with every other filter; and the game's own icon of item 16309 in 等級
--- for 有 only. The 龍火護符 window (test 9) is gone: the roster shows it.
+-- once, with every other filter. GF-065-A (D-038 修正): no icon in 等級 any
+-- more (tests 6–9 check it is gone and the level keeps its place); the answer
+-- is on the card and on 重要道具 (gf065a_tests.lua).
 -- Offline only (made-up names and GUIDs); nothing checked in game.
 
 return function(T)
@@ -94,7 +95,7 @@ return function(T)
         eq(count(UI), "6/6", "nothing ticked: no filter")
         tick(UI, "have"); eq(count(UI), "2/6", "有: 乙, 己")
         tick(UI, "have"); eq(count(UI), "6/6", "off again: everyone")
-        eq(UI.filters.amulet, nil, "none ticked = no filter")
+        eq(UI.filters.keyItems, nil, "none ticked = no filter")
         tick(UI, "none"); eq(count(UI), "3/6", "沒有: 丙 (任務做完但身上沒有), 丁 and me (my own read, 0 in bags)"); tick(UI, "none")
         tick(UI, "unknown"); eq(count(UI), "1/6", "還沒標: 戊"); tick(UI, "unknown")
         eq(count(UI), "6/6", "all off")
@@ -146,7 +147,7 @@ return function(T)
         wow.pressEscape()
         ok(not menu:IsShown(), "ESC closes it")
         UI.clearFilters()
-        eq(UI.filters.amulet, nil, "清除 clears it")
+        eq(UI.filters.keyItems, nil, "清除 clears it")
         for k, c in pairs(UI.amuletChecks) do eq(c.checked, false, k .. " unticked") end
         eq(UI.moreFilterText(), "更多篩選", "no count")
         eq(count(UI), "6/6", "everyone")
@@ -177,14 +178,17 @@ return function(T)
         ok(UI.attuneRedraws > before, "redrawn on Attune.onChange")
         eq(count(UI), "61/66", "乙 joins the list")
         eq(sf:GetVerticalScroll(), 10 * ns.PAGE_ROW, "the scroll place stays")
-        -- Not filtering: the rows in view get their icons, no scroll change either.
+        -- Not filtering: the rows in view are redrawn (GF-065-A: no icon; the card
+        -- says the new answer), no scroll change either.
         UI.clearFilters()
         UI.filters.classes = { MAGE = true, HUNTER = true }; UI.refresh(true) -- 丙, 丁 (not the amulet filter)
-        ok(not rowOf(UI, C).atIcon:IsShown(), "丙 no icon (任務做完)")
+        ok(UI.amuletCardText(rowOf(UI, C).member):find("：還沒標", 1, true), "丙 not known yet")
+        local redraws = UI.attuneRedraws
         offer(ns, C, "1;o=h")
         wow.advance(0.5)
-        ok(rowOf(UI, C).atIcon:IsShown(), "丙's icon comes with the new answer")
-        ok(not rowOf(UI, D).atIcon:IsShown(), "丁 still none")
+        ok(UI.attuneRedraws > redraws, "redrawn")
+        ok(UI.amuletCardText(rowOf(UI, C).member):find("：有", 1, true), "丙's new answer on the card")
+        eq(rowOf(UI, C).atIcon, nil, "and no icon")
         eq(sf:GetVerticalScroll(), 0, "still at the top")
     end))
 
@@ -211,101 +215,68 @@ return function(T)
         eq(count(UI), "2/6", "opening the page redraws")
     end))
 
-    test("GF-053-A 6 the icon is the game's own and only on 有; none from the game: nothing drawn, asked again later", done(function()
-        local ns = login({ icon = false })
-        answers(ns)
-        local UI = openPage(ns)
-        for _, rr in ipairs(UI.rows()) do if rr:IsShown() then ok(not rr.atIcon:IsShown(), "no icon from the game: none drawn") end end
-        ok(UI.amuletDiagText():find("遊戲沒給", 1, true), "同步與診斷 says so")
-        local asks = game.iconAsks
-        UI.refresh(false); UI.refresh(false)
-        eq(game.iconAsks, asks, "not asked at every redraw")
-        game.icon = ICON
-        wow.advance(ns.Attune.ICON_RETRY + 1)
-        UI.refresh(false)
-        ok(rowOf(UI, B).atIcon:IsShown(), "asked again later: 乙 (有) has it")
-        eq(rowOf(UI, B).atIcon._texture, ICON, "the file the game gave")
-        for _, a in ipairs({ D, E }) do
-            ok(not rowOf(UI, a).atIcon:IsShown(), a .. ": not 有, no icon (還沒標 is not 沒有)")
+    test("GF-053-A 6 (GF-065-A) no icon in the rows, with or without one from the game; the rows never ask for it", done(function()
+        for _, icon in ipairs({ ICON, false }) do
+            local ns = login({ icon = icon })
+            answers(ns)
+            local asks = game.iconAsks or 0
+            local UI = openPage(ns)
+            UI.refresh(false); UI.refresh(true)
+            for _, rr in ipairs(UI.rows()) do if rr:IsShown() then eq(rr.atIcon, nil, "no icon texture") end end
+            eq(game.iconAsks or 0, asks, "the roster does not ask the game for the icon")
+            ok(UI.amuletDiagText():find("名冊列不放道具圖示", 1, true), "同步與診斷 says so")
         end
-        -- GF-061-A: 任務做完但身上沒有 (丙) is 沒有 on the roster: no faded icon any more.
-        ok(not rowOf(UI, C).atIcon:IsShown(), "丙 (任務做完): no icon")
-        ok(rowOf(UI, F).atIcon:IsShown(), "己 (有) too")
-        ok(UI.amuletDiagText():find("讀得到", 1, true), "diag: the icon is there")
     end))
 
-    test("GF-053-A 7 the icon sits in 等級, not over the name, the wrench or 位置; long names keep their width", done(function()
+    test("GF-053-A 7 (GF-065-A) 等級 has the whole cell on every row; the name, the wrench and 位置 where they were", done(function()
         local ns = login()
         answers(ns)
         local UI = openPage(ns)
         local cols = UI.columns
-        local lv, zone, name = cols[UI.CELL.level], cols[UI.CELL.zone], cols[UI.CELL.name]
+        local lv, name = cols[UI.CELL.level], cols[UI.CELL.name]
         local rf = rowOf(UI, F) -- the long name, 有
         local rd = rowOf(UI, D) -- 沒有
-        ok(rf.atIcon:IsShown() and not rd.atIcon:IsShown(), "shown on 有 only")
-        ok(rf.atSlot.x0 >= lv.x and rf.atSlot.x1 <= lv.x + lv.w, "inside 等級")
-        ok(rf.atSlot.x1 < zone.x, "left of 位置")
-        ok(rf.atSlot.x0 > name.x + name.w, "right of 角色 (name and wrench)")
+        local re = rowOf(UI, E) -- 還沒標
+        for _, r in ipairs({ rf, rd, re }) do
+            eq(r.cell.level.colX, lv.x, "the level at the column's start")
+            eq(r.cell.level.colW, lv.w, "and its whole width")
+        end
+        eq(rf.cell.level._fixedWidth, rd.cell.level._fixedWidth, "有 and 沒有 alike")
+        eq(rf.cell.level._fixedWidth, re.cell.level._fixedWidth, "有 and 還沒標 alike")
         eq(rf.cell.name._fixedWidth, rd.cell.name._fixedWidth, "the name keeps its width")
         eq(rf.cell.name:GetText(), UI.displayName(wow.longMember().name), "the long name as before")
         eq(rf.cell.level:GetText(), "60", "the level still there")
-        ok(rf.cell.level._fixedWidth + UI.AMULET_ICON <= lv.w, "the level and the icon fit side by side")
-        eq(rd.cell.level._fixedWidth, rd.levelW, "no icon: the level has the whole cell")
-        -- The wrench of the toolkit is still where it was.
         eq(rf.tkSlot.x0, name.x + name.w - UI.TOOLKIT_ICON - 2, "the wrench did not move")
     end))
 
-    test("GF-053-A 8 a reused row loses the icon; the tooltip says the name and where it is known from; the click is as before", done(function()
+    test("GF-053-A 8 (GF-065-A) reused rows keep the level in place; a click over 等級 selects; the card has the answer", done(function()
         local ns = login()
         answers(ns)
         local UI = openPage(ns)
         UI.sortKey, UI.sortAscending = "name", true
         UI.refresh(true)
-        local rows = {}
-        for i, r in ipairs(UI.rows()) do if r:IsShown() then rows[i] = r.atIcon:IsShown() and r.member.guid or false end end
-        -- Sort the other way: the same row frames take other members.
         UI.sortAscending = false
         UI.refresh(true)
+        local lv = UI.columns[UI.CELL.level]
         for _, r in ipairs(UI.rows()) do
-            if r:IsShown() then
-                local st = ns.Attune.stateOf(ns.Share.authorOf(r.member.guid)).state
-                -- GF-061-A: 有 only (任務做完 is 沒有, no faded icon).
-                eq(r.atIcon:IsShown(), st == "have", r.member.name .. ": icon only on 有 after reuse")
-                if r.atIcon:IsShown() then ok(r.atIcon._desaturated ~= true, r.member.name .. ": bright") end
-                if st ~= "have" then eq(r.cell.level._fixedWidth, r.levelW, "and the level width is back") end
-            end
+            if r:IsShown() then eq(r.cell.level.colW, lv.w, r.member.name .. ": the whole cell after reuse") end
         end
         local rb = rowOf(UI, B)
-        local tip = UI.showRowTooltip(rb, rb.atSlot)
-        eq(tip, GameTooltip, "the GameTooltip, as the wrench's")
-        local lines = {}
-        for _, l in ipairs(GameTooltip._lines) do lines[#lines + 1] = type(l) == "table" and (l.text or l[1]) or l end
+        eq(UI.rowClick(rb, "LeftButton", nil, lv.x + lv.w - 4), "select", "a click at the right of 等級 selects, as before")
+        local lines = UI.amuletLines(ns.Attune.stateOf(ns.Share.authorOf(rb.member.guid)))
         eq(lines[1], "龍火護符：有", "the item's name and the answer")
         ok(tostring(lines[2]):find("本人工具箱回報", 1, true), "where from (UI.amuletSourceText): " .. tostring(lines[2]))
-        eq(UI.amuletAt(rb, rb.atSlot.x0 + 2), rb.atSlot, "the cursor over it finds it")
-        eq(UI.amuletAt(rowOf(UI, D), rb.atSlot.x0 + 2), nil, "no icon, no tooltip of its own (the card as before)")
-        eq(UI.rowClick(rb, "LeftButton", nil, rb.atSlot.x0 + 2), "select", "a click on it selects, as before")
+        ok(UI.amuletCardText(rb.member):find("本人工具箱回報", 1, true), "the card says it")
     end))
 
-    test("GF-053-A 9 (GF-061-A) no 龍火護符 window: the 有 rows of the roster get the icon, the others none; none from the game: none", done(function()
+    test("GF-053-A 9 (GF-061-A, GF-065-A) no 龍火護符 window; 重要道具 instead; the rows have no icon", done(function()
         local ns = login()
         answers(ns)
-        eq(ns.AttuneUI, nil, "the window's module is gone")
-        eq(_G.GreenFangToolkit_Attune, nil, "no window frame")
+        eq(ns.AttuneUI, nil, "the old window's module is gone")
+        eq(_G.GreenFangToolkit_Attune, nil, "no old window frame")
+        ok(ns.KeyItemsUI, "重要道具 is there")
         local UI = openPage(ns)
-        local seen = 0
-        for _, r in ipairs(UI.rows()) do
-            if r:IsShown() and r.member then
-                local st = ns.Attune.stateOf(ns.Share.authorOf(r.member.guid)).state
-                eq(r.atIcon:IsShown(), st == "have", ns.shortName(r.member.name) .. ": only on 有")
-                if r.atIcon:IsShown() then seen = seen + 1 end
-            end
-        end
-        eq(seen, 2, "乙, 己")
-        local ns2 = login({ icon = false })
-        answers(ns2)
-        local UI2 = openPage(ns2)
-        for _, r in ipairs(UI2.rows()) do if r:IsShown() then ok(not r.atIcon:IsShown(), "no icon from the game: none in the rows") end end
+        for _, r in ipairs(UI.rows()) do if r:IsShown() and r.member then eq(r.atIcon, nil, ns.shortName(r.member.name) .. ": no icon") end end
     end))
 
     test("GF-053-A 10 1,000 members: each answer worked out once, redraws read the cache only; quick", done(function()
@@ -334,11 +305,11 @@ return function(T)
         UI.refresh(false); UI.refresh(false)
         eq(ns.Attune.rosterLookups, after, "then the cache again")
         local d = UI.amuletDiagText()
-        ok(d:find("名冊篩選：有", 1, true), d)
+        ok(d:find("名冊篩選：龍火護符 有", 1, true), d) -- GF-065-A: per key item
         ok(not d:find("成員", 1, true), "no names")
     end))
 
-    test("GF-053-A 11 help words: two sentences at most, the list names the icon; nothing new saved or sent", done(function()
+    test("GF-053-A 11 help words: two sentences at most, (GF-065-A) no icon named; nothing new saved or sent", done(function()
         local ns = login()
         for _, k in ipairs({ "roster_more", "roster_list" }) do
             local x = ns.Help.TEXT[k]
@@ -346,7 +317,7 @@ return function(T)
             ok(n <= 2, k .. ": " .. n .. " sentences")
         end
         ok(ns.Help.TEXT.roster_more[2]:find("龍火護符", 1, true), "更多篩選 names it")
-        ok(ns.Help.TEXT.roster_list[2]:find("護符圖示", 1, true), "the list names the icon")
+        ok(not ns.Help.TEXT.roster_list[2]:find("圖示", 1, true), "GF-065-A: the list names no icon")
         local UI = openPage(ns)
         wow.advance(40) -- what other modules save on their own, first
         local keys = {}
@@ -359,6 +330,6 @@ return function(T)
         for k in pairs(GreenFangToolkitDB) do keys[#keys + 1] = k end
         table.sort(keys)
         eq(table.concat(keys, ","), before, "no new saved field")
-        ok(UI.filters.amulet.have and UI.filters.amulet.unknown, "the filter is for this session")
+        ok(UI.filters.keyItems.o.have and UI.filters.keyItems.o.unknown, "the filter is for this session")
     end))
 end
