@@ -14,15 +14,20 @@ return function(T)
     local PEER, A_PEER, A_THIRD = T.PEER, T.A_PEER, T.A_THIRD
     local G_THIRD = "Player-0000-0000000C"
 
-    -- The mock has no GetPoint: read back what SetPoint recorded.
+    -- The mock has no GetPoint: read back what SetPoint recorded, the way the
+    -- client answers (SetPoint("CENTER", 0, 40) is CENTER, UIParent, CENTER, 0, 40).
+    local function point(p)
+        if type(p[2]) == "number" or p[2] == nil then return p[1], UIParent, p[1], p[2] or 0, p[3] or 0 end
+        return p[1], p[2], p[3] or p[1], p[4] or 0, p[5] or 0
+    end
     local function withPoints(f)
         f.GetNumPoints = function(self) return #(self._points or {}) end
-        f.GetPoint = function(self, i) local p = self._points[i]; return p[1], p[2], p[3], p[4], p[5] end
+        f.GetPoint = function(self, i) return point(self._points[i]) end
         return f
     end
     local function where(f)
-        local p = (f._points or {})[1] or {}
-        return tostring(p[1]) .. " " .. tostring(p[4]) .. " " .. tostring(p[5])
+        local a, _, _, x, y = point((f._points or {})[1] or {})
+        return tostring(a) .. " " .. tostring(x) .. " " .. tostring(y)
     end
     -- What a drag does: OnDragStart, the client moves it (one new point), OnDragStop.
     local function drag(f, x, y)
