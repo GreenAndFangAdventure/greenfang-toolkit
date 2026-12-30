@@ -124,24 +124,26 @@ return function(T)
     -- 第一期：調貨看板補齊黑箱庫存清單的功能
     ---------------------------------------------------------------------------
 
-    test("GF-063-A 1.1 種類＝黑箱: 保管人 takes 範圍's place; the choices are 臨時黑箱's custodians", done(function()
+    -- GF-063-B: 保管人 is next to 存放地點 (臨時黑箱) now, and 範圍 stays.
+    test("GF-063-A 1.1 存放地點＝臨時黑箱 (GF-063-B, was 種類＝黑箱): 保管人 beside it; the choices are 臨時黑箱's custodians", done(function()
         local ns = custodian(2)
         offerStock(ns, C, { [ITEM] = 9 })
         offerStock(ns, E, { [ITEM] = 3, [ITEM2] = 4 })
         local UI = board(ns)
         ok(UI.scopeDrop:IsShown() and not UI.holderDrop:IsShown(), "全部: 範圍 is shown, 保管人 is not")
         UI.setKind("stock")
-        ok(UI.holderDrop:IsShown() and UI.holderLabel:IsShown(), "黑箱: 保管人 is shown")
-        ok(not UI.scopeDrop:IsShown() and not UI.scopeLabel:IsShown(), "and 範圍 is not")
+        eq(UI.state.filter.place, "stock", "the old 黑箱 is 存放地點 臨時黑箱")
+        ok(UI.holderDrop:IsShown() and UI.holderLabel:IsShown(), "臨時黑箱: 保管人 is shown")
+        ok(UI.scopeDrop:IsShown() and UI.scopeLabel:IsShown(), "and 範圍 stays")
         local t = texts(UI.holderDrop.items)
         ok(t:find("^全部保管人／只看在線的／"), "全部 and 只看在線的 first: " .. t)
         ok(t:find("測試甲（自己）", 1, true), "me, marked: " .. t)
         ok(t:find("測試丙", 1, true) and t:find("測試戊", 1, true), "the others: " .. t)
-        ok(not t:find("公會倉庫", 1, true), "公會倉庫 only once somebody has seen it")
+        ok(not t:find("公會倉庫", 1, true), "公會倉庫 is a 存放地點, not a 保管人")
         eq(UI.holderDrop.value, "all", "全部保管人")
-        -- The same place on the row: 範圍's label starts where 保管人's does.
-        eq(UI.FILTER_X.holderLabel, UI.FILTER_X.scopeLabel, "the same place")
-        ok(UI.FILTER_X.holder + UI.HOLDER_W < UI.FILTER_X.groupLabel, "ends before 收集組")
+        -- Right of 存放地點 on the 刊登 row.
+        eq(UI.FILTER_X.holderLabel, UI.PLACE_X.holderLabel, "the same place")
+        ok(UI.PLACE_X.drop + UI.PLACE_W < UI.PLACE_X.holderLabel, "after 存放地點")
     end))
 
     test("GF-063-A 1.2 one custodian: only what he holds; the 黑箱 count and the 細項 are his alone", done(function()
@@ -200,7 +202,8 @@ return function(T)
         local UI = board(ns)
         UI.setScope("need")
         UI.setKind("stock")
-        eq(UI.state.filter.scope, "all", "黑箱 puts 範圍 back")
+        eq(UI.state.filter.scope, "need", "GF-063-B: 範圍 stays (保管人 has a place of its own)")
+        UI.setScope("all")
         UI.setHolder(E)
         UI.setKind("all")
         eq(UI.state.filter.holder, "all", "leaving 黑箱 puts 保管人 back")
@@ -208,7 +211,8 @@ return function(T)
         eq(UI.stockQty(rowOf(UI, ITEM).item), 5, "every custodian again")
         UI.setKind("stock"); UI.setHolder(E)
         UI.showTab("mine")
-        eq(UI.state.filter.holder, "all", "我的刊登")
+        -- GF-063-B: 存放地點 and 保管人 wait for 調貨看板 (as 範圍 does); no cut on 我的刊登.
+        eq(UI.holderFilter(), nil, "我的刊登: no 保管人 cut")
         UI.showTab("guild"); UI.setKind("stock"); UI.setHolder(E)
         UI.setTab("need")
         eq(UI.state.filter.holder, "all", "a jump clears it")
@@ -290,15 +294,15 @@ return function(T)
         eq(UI.stockEmpty(), nil, "徵求")
     end))
 
-    test("GF-063-A 1.8 the three themes: 保管人's tip and the 種類 choice follow the theme's 黑箱 name", done(function()
+    test("GF-063-A 1.8 the three themes: 保管人's tip and the 存放地點 choice follow the theme's 黑箱 name", done(function()
         local ns = login()
         local UI = ns.SupplyUI
         for id, short in pairs({ greenfang = "黑箱", hearth = "庫房", neutral = "倉庫" }) do
             ns.Themes.choose(id)
-            ok(UI.HOLDER_TIP:find("種類選" .. short .. "時", 1, true), id .. ": " .. UI.HOLDER_TIP)
+            ok(UI.HOLDER_TIP:find("存放地點選臨時" .. short .. "時", 1, true), id .. ": " .. UI.HOLDER_TIP)
             local kind
-            for _, it in ipairs(UI.KIND_ITEMS.guild) do if it.value == "stock" then kind = it.text end end
-            eq(kind, short, id .. ": 種類")
+            for _, it in ipairs(UI.PLACE_ITEMS) do if it.value == "stock" then kind = it.text end end
+            eq(kind, "臨時" .. short, id .. ": 存放地點") -- GF-063-B (was a 種類 choice)
             ok(ns.Themes.tr(ns.Help.TEXT.supply_detail_note[2]):find(ns.Themes.tr("臨時黑箱"), 1, true), id .. ": 說明")
         end
         ns.Themes.choose("auto")
@@ -407,7 +411,7 @@ return function(T)
         ok(c.share:IsShown() and c.scope.bags[1]:IsShown(), "sharing and its scope there")
     end))
 
-    test("GF-063-A 3.2 「到調貨看板」 and the old 庫存 tab open 調貨看板 with 種類＝黑箱", done(function()
+    test("GF-063-A 3.2 「到調貨看板」 and the old 庫存 tab open 調貨看板 with 存放地點＝臨時黑箱", done(function()
         local ns = custodian(2)
         offerStock(ns, E, { [ITEM] = 3 })
         ns.Framework.open("bank")
@@ -418,7 +422,7 @@ return function(T)
         local S = ns.SupplyUI
         eq(ns.Framework.current(), "supply", "調貨看板")
         eq(S.state.tab, "guild", "公會看板")
-        eq(S.state.filter.kind, "stock", "種類＝黑箱")
+        eq(S.state.filter.place, "stock", "存放地點＝臨時黑箱") -- GF-063-B (was 種類＝黑箱)
         ok(rowOf(S, ITEM), "the stock is there")
         -- The old key.
         ns.Framework.open("bank")
@@ -426,7 +430,7 @@ return function(T)
         eq(UI.MOVED.stock, "supply", "庫存 moved")
         ok(UI.setView("stock"), "an old caller")
         eq(ns.Framework.current(), "supply", "調貨看板 again")
-        eq(S.state.filter.kind, "stock", "種類＝黑箱 again")
+        eq(S.state.filter.place, "stock", "存放地點＝臨時黑箱 again")
         -- A notice for the 庫存 tab (no version sends one; an old one would).
         ns.Framework.open("roster")
         ns.Notify.go({ page = "bank", tab = "stock", id = "x" })
@@ -441,9 +445,10 @@ return function(T)
         local UI = ns.BankUI
         for id, short in pairs({ greenfang = "黑箱", hearth = "庫房", neutral = "倉庫" }) do
             ns.Themes.choose(id)
-            ok(UI.BOARD_HINT:find("「" .. short .. "」", 1, true), id .. ": " .. UI.BOARD_HINT)
-            ok(UI.REQ_EMPTY.mine[2]:find("「" .. short .. "」", 1, true), id .. ": " .. UI.REQ_EMPTY.mine[2])
-            ok(ns.GuildStockUI.INTRO:find("種類選" .. short, 1, true), id .. ": " .. ns.GuildStockUI.INTRO)
+            -- GF-063-B: 存放地點選臨時黑箱 (was 種類選「黑箱」).
+            ok(UI.BOARD_HINT:find("存放地點選臨時" .. short, 1, true), id .. ": " .. UI.BOARD_HINT)
+            ok(UI.REQ_EMPTY.mine[2]:find("「臨時" .. short .. "」", 1, true), id .. ": " .. UI.REQ_EMPTY.mine[2])
+            ok(ns.GuildStockUI.INTRO:find("存放地點選公會倉庫", 1, true), id .. ": " .. ns.GuildStockUI.INTRO)
             ok(ns.Themes.tr(ns.Help.TEXT.bank_toboard[2]):find(ns.Themes.tr("臨時黑箱"), 1, true), id .. ": 說明 (臨時黑箱 in full, GF-UI-S)")
         end
         ns.Themes.choose("auto")
@@ -457,7 +462,7 @@ return function(T)
         end
         local f = assert(io.open(ADDON_DIR .. "/FlowText.lua", "r"))
         local src = f:read("*a"); f:close()
-        ok(src:find("會友在調貨看板選黑箱，按「申領」", 1, true), "流程: the board")
+        ok(src:find("會友在調貨看板選臨時黑箱，按「申領」", 1, true), "流程: the board (GF-063-B: the 存放地點 choice)")
         ok(not src:find("「庫存」", 1, true), "流程: no 「庫存」")
     end))
 end

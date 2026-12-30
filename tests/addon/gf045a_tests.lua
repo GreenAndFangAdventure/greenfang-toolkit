@@ -441,7 +441,7 @@ return function(T)
         local SUI = ns.SupplyUI
         K.invalidate()
         ns.Framework.open("supply")
-        SUI.setTab("guild"); SUI.setKind("stock")
+        SUI.setTab("guild"); SUI.setKind("have") -- GF-063-B: 有貨, both places (臨時黑箱 alone hides 公會倉庫's line)
         local found
         for i, d in ipairs(SUI.state.items) do if d.itemID == CLOTH then SUI.select(i); found = d end end
         ok(found, "on the board")
@@ -467,9 +467,9 @@ return function(T)
         local ns = login({ tabs = {} })
         offer(ns, B, "KG1", value(ns, { [ORE] = 3 }))
         eq(rowOf(ns, ORE).total, 3, "there")
-        -- GF-063-A: on 調貨看板 (種類＝黑箱), where the stock is listed now.
+        -- GF-063-A: on 調貨看板, where the stock is listed now (GF-063-B: 存放地點＝公會倉庫).
         ns.BankStock.invalidate()
-        ns.Framework.open("supply"); ns.SupplyUI.setTab("guild"); ns.SupplyUI.setKind("stock")
+        ns.Framework.open("supply"); ns.SupplyUI.setTab("guild"); ns.SupplyUI.setPlace("vault")
         eq(#ns.SupplyUI.state.items, 1, "on the board")
         eq(ns.SupplyUI.stockEmpty(), nil, "not said to be empty")
     end))
@@ -485,8 +485,10 @@ return function(T)
         for i, d in ipairs(UI.state.items) do at[d.itemID] = i end
         ok(at[CLOTH] and at[ORE], "both items")
         local cloth, ore = UI.state.items[at[CLOTH]], UI.state.items[at[ORE]]
-        eq(cloth.cells[3], "15 個", "together"); eq(cloth.cells[4], "10 個", "可申領: the custodian's")
-        eq(ore.cells[3], "3 個", "ore"); eq(ore.cells[4], "", "nothing to ask for"); eq(ore.cells[5], "自取", "not 離線")
+        -- GF-063-B: 臨時黑箱 and 公會倉庫 are a column each (was one 黑箱 column, 15 個).
+        eq(cloth.cells[3], "10 個", "臨時黑箱"); eq(cloth.cells[4], "5 個", "公會倉庫"); eq(cloth.cells[5], "10 個", "可申領: the custodian's")
+        eq(ore.cells[3], "", "no custodian"); eq(ore.cells[4], "3 個", "ore"); eq(ore.cells[5], "", "nothing to ask for")
+        eq(ore.cells[6], "自取", "not 離線")
         ok(ore.stockLine:find("公會倉庫 3 個", 1, true), "marked: " .. ore.stockLine)
         ok(cloth.stockLine:find("10 個（1 位保管人", 1, true) and cloth.stockLine:find("公會倉庫 5 個", 1, true), cloth.stockLine)
         UI.select(at[CLOTH])
