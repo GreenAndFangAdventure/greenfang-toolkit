@@ -5349,6 +5349,8 @@ assert(loadfile(ROOT .. "/tests/addon/gf060a_tests.lua"))()({ test = test, eq = 
 assert(loadfile(ROOT .. "/tests/addon/gf061a_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow, ADDON_DIR = ADDON_DIR }) -- GF-061-A: 龍火護符併進名冊
 assert(loadfile(ROOT .. "/tests/addon/gf065a_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow, ADDON_DIR = ADDON_DIR }) -- GF-065-A: 名冊不放道具圖示、重要道具頁
 
+assert(loadfile(ROOT .. "/tests/addon/gf066a_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow, ADDON_DIR = ADDON_DIR, shareLogin = shareLogin, shareFrom = shareFrom, rMsg = rMsg, PEER = PEER, A_PEER = A_PEER, A_THIRD = A_THIRD }) -- GF-066-A: 小視窗可拖曳、配方頁工匠篩選
+
 -- GF-043-A: every test starts from the globals as they are here. A test that
 -- sets a global (WorldMapFrame, a named frame, a stub API) no longer leaves it
 -- for the next ones: before, each later login hooked a frame left by an earlier

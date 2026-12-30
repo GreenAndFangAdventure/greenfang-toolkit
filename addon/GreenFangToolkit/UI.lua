@@ -1880,6 +1880,7 @@ function UI.openGuildInfo()
     local G = ns.GuildAdmin
     if not UI.guildInfo then
         local f = ns.popupWindow(UI.GUILD_INFO_NAME, UI.INFO_W, UI.INFO_H)
+        ns.Widgets.draggable(f) -- GF-066-A: drag it; back in place when opened again
         f:SetPoint("CENTER", 0, 40)
         f:EnableMouse(true)
         ns.exclusivePopup(f)
@@ -1926,6 +1927,7 @@ function UI.openInfoEditor()
     if not (G and G.can("info")) then return nil end
     if not UI.infoEditor then
         local f = ns.popupWindow(UI.INFO_EDIT_NAME, UI.INFO_W, UI.INFO_H)
+        ns.Widgets.draggable(f) -- GF-066-A: drag it; back in place when opened again
         f:SetPoint("CENTER", 0, 40)
         f:EnableMouse(true)
         ns.exclusivePopup(f)

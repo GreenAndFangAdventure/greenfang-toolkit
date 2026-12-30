@@ -549,6 +549,7 @@ if ns.AdventureData.has("raid") then
 end
 UI.ROOM_LABEL = "只看有空位的"
 UI.EMPTY_FILTERED = "沒有符合的項目，換個篩選試試"
+UI.EMPTY_CLEAR = "清除篩選" -- GF-066-A: the button under it
 UI.filter = { search = "", kind = "all", room = false }
 UI.filterStats = { built = 0, hits = 0, hay = 0 }
 
@@ -1501,6 +1502,7 @@ function UI.openWorkerDetail(lines)
     if not detail then
         local T = ns.Theme
         local f = CreateFrame("Frame", UI.DETAIL_NAME, UIParent)
+        ns.Widgets.draggable(f) -- GF-066-A: drag it; back in place when opened again
         f:SetFrameStrata("TOOLTIP")
         if f.SetFrameLevel then f:SetFrameLevel(60) end
         T.formPanel(f)
@@ -1973,6 +1975,10 @@ function UI.refresh()
     content:SetHeight(math.max(1, #shownRows * ROW_HEIGHT))
     UI.layoutRows(true)
     UI.emptyLine:SetText(#shownRows == 0 and (UI.filtersOn() and UI.EMPTY_FILTERED or "沒有冒險單") or "") -- GF-002-D
+    -- GF-066-A: an empty list under a filter: 清除篩選 under the sentence.
+    if UI.emptyClear then
+        if #shownRows == 0 and UI.filtersOn() then UI.emptyClear:Show() else UI.emptyClear:Hide() end
+    end
     -- GF-002-J: the tabs, the filter text, 清除 only on 已結束.
     for _, b in ipairs({ UI.activeTab, UI.endedTab }) do
         b.selected = b.tab == UI.tab
@@ -2098,6 +2104,10 @@ local function build(p)
     UI.nextInvite:Hide() -- only while names wait for a click (R-7.2 fallback)
     UI.emptyLine = p:CreateFontString(nil, "ARTWORK", ns.DISABLED_FONT)
     UI.emptyLine:SetPoint("TOP", p, "TOP", 0, -200)
+    -- GF-066-A: 清除篩選 (every filter off, as UI.clearFilters; nothing saved).
+    UI.emptyClear = ns.OrdersUI.textButton(p, UI.EMPTY_CLEAR, function() UI.clearFilters(); UI.refresh() end)
+    UI.emptyClear:SetPoint("TOP", UI.emptyLine, "BOTTOM", 0, -12)
+    UI.emptyClear:Hide()
     -- GF-014-03: the page goes (another page, the main window closed): its small
     -- windows go with it; a form keeps its draft.
     p:HookScript("OnHide", function() UI.closeFloating() end)
@@ -3023,6 +3033,7 @@ function UI.openTicket(v, mode)
     if not popup then
         local W = UI.TICKET_W
         local f = ns.popupWindow(UI.TICKET_NAME, W, 470)
+        ns.Widgets.draggable(f) -- GF-066-A: drag it; back in place when opened again
         f:HookScript("OnHide", function() UI.keepDraft("ticket") end) -- GF-014-03
         ns.Theme.formPanel(f) -- GF-UI-G: the opaque form colour
         f:SetPoint("CENTER", 0, 40)
@@ -3168,6 +3179,7 @@ function UI.dungeonGrid(owner, onClick, isOn, onQuest, returnTo, showLfg)
     local O = ns.OrdersUI
     if not grid then
         grid = CreateFrame("Frame", UI.GRID_NAME, UIParent)
+        ns.Widgets.draggable(grid) -- GF-066-A: drag it; back in place when opened again
         ns.Widgets.closeButton(grid) -- GF-002-J: an X on every picker
         grid:SetFrameStrata("TOOLTIP") -- above the click-outside blocker
         if grid.SetFrameLevel then grid:SetFrameLevel(50) end
@@ -4024,6 +4036,7 @@ function UI.openWorker(mode)
     wdraft.draftMode = mode
     if not wpopup then
         local f = ns.popupWindow(UI.WORKER_NAME, 740, 420)
+        ns.Widgets.draggable(f) -- GF-066-A: drag it; back in place when opened again
         f:HookScript("OnHide", function() UI.keepDraft("worker") end) -- GF-014-03
         ns.Theme.formPanel(f) -- GF-UI-G: the opaque form colour
         f:SetPoint("CENTER", 0, 40)
@@ -4696,6 +4709,7 @@ function UI.openCalendar()
         local W, H = UI.CAL_CELL_W, UI.CAL_CELL_H
         local winW = 40 + 7 * (W + 4)
         local f = ns.popupWindow(UI.CALENDAR_NAME, winW, UI.CAL_WIN_H)
+        ns.Widgets.draggable(f) -- GF-066-A: drag it; back in place when opened again
         f:SetPoint("CENTER", 0, 40)
         f:EnableMouse(true)
         ns.exclusivePopup(f)
@@ -5161,6 +5175,7 @@ function UI.openInvite(v)
     local O, T = ns.OrdersUI, ns.Theme
     if not inviteWin then
         local f = CreateFrame("Frame", UI.INVITE_NAME, UIParent)
+        ns.Widgets.draggable(f) -- GF-066-A: drag it; back in place when opened again
         f:SetFrameStrata("TOOLTIP")
         if f.SetFrameLevel then f:SetFrameLevel(60) end
         ns.makeOpaque(f, 0)

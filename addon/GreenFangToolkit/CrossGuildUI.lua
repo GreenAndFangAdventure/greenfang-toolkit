@@ -85,6 +85,7 @@ local window
 function XGUI.open()
     if not window then
         window = ns.popupWindow(XGUI.WINDOW, 500, 420)
+        ns.Widgets.draggable(window) -- GF-066-A: drag it; back in place when opened again
         window:SetPoint("CENTER", UIParent, "CENTER", 0, 40)
         window.TitleText:SetText("跨公會（測試中）")
         window.panel = XGUI.settingsPanel(window, 20, -44)
@@ -199,6 +200,7 @@ function XGUI.askBlack(author, onDone, note)
     if XG.isMe(author) then return false, "self" end
     if not ask then
         ask = ns.popupWindow(XGUI.ASK, 460, 190)
+        ns.Widgets.draggable(ask) -- GF-066-A: drag it; back in place when opened again
         ask:SetPoint("CENTER", UIParent, "CENTER", 0, 80)
         ask.TitleText:SetText("加入黑名單")
         ask.who = text(ask)
@@ -252,6 +254,7 @@ end
 function XGUI.blackWindow()
     if not black then
         black = ns.popupWindow(XGUI.BLACK, 600, 44 + XGUI.BLACK_ROWS * XGUI.ROW_H + 90)
+        ns.Widgets.draggable(black) -- GF-066-A: drag it; back in place when opened again
         black:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
         black.TitleText:SetText("黑名單")
         black.rows = {}
