@@ -79,15 +79,10 @@ local function tip(owner, lines)
 end
 local function hideTip() if GameTooltip then GameTooltip:Hide() end end
 -- GF-060-A2 (owner: 「團本介面無法拖曳」): drag by the window like the other
--- windows (Framework, GuildBankUI, Diag); the place is not kept, the same as theirs.
+-- windows. GF-067-A: the one helper every window uses (ns.Widgets.draggable):
+-- on the screen, back in place when opened again, nothing saved.
 local function movable(f)
-    f:SetMovable(true)
-    f:EnableMouse(true)
-    f:RegisterForDrag("LeftButton")
-    f:SetScript("OnDragStart", f.StartMoving)
-    f:SetScript("OnDragStop", f.StopMovingOrSizing)
-    f:SetClampedToScreen(true)
-    return f
+    return ns.Widgets.draggable(f)
 end
 UI.movable = movable
 

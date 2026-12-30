@@ -2524,12 +2524,7 @@ local function createExport()
     if exportWindow then return end
     local f = ns.popupWindow("GreenFangToolkit_ExportWindow", 920, 560)
     f:SetPoint("CENTER", 0, 10)
-    f:SetMovable(true)
-    f:EnableMouse(true)
-    f:RegisterForDrag("LeftButton")
-    f:SetScript("OnDragStart", f.StartMoving)
-    f:SetScript("OnDragStop", f.StopMovingOrSizing)
-    f:SetClampedToScreen(true)
+    ns.Widgets.draggable(f) -- GF-067-A: one drag for every window (on the screen, back in place when opened again, nothing saved)
     if f.TitleText then f.TitleText:SetText(UI.exportTitle()) end
     exportWindow = f
     exportInfo = f:CreateFontString(nil, "ARTWORK", ns.LABEL_FONT)

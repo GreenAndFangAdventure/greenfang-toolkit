@@ -436,12 +436,7 @@ function UI.buildExport()
     local S = UI.EXPORT_SIZE
     local f = ns.popupWindow(UI.EXPORT_NAME, S.w, S.h)
     f:SetPoint("CENTER", 0, 40)
-    f:SetMovable(true)
-    f:EnableMouse(true)
-    f:RegisterForDrag("LeftButton")
-    f:SetScript("OnDragStart", f.StartMoving)
-    f:SetScript("OnDragStop", f.StopMovingOrSizing)
-    f:SetClampedToScreen(true)
+    ns.Widgets.draggable(f) -- GF-067-A: one drag for every window (on the screen, back in place when opened again, nothing saved)
     f.TitleText:SetText("公會銀行收支匯出")
     ex.frame = f
     local function label(s, y)

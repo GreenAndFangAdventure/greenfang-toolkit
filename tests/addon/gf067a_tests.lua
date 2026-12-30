@@ -284,4 +284,47 @@ return function(T)
         local at = sup:find("ns.popupWindow(UI.STOCK_NOTE_NAME", 1, true)
         ok(at and sup:sub(at, at + 300):find("W.draggable(f)", 1, true), "調貨備註 draggable")
     end)
+
+    test("GF-067-A 3 the old windows use the one helper: on the screen, back in place when opened again, nothing saved", function()
+        local ns = login()
+        -- Only the main window (it is left as it was), 「從背包選」 (its place is kept for
+        -- the draft, GF-009-14 A), the helper itself, and the two GF-066-A windows that
+        -- call the helper and keep an old line have SetMovable of their own.
+        local own = {}
+        for _, name in ipairs({ "Diag.lua", "RaidUI.lua", "RaidPlanUI.lua", "RaidWishUI.lua", "GuildBankUI.lua", "UI.lua", "Probe.lua",
+            "KeyItemsUI.lua", "Framework.lua", "SupplyUI.lua", "Widgets.lua" }) do
+            local _, n = readFile(name):gsub("SetMovable", "")
+            own[#own + 1] = name .. "=" .. n
+        end
+        eq(table.concat(own, " "), "Diag.lua=0 RaidUI.lua=0 RaidPlanUI.lua=0 RaidWishUI.lua=0 GuildBankUI.lua=0 UI.lua=0 Probe.lua=0 "
+            .. "KeyItemsUI.lua=0 Framework.lua=1 SupplyUI.lua=2 Widgets.lua=2", "own drag code left (SupplyUI, Widgets: 「if f.SetMovable then … SetMovable」)")
+        ok(readFile("Framework.lua"):find('f:SetScript("OnDragStart", f.StartMoving)', 1, true), "the main window: unchanged")
+        -- Each window: draggable, and the same behaviour.
+        local wins = {}
+        ns.Diag.open(); wins[#wins + 1] = { "同步與診斷", ns.Diag.window() }
+        ns.GuildBankUI.buildExport(); wins[#wins + 1] = { "公會銀行匯出", _G[ns.GuildBankUI.EXPORT_NAME] }
+        ns.Probe.showCopy("測試"); wins[#wins + 1] = { "探測結果", _G[ns.Probe.WINDOW_NAME] }
+        ns.RaidWishUI.open("mine"); wins[#wins + 1] = { "團本意願", ns.RaidWishUI.window() }
+        for _, w in ipairs(wins) do
+            local what, f = w[1], w[2]
+            ok(f and f.gfDraggable, what .. ": draggable")
+            if f then
+                withPoints(f)
+                f:Show()
+                local home = where(f)
+                local saved = {}
+                f.SetUserPlaced = function(_, on) saved[#saved + 1] = on end
+                drag(f, 300, 200)
+                eq(where(f), "TOPLEFT 300 200", what .. ": moved")
+                eq(saved[1], false, what .. ": not kept in the game's layout file")
+                f:Hide()
+                eq(where(f), home, what .. ": closed: back where it opened")
+            end
+        end
+        -- RaidUI, RaidPlanUI, the roster's 匯出, 探測: the same one line in the source.
+        for _, name in ipairs({ "RaidUI.lua", "RaidPlanUI.lua", "UI.lua", "Probe.lua", "Diag.lua" }) do
+            ok(readFile(name):find("ns.Widgets.draggable(f) -- GF-067-A", 1, true), name .. ": the helper")
+        end
+        eq(ns.RaidWishUI.movable(withPoints(CreateFrame("Frame", nil, UIParent))).gfDraggable, true, "RaidWishUI.movable is the helper")
+    end)
 end

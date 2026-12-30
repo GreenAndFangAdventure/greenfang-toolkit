@@ -88,12 +88,7 @@ local function create()
     local f = ns.popupWindow(PUI.WINDOW_NAME, PUI.WIDTH, PUI.HEIGHT)
     ns.Theme.formPanel(f)
     f:SetPoint("CENTER", 0, 0)
-    f:SetMovable(true)
-    f:EnableMouse(true)
-    f:RegisterForDrag("LeftButton")
-    f:SetScript("OnDragStart", f.StartMoving)
-    f:SetScript("OnDragStop", f.StopMovingOrSizing)
-    f:SetClampedToScreen(true)
+    ns.Widgets.draggable(f) -- GF-067-A: one drag for every window (on the screen, back in place when opened again, nothing saved)
     if f.TitleText then f.TitleText:SetText(PUI.TITLE) end
     local X, Y = 20, -40
     -- Row 1: the plan, its name, delete, the size.
