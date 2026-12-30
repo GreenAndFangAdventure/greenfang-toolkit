@@ -322,7 +322,9 @@ return function(T)
         eq(theirs.ask.tip, ns.BankUI.ASK_TIP, "its tooltip says what it does")
         eq(theirs.src:GetText(), "", "條件's 黑箱 word gives way to it")
         ok(not mine.ask:IsShown(), "no 申領 on my own custody")
-        ok(mine.src:GetText():find("黑箱", 1, true), "my line keeps 條件")
+        -- GF-063-A: 備註 on my own line takes 條件's place (as 申領 on the others').
+        ok(mine.noteBtn:IsShown(), "備註 on my own custody")
+        eq(mine.src:GetText(), "", "條件 gives way to it")
         -- Not on a person line.
         for _, r in ipairs(UI.detailRowList()) do
             if r:IsShown() and r ~= theirs then ok(not r.ask:IsShown(), "only the others' 黑箱 line") end

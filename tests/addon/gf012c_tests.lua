@@ -615,7 +615,9 @@ return function(T)
         -- GF-009-16: my custody is the next line, 聯絡 grey.
         eq(UI.detailRowList()[2].name:GetText(), UI.STOCK_OWN_NAME, "my own custody line")
         eq(UI.detailRowList()[2].contact.disabled, true, "聯絡 grey")
-        ok(UI.detailRowList()[2].src:GetText():find("黑箱", 1, true), "my own line: 條件 says 黑箱")
+        -- GF-063-A: a custodian's own line has 備註 where 條件 said 黑箱 (as 申領 on the others').
+        ok(UI.detailRowList()[2].noteBtn:IsShown(), "my own line: 備註")
+        eq(UI.detailRowList()[2].src:GetText(), "", "條件's 黑箱 word gives way to it")
         -- Filter (GF-009-16: 種類 黑箱 in the filter row; was the 黑箱 drop-down).
         ok(UI.kindDrop:IsShown(), "filter on 調貨看板")
         UI.kindDrop.choose("stock")

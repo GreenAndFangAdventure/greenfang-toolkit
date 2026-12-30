@@ -112,12 +112,14 @@ H.TEXT = {
     supply_search = { "搜尋", "打物品名或職工名，只列出符合的。" },
     supply_kind = { "種類", "只看徵求、供應或臨時黑箱存貨。" },
     supply_scope = { "範圍", "只看你缺的、你可能有多的，或和你有關的。" },
+    supply_holder = { "保管人", "種類選臨時黑箱時，範圍這一格會換成保管人：只看某一位保管人身上的、只看在線的保管人，或只看公會倉庫。" }, -- GF-063-A
     supply_group = { "收集組", "只看某一組收集規則（例如某個任務線）要的物品。關掉「自動集料」也能用；按鈕灰的時候是公會還沒有啟用的收集規則。" },
     supply_class = { "類別", "只看某些種類的物品，可以複選。" },
     supply_slot = { "部位", "只看這個部位的裝備，材料、藥水這類不是穿戴的東西會先不列。選回「全部」就都回來。" }, -- GF-040-A
     supply_stat = { "屬性", "只看有這個屬性的裝備，例如敏捷、耐力；和部位可以一起選。有些物品資料要等遊戲載入，過一下會自己補上。" }, -- GF-040-A
     supply_detail_contact = { "聯絡", "密語這一位；臨時黑箱那一列會先讓你選要找哪位保管人。" },
     supply_detail_ask = { "申領", "向臨時黑箱的保管人申請這個物品（和臨時黑箱頁的「申領」一樣），按鈕灰的時候滑鼠移上去會寫原因。送出後到「臨時黑箱」的「申領」看進度，還沒交付前可以按「取消」。" },
+    supply_detail_note = { "備註", "你自己保管的臨時黑箱那一列才有：幫這個物品寫備註（例如收費、用途），會友在看板和細項看得到；可以儲存、清除或取消。" }, -- GF-063-A
     supply_list = { "物品清單", "每一列寫出誰徵求、誰供應、臨時黑箱有幾個可申領、交易條件；點一列會在工具箱右邊開「細項」小視窗，列出每一位和「聯絡」，你自己的刊登可以在那裡修改、續期或結束；臨時黑箱那一列下面會寫出保管人寫的備註、可申領幾個、誰保管。" },
     supply_detail = { "誰有誰要", "選到的物品有哪些職工徵求或供應、在不在線；你自己的刊登可以在這裡修改、續期或結束。" },
     -- 物資調度｜臨時黑箱
@@ -481,6 +483,7 @@ H.register("supply", {
     { key = "supply_search", get = function() return { ns.SupplyUI.searchLabel, ns.SupplyUI.searchBox } end },
     { key = "supply_kind", get = function() return { ns.SupplyUI.kindLabel, ns.SupplyUI.kindDrop } end },
     { key = "supply_scope", get = function() return { ns.SupplyUI.scopeLabel, ns.SupplyUI.scopeDrop } end },
+    { key = "supply_holder", get = function() return { ns.SupplyUI.holderLabel, ns.SupplyUI.holderDrop } end }, -- GF-063-A
     { key = "supply_group", get = function() return { ns.SupplyUI.groupLabel, ns.SupplyUI.groupButton } end },
     { key = "supply_class", get = function() return { ns.SupplyUI.classLabel, ns.SupplyUI.classButton } end },
     { key = "supply_slot", get = function() return { ns.SupplyUI.slotLabel, ns.SupplyUI.slotChoice } end }, -- GF-040-A
@@ -506,6 +509,7 @@ end
 H.register("supplydetail", {
     { key = "supply_detail_contact", get = function() return detailButtons("contact") end },
     { key = "supply_detail_ask", get = function() return detailButtons("ask") end },
+    { key = "supply_detail_note", get = function() return detailButtons("noteBtn") end }, -- GF-063-A
 })
 
 local function bankC() return ns.BankUI.controls end
