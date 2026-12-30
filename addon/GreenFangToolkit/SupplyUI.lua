@@ -267,12 +267,19 @@ UI.KIND_TIP = "徵求＝有人在找；供應＝會友可能有多或刊登供�
 UI.SCOPE_ITEMS = { { value = "all", text = "全部" }, { value = "need", text = "我缺的" }, { value = "offer", text = "我可能有多的" },
     { value = "match", text = "和我有關的" } }
 UI.SCOPE_TIP = "我缺的／我可能有多的：自動集料算出的或我自己刊登的；和我有關的：我缺而有人供應或臨時黑箱有、我多而有人徵求"
+-- GF-063-A (D-038: 存貨只在調貨看板看與申領): while 種類 is 黑箱, 範圍's place
+-- is 保管人 (全部保管人／只看在線的／each custodian／公會倉庫), what 臨時黑箱's
+-- own stock list had. The other one is set back to 全部 when 種類 changes.
+UI.HOLDER_W = 130
+UI.FILTER_X.holderLabel, UI.FILTER_X.holder = UI.FILTER_X.scopeLabel, UI.FILTER_X.scope + 8 -- 「保管人」 is one character longer
+UI.HOLDER_ALL, UI.HOLDER_ONLINE = "全部保管人", "只看在線的"
+UI.HOLDER_TIP = "種類選黑箱時：只看某一位保管人身上的、只看在線的保管人，或只看公會倉庫"
 -- GF-026-A3: the theme's 黑箱 name in the page's fixed words.
 ns.Themes.register(UI.HEADINGS); ns.Themes.register(UI.HEADINGS_WIDE); ns.Themes.register(UI.EMPTY)
 ns.Themes.register(UI.KIND_ITEMS)
-ns.Themes.register(UI, { "STOCK_TEXT", "STOCK_NAME", "STOCK_OWN_NAME", "KIND_TIP", "SCOPE_TIP" })
+ns.Themes.register(UI, { "STOCK_TEXT", "STOCK_NAME", "STOCK_OWN_NAME", "KIND_TIP", "SCOPE_TIP", "HOLDER_TIP" })
 -- state.filter: the page's filters; search is lower case, trimmed.
-UI.FILTER_OFF = { search = "", kind = "all", scope = "all" }
+UI.FILTER_OFF = { search = "", kind = "all", scope = "all", holder = "all" }
 UI.filterStats = { built = 0, hits = 0, base = 0 }
 
 local panel, tabs, statePanel, autoBox, manualBox, postButton, header, detailHeader
@@ -281,7 +288,7 @@ local classLabel, classButton
 local rows, detailRows = {}, {}
 local detail = {}
 local state = { tab = "guild", offset = 0, selected = nil, items = {}, base = {}, group = nil,
-    filter = { search = "", kind = "all", scope = "all" } }
+    filter = { search = "", kind = "all", scope = "all", holder = "all" } }
 UI.state = state
 
 -- f.tip under the mouse (check boxes, buttons, edit boxes of this page).
@@ -834,11 +841,47 @@ end
 -- GF-012-C: 臨時黑箱's entries, one per item for the others' custody and
 -- (GF-009-16) one for my own (own = true: 「我保管的黑箱」, 聯絡 grey). Only
 -- BankStock.rows() is read: valid custodians in the roster, the epoch rule.
+-- GF-063-A: the 保管人 choice in force (nil = every custodian): only while
+-- 種類 is 黑箱 on 調貨看板.
+function UI.holderFilter()
+    local h = state.filter.holder
+    if state.tab == "mine" or state.filter.kind ~= "stock" or h == nil or h == "all" then return nil end
+    return h
+end
+-- A place passes the 保管人 choice h: one custodian (his author id), 公會倉庫
+-- (GuildStock.HOLDER_ID) or "online" (the rule of 臨時黑箱's 只看在線的保管人:
+-- BankStock.isOnline; 公會倉庫 is nobody to meet, so it is not online).
+function UI.placePasses(p, h)
+    if not h then return true end
+    if h == "online" then return ns.BankStock.isOnline(p.h) and not p.h.guild end
+    return p.h.a == h
+end
+-- A stock row with only the places that pass h (the row itself when all do).
+function UI.cutStockRow(r, h)
+    if not h then return r end
+    local places, total, vault = {}, 0, false
+    for _, p in ipairs(r.places) do
+        if UI.placePasses(p, h) then
+            places[#places + 1] = p
+            total = total + p.bags + p.bank
+            if p.h.guild then vault = true end
+        end
+    end
+    if #places == #r.places then return r end
+    if #places == 0 then return nil end
+    -- (the time of the custodians' part alone when 公會倉庫 was cut off)
+    return ns.BankStock.rowNotes({ itemID = r.itemID, total = total, places = places,
+        t = vault and r.t or (r.keepT or r.t), keepT = vault and r.keepT or nil, base = r })
+end
+
 function UI.stockEntries()
     local K = ns.BankStock
     local out = {}
     if not K then return out end
-    for _, r in ipairs((K.rows())) do
+    local only = UI.holderFilter() -- GF-063-A
+    for _, r0 in ipairs((K.rows())) do
+      local r = UI.cutStockRow(r0, only)
+      if r then
         local theirs, mine, qt, qm = {}, {}, 0, 0
         local people = #r.places
         for _, p in ipairs(r.places) do
@@ -864,6 +907,7 @@ function UI.stockEntries()
             out[#out + 1] = { key = "stock-own|" .. r.itemID, a = "~stock-own", member = mine[1].h.member, own = true,
                 itemID = r.itemID, direction = "stock", qty = qm, t = t, fresh = fresh, stock = row }
         end
+      end
     end
     return out
 end
@@ -952,11 +996,32 @@ function UI.pageState()
     end
     return "empty"
 end
+-- GF-063-A: 種類＝黑箱 and no 黑箱 line at all (not only filtered away): why
+-- (BankStock.rows' reason: no custodian, nobody shares, no 公產範圍, the bank
+-- not opened, nothing tradable, no list yet), two lines, the words of 臨時黑箱's
+-- own list (BankUI.STOCK_EMPTY). Returns key, title, sub or nil.
+function UI.stockEmpty()
+    if state.tab == "mine" or state.filter.kind ~= "stock" or #state.items > 0 then return nil end
+    local K, Bk, B = ns.BankStock, ns.Bank, ns.BankUI
+    if not (K and Bk and B and B.STOCK_EMPTY) then return nil end
+    local okRows, all, why = pcall(K.rows)
+    if not okRows then return nil end
+    local key
+    if Bk.current().state ~= "ok" then key = "list"
+    elseif #all == 0 then key = why
+    else return nil end -- there is stock: the filters hide it (the usual words)
+    local t = B.STOCK_EMPTY[key] or B.STOCK_EMPTY.none
+    return key, t[1], t[2]
+end
 function UI.drawState()
     if not statePanel then return end
     local kind = UI.pageState()
     local words = UI.EMPTY[state.tab]
-    if #(state.base or {}) > 0 then words = UI.EMPTY_FILTERED end
+    if #(state.base or {}) > 0 or UI.holderFilter() then words = UI.EMPTY_FILTERED end -- (保管人 cuts the rows themselves)
+    if not state.preview and not state.failed then
+        local key, title, sub = UI.stockEmpty()
+        if key then statePanel.set(key == "list" and "unknown" or "empty", title, sub); return end
+    end
     statePanel.set(kind, kind == "empty" and words or nil)
 end
 -- /gftk supply state <empty|loading|stale|error|off>: show one state for a
@@ -1083,7 +1148,18 @@ local function drawFilters()
     groupButton.refreshText()
     local board = state.tab ~= "mine"
     showIf(groupLabel, board); showIf(groupButton, board)
-    showIf(UI.scopeLabel, board); showIf(UI.scopeDrop, board)
+    -- GF-063-A: 種類＝黑箱: 保管人 in 範圍's place.
+    local holders = board and state.filter.kind == "stock"
+    showIf(UI.scopeLabel, board and not holders); showIf(UI.scopeDrop, board and not holders)
+    showIf(UI.holderLabel, holders); showIf(UI.holderDrop, holders)
+    if UI.holderDrop and holders then
+        local items = UI.holderOptions()
+        local found = false
+        for _, o in ipairs(items) do if o.value == state.filter.holder then found = true end end
+        if not found then state.filter.holder = "all" end -- the custodian is gone: 全部 again
+        UI.holderDrop.setItems(items)
+        UI.holderDrop.setValue(state.filter.holder)
+    end
     W.setEnabled(groupButton, #Supply.boardRules() > 0)
     if classButton then
         local FX = UI.FILTER_X
@@ -1112,9 +1188,39 @@ function UI.setKind(kind)
     for _, it in ipairs(UI.KIND_ITEMS[state.tab == "mine" and "mine" or "guild"]) do if it.value == kind then ok = true end end
     if not ok then kind = "all" end
     if kind == state.filter.kind then return false end
+    -- GF-063-A: 範圍 and 保管人 share one place; the one put away goes back to 全部.
+    local hadHolder = UI.holderFilter() ~= nil
     state.filter.kind = kind
+    if kind == "stock" then state.filter.scope = "all" else state.filter.holder = "all" end
     if UI.kindDrop then UI.kindDrop.setValue(kind) end
-    UI.applyFilters()
+    if hadHolder then UI.refresh() else drawFilters(); UI.applyFilters() end
+    return true
+end
+-- GF-063-A: the 保管人 choices: 全部保管人, 只看在線的, every custodian on the
+-- list in force (mine marked （自己）), 公會倉庫 when anybody has seen it.
+-- The same people as 臨時黑箱's own list (BankStock.holders).
+function UI.holderOptions()
+    local out = { { value = "all", text = UI.HOLDER_ALL }, { value = "online", text = UI.HOLDER_ONLINE } }
+    local K = ns.BankStock
+    if not K then return out end
+    local self = ns.BankUI and ns.BankUI.CONTACT_SELF or "（自己）"
+    for _, h in ipairs((K.holders())) do out[#out + 1] = { value = h.a, text = h.name .. (h.own and self or "") } end
+    local GS = ns.GuildStock
+    if GS and GS.view().count > 0 then out[#out + 1] = { value = GS.HOLDER_ID, text = GS.NAME } end
+    return out
+end
+-- The 保管人 choice (only while 種類 is 黑箱). The 黑箱 lines are cut by it, so
+-- the rows are read again (UI.refresh), not only filtered.
+function UI.setHolder(value)
+    local ok = false
+    for _, o in ipairs(UI.holderOptions()) do if o.value == value then ok = true end end
+    if not ok then value = "all" end
+    if value == state.filter.holder then return false end
+    state.filter.holder = value
+    if UI.holderDrop then UI.holderDrop.setValue(value) end
+    state.offset = 0
+    if ns.BankUI then ns.BankUI.closeContact() end
+    UI.refresh()
     return true
 end
 function UI.setScope(scope)
@@ -1141,6 +1247,7 @@ end
 -- Every filter off (a jump from a notice, 職工檔案).
 function UI.clearFilters()
     state.filter.search, state.filter.kind, state.filter.scope = "", "all", "all"
+    state.filter.holder = "all" -- GF-063-A
     state.filter.slot, state.filter.stat = nil, nil -- GF-040-A
     if UI.slotChoice then UI.slotChoice.value = nil; UI.slotChoice.refreshText() end
     if UI.statChoice then UI.statChoice.value = nil; UI.statChoice.refreshText() end
@@ -1303,6 +1410,14 @@ local function newDetailRow(i)
         r.ask.done = UI.askDone
         r.ask:Hide()
     end
+    -- GF-063-A: 備註 on my own 黑箱 line (where 申領 is on the others'): what
+    -- 臨時黑箱's own stock list had (UI.openStockNote).
+    r.noteBtn = Th.button(r, UI.STOCK_NOTE_BUTTON, 72, ns.BUTTON_H)
+    r.noteBtn:SetPoint("RIGHT", r, "TOPRIGHT", -(72 + UI.ASK_GAP), -UI.MAIN_H / 2)
+    r.noteBtn:SetScript("OnClick", function(self) if self.entry then UI.openStockNote(self.entry) end end)
+    r.noteBtn.tip = UI.STOCK_NOTE_TIP
+    withTip(r.noteBtn)
+    r.noteBtn:Hide()
     detailRows[i] = r
     return r
 end
@@ -1428,6 +1543,7 @@ function UI.drawDetail()
             r.tipLines = nil -- GF-UI-M: everything is on the page
             r.contact:Hide()
             if r.ask then r.ask:Hide() end
+            r.noteBtn:Hide() -- GF-063-A
             r:Show()
             y = y - h - UI.ROW_GAP
         end
@@ -1488,6 +1604,9 @@ function UI.drawDetail()
                     r.ask:Hide()
                 end
             end
+            -- GF-063-A: 備註 on my own 黑箱 line.
+            r.noteBtn.entry = e
+            if UI.stockNoteShown(e) then r.src:SetText(""); r.noteBtn:Show() else r.noteBtn:Hide() end
             r:Show()
             used = used + 1
             y = y - h - UI.ROW_GAP
@@ -1565,6 +1684,116 @@ function UI.askDone(result)
     d = state.selected and state.items[state.selected]
     if id and d and d.itemID == id then state.askSaid = UI.ASK_DONE; UI.drawDetail() end
 end
+
+---------------------------------------------------------------------------
+-- GF-063-A (D-038): 備註 of my own custody, written from 調貨看板's 細項 (the
+-- stock list of 臨時黑箱 had it; that list goes). One small window, reused:
+-- the item, the box, 儲存／清除／取消 and the count. Written through
+-- BankStock.setNote (the same record as before); only a custodian who may
+-- write notes (BankStock.canNote) sees the button, only on his own line.
+---------------------------------------------------------------------------
+
+UI.STOCK_NOTE_NAME = "GreenFangToolkit_StockNote"
+UI.STOCK_NOTE_W, UI.STOCK_NOTE_H = 560, 190
+UI.STOCK_NOTE_BUTTON = "備註"
+UI.STOCK_NOTE_TITLE = "備註：我保管的物品"
+UI.STOCK_NOTE_TIP = "寫你保管的這個物品的備註（例如收費、用途），會友在看板上看得到"
+UI.STOCK_NOTE_HINT = "最多 %d 字（%d/%d）" -- (BankUI.NOTE_HINT's words)
+function UI.stockNoteShown(e)
+    local K = ns.BankStock
+    return e ~= nil and e.own == true and e.stock ~= nil and not e.vault and K ~= nil and K.canNote()
+end
+
+local function noteHint(msg)
+    local f = UI.stockNote
+    if not f then return end
+    local K = ns.BankStock
+    local col
+    if msg then
+        f.hint:SetText(msg); col = W.COLOR.bad
+    else
+        local raw = ns.str(f.box:GetText())
+        local n, max = K.chars(K.cleanNote(raw) or raw), K.NOTE_MAX
+        f.hint:SetText(string.format(UI.STOCK_NOTE_HINT, max, n, max))
+        col = n > max and W.COLOR.bad or W.COLOR.muted
+    end
+    if col then f.hint:SetTextColor(col[1], col[2], col[3]) end
+end
+UI.stockNoteHint = noteHint
+
+local function buildStockNote()
+    local O = ns.OrdersUI
+    local function label(parent, text, font) -- (the page's label() comes later in this file)
+        local fs = ns.freeText(parent:CreateFontString(nil, "ARTWORK", font))
+        fs:SetText(text); fs:SetJustifyH("LEFT")
+        if fs.SetWordWrap then fs:SetWordWrap(false) end
+        return fs
+    end
+    local f = ns.popupWindow(UI.STOCK_NOTE_NAME, UI.STOCK_NOTE_W, UI.STOCK_NOTE_H)
+    f:SetPoint("CENTER", 0, 80)
+    f:EnableMouse(true)
+    ns.exclusivePopup(f)
+    if f.TitleText then f.TitleText:SetText(UI.STOCK_NOTE_TITLE) end
+    f.icon = f:CreateTexture(nil, "ARTWORK"); f.icon:SetSize(ns.ROW_ICON, ns.ROW_ICON)
+    f.icon:SetPoint("TOPLEFT", f, "TOPLEFT", O.FIELD_X, -44)
+    f.item = label(f, "", ns.LABEL_FONT)
+    f.item:SetPoint("TOPLEFT", f, "TOPLEFT", O.FIELD_X + ns.ROW_ICON + 8, -50)
+    f.item:SetWidth(UI.STOCK_NOTE_W - O.FIELD_X * 2 - ns.ROW_ICON - 8)
+    f.box = Th.editBox(f, UI.STOCK_NOTE_W - O.FIELD_X * 2, 30)
+    f.box:SetPoint("TOPLEFT", f, "TOPLEFT", O.FIELD_X, -84)
+    local B = ns.BankUI
+    if f.box.SetMaxLetters then f.box:SetMaxLetters((B and B.NOTE_LETTERS) or 120) end
+    f.box:SetScript("OnTextChanged", function() noteHint() end)
+    f.box:SetScript("OnEnterPressed", function() UI.saveStockNote() end)
+    f.box:SetScript("OnEscapePressed", function() f:Hide() end)
+    f.hint = label(f, "", ns.DISABLED_FONT)
+    f.hint:SetPoint("TOPLEFT", f, "TOPLEFT", O.FIELD_X, -122)
+    f.hint:SetWidth(UI.STOCK_NOTE_W - O.FIELD_X * 2)
+    f.save = O.textButton(f, "儲存", function() UI.saveStockNote() end, 80)
+    f.save:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -20, 16)
+    f.clear = O.textButton(f, "清除", function() UI.saveStockNote("") end, 80)
+    f.clear:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -20 - 92, 16)
+    f.cancel = O.textButton(f, "取消", function() f:Hide() end, 80)
+    f.cancel:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -20 - 184, 16)
+    f:Hide()
+    UI.stockNote = f
+    return f
+end
+
+-- e: my own 黑箱 line of the 細項 (UI.stockNoteShown). Returns the window or nil.
+function UI.openStockNote(e)
+    if not UI.stockNoteShown(e) or ns.inCombat() then return nil end
+    if ns.BankUI then ns.BankUI.closeContact() end
+    local f = UI.stockNote or buildStockNote()
+    f.itemID = e.itemID
+    setItemIcon(f.icon, e.itemID)
+    f.item:SetText(Supply.itemName(e.itemID) or ("物品 " .. e.itemID))
+    f:Show()
+    f.box:SetText(ns.BankStock.myNote(e.itemID))
+    noteHint()
+    if f.box.SetFocus then f.box:SetFocus() end
+    return f
+end
+-- Keep the box's text (or value: "" clears). Returns BankStock.setNote's
+-- result; the window closes when it was kept, and the board is read again.
+function UI.saveStockNote(value)
+    local f = UI.stockNote
+    if not (f and f:IsShown() and f.itemID) then return nil end
+    local K, B = ns.BankStock, ns.BankUI
+    local r = K.setNote(f.itemID, value or f.box:GetText())
+    local words = B and B.NOTE_RESULT or {}
+    if r == "saved" or r == "cleared" or r == "same" then
+        f:Hide()
+        f.itemID = nil
+        UI.refresh()
+    elseif r == "too-long" then
+        noteHint(string.format(words["too-long"] or "備註最多 %d 字，請刪短一點", K.NOTE_MAX))
+    else
+        noteHint(words[r] or tostring(r))
+    end
+    return r
+end
+function UI.closeStockNote() if UI.stockNote then UI.stockNote:Hide(); UI.stockNote.itemID = nil end end
 
 -- GF-UI-M: a person row's note line: 「備註：…」 in full, or nil (no note).
 -- GF-009-17 (owner 2026-12-02: 「看板清單中來自黑箱的物品點下去時，子視窗應該也要有
@@ -1812,7 +2041,7 @@ function UI.showTab(key)
     if key ~= "mine" then key = "guild" end
     state.tab, state.offset, state.selected = key, 0, nil
     if UI.detailPop then UI.detailPop:Hide() end -- GF-UI-V
-    if key == "mine" and state.filter.kind == "stock" then state.filter.kind = "all" end
+    if key == "mine" and state.filter.kind == "stock" then state.filter.kind, state.filter.holder = "all", "all" end
     if tabs then tabs.select(key) end
     UI.refresh()
 end
@@ -2139,6 +2368,15 @@ local function build(p)
     UI.scopeDrop.setItems(UI.SCOPE_ITEMS); UI.scopeDrop.setValue("all")
     UI.scopeDrop.tip = UI.SCOPE_TIP
     withTip(UI.scopeDrop)
+    -- GF-063-A: 保管人 (in 範圍's place while 種類 is 黑箱; drawFilters shows one of the two).
+    UI.holderLabel = label(p, "保管人", ns.FIELD_FONT)
+    UI.holderLabel:SetPoint("TOPLEFT", p, "TOPLEFT", FX.holderLabel, FY - 6)
+    UI.holderDrop = W.dropdown(p, UI.HOLDER_W, function(v) UI.setHolder(v) end)
+    UI.holderDrop:SetPoint("TOPLEFT", p, "TOPLEFT", FX.holder, FY)
+    UI.holderDrop.setItems({ { value = "all", text = UI.HOLDER_ALL } }); UI.holderDrop.setValue("all")
+    UI.holderDrop.tip = UI.HOLDER_TIP
+    withTip(UI.holderDrop)
+    UI.holderLabel:Hide(); UI.holderDrop:Hide()
     -- GF-UI-F: 收集組 (the collection rules in force; 全部 = no filter).
     groupLabel = label(p, "收集組", ns.FIELD_FONT)
     groupLabel:SetPoint("TOPLEFT", p, "TOPLEFT", FX.groupLabel, FY - 6)
@@ -2368,6 +2606,7 @@ end
 function UI.closeWithPage()
     local p = UI.picker and UI.picker()
     if p and p:IsShown() then p:Hide() end
+    UI.closeStockNote() -- GF-063-A
     if form and form:IsShown() then
         if UI.formDirty() then UI.draft = draftOf() end
         formState.initial = nil

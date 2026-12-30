@@ -249,7 +249,7 @@ return function(T)
         ok(c.scope.bags[1]:IsShown() and not c.scope.bags[1].disabled, "the boxes are there for the guild master")
         ok(c.share:IsShown() and c.share.disabled, "the switch waits for a tick")
         eq(c.share.label:GetText(), "同意分享庫存給公會", "the switch says 同意")
-        ns.BankUI.setView("stock")
+        ns.BankUI.setView("requests") -- GF-063-A: 申領 (no 庫存 page)
         wow.click(c.guideButton)
         eq(c.view, "setup", "勾選範圍 opens the page with the boxes")
         -- The first tick asks; 取消 = not shared.

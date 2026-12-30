@@ -176,6 +176,24 @@ return function(T)
         local r = rowOf(ns, id)
         return r and r.note or nil
     end
+    -- GF-063-A (D-038): the 庫存 list of 臨時黑箱 is gone; notes are written
+    -- and read on 調貨看板 (種類＝黑箱): the 細項 line of the item.
+    local function boardLine(ns, id, own)
+        ns.BankStock.invalidate()
+        ns.Framework.open("supply")
+        local UI = ns.SupplyUI
+        UI.setTab("guild"); UI.setKind("stock")
+        for i, d in ipairs(UI.state.items) do
+            if d.itemID == (id or ITEM) then
+                UI.select(i)
+                local want = own and UI.STOCK_OWN_NAME or UI.STOCK_NAME
+                for _, r in ipairs(UI.detailRowList()) do
+                    if r:IsShown() and r.name:GetText() == want then return r, d, UI end
+                end
+            end
+        end
+        return nil, nil, UI
+    end
     local function wire(ns, a)
         local rec = ns.Share.get(a or BID, "KSN")
         return rec and rec.v or nil
@@ -228,36 +246,34 @@ return function(T)
         eq(wire(ns), K.NOTE_EMPTY, "no notes: 「1;」")
         eq(K.setNote(0, "x"), "invalid", "no item")
         eq(K.setNote(1.5, "x"), "invalid", "not an item ID")
-        -- The page: 備註 on my row, the bar under the list, the text on the row.
-        ns.Framework.open("bank")
-        local UI = ns.BankUI
-        local c = UI.controls
-        UI.drawStock()
-        local r = c.stockRows[1]
-        ok(r:IsShown() and r.noteBtn:IsShown(), "備註 on my own row")
+        -- 調貨看板 (GF-063-A): 備註 on my own 黑箱 line, a small window, the text under the line.
+        local r, d, UI = boardLine(ns, ITEM, true)
+        ok(r and r.noteBtn:IsShown(), "備註 on my own line")
         eq(r.noteBtn.gfLabel or r.noteBtn:GetText(), "備註", "its name")
         wow.click(r.noteBtn)
-        ok(c.noteBar:IsShown(), "the bar opens (no window)")
-        ok(not c.stockCount:IsShown(), "in place of 「共 N 項」")
-        c.noteBar.box:SetText(NOTE)
-        ok(c.noteBar.hint:GetText():find("/60", 1, true), "the count: " .. c.noteBar.hint:GetText())
-        wow.click(c.noteBar.save)
-        ok(not c.noteBar:IsShown(), "closed after 儲存")
-        local mine = r.itemID
-        eq(K.myNote(mine), NOTE, "saved through the bar")
-        ok(r.sub:IsShown() and r.sub:GetText():find("備註：" .. NOTE, 1, true), "on the row's second line: " .. tostring(r.sub:GetText()))
-        local tip = table.concat(UI.tipLines(r.stockItem), "\n")
+        local f = UI.stockNote
+        ok(f and f:IsShown(), "the small window opens")
+        f.box:SetText(NOTE)
+        ok(f.hint:GetText():find("/60", 1, true), "the count: " .. f.hint:GetText())
+        wow.click(f.save)
+        ok(not f:IsShown(), "closed after 儲存")
+        local mine = d.itemID
+        eq(K.myNote(mine), NOTE, "saved through the window")
+        r, d = boardLine(ns, mine, true)
+        ok(r.note:IsShown() and r.note:GetText():find(NOTE, 1, true), "under my line: " .. tostring(r.note:GetText()))
+        local tip = table.concat(ns.BankUI.tipLines(d.item.stockOwn.stock), "\n")
         ok(tip:find(NOTE, 1, true), "the whole text in the tooltip")
         wow.click(r.noteBtn)
-        eq(c.noteBar.box:GetText(), NOTE, "the bar shows my note")
-        c.noteBar.box:SetText(sixty .. "多")
-        eq(UI.saveNote(), "too-long", "too long")
-        ok(c.noteBar:IsShown(), "the bar stays")
-        ok(c.noteBar.hint:GetText():find("60", 1, true), "and says the limit: " .. c.noteBar.hint:GetText())
-        wow.click(c.noteBar.clear)
-        ok(not c.noteBar:IsShown(), "closed after 清除")
-        eq(K.myNote(mine), "", "cleared through the bar")
-        ok(not (r.sub:GetText() or ""):find("備註", 1, true), "gone from the row")
+        eq(f.box:GetText(), NOTE, "the window shows my note")
+        f.box:SetText(sixty .. "多")
+        eq(UI.saveStockNote(), "too-long", "too long")
+        ok(f:IsShown(), "the window stays")
+        ok(f.hint:GetText():find("60", 1, true), "and says the limit: " .. f.hint:GetText())
+        wow.click(f.clear)
+        ok(not f:IsShown(), "closed after 清除")
+        eq(K.myNote(mine), "", "cleared through the window")
+        r = boardLine(ns, mine, true)
+        ok(not (r.note:IsShown() and (r.note:GetText() or ""):find("備註", 1, true)), "gone from the line")
         ok(K.diagText():find("備註：我寫了", 1, true), "同步與診斷: " .. K.noteDiagText())
     end))
 
@@ -285,13 +301,10 @@ return function(T)
             ok(t, "甲 sees the note")
             realPrint(string.format("     D18 %s: a note reaches the others after %.0f s", label, t or -1))
             local a = use(w.clients.A)
-            a.Framework.open("bank")
-            a.BankUI.drawStock()
-            local row
-            for _, r in ipairs(a.BankUI.controls.stockRows) do if r:IsShown() and r.itemID == ITEM then row = r end end
-            ok(row and row.sub:GetText():find(NOTE, 1, true), "on 甲's row")
+            local row, item = boardLine(a, ITEM)
+            ok(row and row.note:GetText():find(NOTE, 1, true), "on 甲's 調貨看板 (GF-063-A)")
             ok(row and not row.noteBtn:IsShown(), "甲 (not a custodian) has no 備註 button")
-            ok(table.concat(a.BankUI.tipLines(row.stockItem), "\n"):find(NOTE, 1, true), "in 甲's tooltip")
+            ok(table.concat(a.BankUI.tipLines(item.item.stock.stock), "\n"):find(NOTE, 1, true), "in 甲's tooltip")
             eq(a.BankStock.setNote(ITEM, "我也要寫"), "no-authority", "甲 cannot write")
             -- Changed.
             b = use(w.clients.B)
@@ -368,9 +381,7 @@ return function(T)
         local a = use(w.clients.A)
         eq(noteOn(a), nil, "no note")
         ok(a.BankStock.noteDiagText():find("別人的 0 則", 1, true), a.BankStock.noteDiagText())
-        a.Framework.open("bank")
-        a.BankUI.drawStock()
-        ok(a.BankUI.controls.stockRows[1]:IsShown(), "the page draws")
+        ok(boardLine(a, ITEM), "調貨看板 draws it (GF-063-A)")
         -- Values a later version or a broken client might send: refused whole.
         local K = a.BankStock
         local function refused(v) return K.decodeNotes("KSN", v) == nil end

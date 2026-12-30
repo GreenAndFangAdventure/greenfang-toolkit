@@ -457,28 +457,29 @@ return function(T)
         local ns = login()
         local UI = ns.BankUI
         local built, drawn, parent = 0, 0, nil
-        ok(UI.addView({ key = "testview", text = "測試頁", order = 45,
+        ok(UI.addView({ key = "testview", text = "測試頁", order = 46,
             build = function(p) built = built + 1; parent = p; p.mark = p:CreateFontString(nil, "ARTWORK") end,
             draw = function() drawn = drawn + 1 end }), "added")
         eq(UI.addView({ key = "testview", text = "again" }), false, "a key only once")
         ns.Framework.open("bank")
         local c = UI.controls
-        eq(#c.views.buttons, 5, "five buttons (GF-017 adds 公會銀行)")
-        eq(c.views.buttons[4]:GetText(), "公會銀行", "GF-017's page by order"); eq(c.views.buttons[5]:GetText(), "測試頁", "by order")
+        -- GF-063-A: 庫存 gone, 公會銀行 its own page, 公會倉庫 a button of its own.
+        eq(#c.views.buttons, 4, "four buttons")
+        eq(c.views.buttons[3]:GetText(), "公會倉庫", "GF-011's page by order"); eq(c.views.buttons[4]:GetText(), "測試頁", "by order")
         eq(built, 0, "not built before it is shown")
-        wow.click(c.views.buttons[5])
+        wow.click(c.views.buttons[4])
         eq(c.view, "testview", "shown")
         eq(built, 1, "built once"); ok(drawn >= 1, "drawn")
-        ok(parent:IsShown() and not c.stockView:IsShown(), "only that page")
+        ok(parent:IsShown() and not c.requestsView:IsShown(), "only that page")
         eq(UI.VIEW_W, ns.Framework.PANEL_WIDTH, "page width"); eq(UI.VIEW_H, ns.Framework.PANEL_HEIGHT, "page height")
         local d1 = drawn
-        UI.setView("stock"); UI.setView("testview")
+        UI.setView("setup"); UI.setView("testview")
         eq(built, 1, "still built once"); ok(drawn > d1, "drawn again")
         ok(UI.refreshView("testview"), "refreshView draws when shown")
-        eq(UI.refreshView("stock"), false, "not when another is shown")
+        eq(UI.refreshView("setup"), false, "not when another is shown")
         -- Added after the page was built: a new button too.
         ok(UI.addView({ key = "late", text = "後加", order = 50 }), "late")
-        eq(#c.views.buttons, 6, "six buttons")
+        eq(#c.views.buttons, 5, "five buttons")
         UI.setView("late")
         eq(c.view, "late", "shows")
     end))
@@ -496,7 +497,7 @@ return function(T)
         eq((R.create({ keeper = E, itemID = ITEM + 1, qty = 2, purpose = "d" })), "ok", "my own request (I am the guild master)")
         ns.Framework.open("bank")
         local c = UI.controls
-        eq(c.views.buttons[2]:GetText(), "申領（6）", "the badge: 6 wait for me")
+        eq(c.views.buttons[1]:GetText(), "申領（6）", "the badge: 6 wait for me (GF-063-A: the first button)")
         UI.setView("requests")
         local top, bottom = c.req.todo, c.req.mine
         ok(top.rows[1]:IsShown() and top.rows[UI.REQ_ROWS]:IsShown(), "rows")
@@ -519,8 +520,8 @@ return function(T)
         local target = row.req
         wow.click(row.b1)
         eq(R.get(target.key).state, "approved", "approved from the row")
-        eq(c.views.buttons[2]:GetText(), "申領（5）", "the badge follows")
-        UI.scrollRequests("todo", -1); UI.refresh(); UI.setView("stock"); UI.setView("requests")
+        eq(c.views.buttons[1]:GetText(), "申領（5）", "the badge follows")
+        UI.scrollRequests("todo", -1); UI.refresh(); UI.setView("setup"); UI.setView("requests")
         eq(#wow.allObjects(), before, "no new frames on redraw, scroll, switch")
         -- Reject asks for a reason.
         wow.click(top.rows[1].b2)
@@ -542,13 +543,16 @@ return function(T)
         requests(ns, F, { { 1, E, 5 } })
         later(5)
         decisions(ns, B, { { F, 1, "a" } })
-        ns.Framework.open("bank")
-        local c = UI.controls
-        local r = c.stockRows[1]
-        ok(r.ask:IsShown() and r.ask:GetText() == "申領", "申領 button")
-        ok(r.sub:IsShown() and r.sub:GetText() == "可申領 5", "可申領 = 10 − 5: " .. tostring(r.sub:GetText()))
-        local SC = UI.STOCK_COL
-        ok(SC.ask >= 6 + 72 + 4 and SC.ago - 130 > SC.ask + 72 and SC.who - 240 > SC.ago, "申領 left of 聯絡, columns apart (no overlap)")
+        -- GF-063-A: 申領 is on 調貨看板 (種類＝黑箱), the 細項 line of the item.
+        ns.BankStock.invalidate()
+        ns.Framework.open("supply")
+        local SUI = ns.SupplyUI
+        SUI.setTab("guild"); SUI.setKind("stock")
+        SUI.select(1)
+        local r
+        for _, x in ipairs(SUI.detailRowList()) do if x:IsShown() and x.name:GetText() == SUI.STOCK_NAME then r = x end end
+        ok(r and r.ask:IsShown() and r.ask:GetText() == "申領", "申領 button")
+        ok(SUI.stockInfoText(r.ask.entry or r.noteBtn.entry):find("可申領 5", 1, true), "可申領 = 10 − 5")
         -- The form: C first (E online but only 1 left? E has 6 − 5 = 1, C 4: online first → E is online)
         wow.click(r.ask)
         local f = UI.form
@@ -570,11 +574,8 @@ return function(T)
         f.note:SetText("解任務")
         eq(UI.submitRequest(), "ok", "sent")
         ok(not f:IsShown(), "closed")
-        eq(c.view, "requests", "the 申領 page")
         eq(R.minelist()[1].keeper, C, "to C")
         -- 調貨看板's 黑箱 line.
-        ns.Framework.open("supply")
-        local SUI = ns.SupplyUI
         local found
         for _, e in ipairs(SUI.stockEntries()) do if e.itemID == ITEM then found = e end end
         ok(found, "a stock entry")

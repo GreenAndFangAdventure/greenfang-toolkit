@@ -1,5 +1,6 @@
--- GuildThanksUI (GF-049-A): the 感謝名單 page, opened by the button on 公會銀行
--- (not in the row of page buttons, like 公會倉庫). One row per member whose
+-- GuildThanksUI (GF-049-A): the 感謝名單 view. GF-063-A (D-038 補充①): the
+-- second view of the page 公會銀行 (GuildBankUI.addPageView), on its sub-tab
+-- row next to 存款與紀錄 (was a hidden view of 臨時黑箱 with 「回公會銀行」). One row per member whose
 -- deposits reached a threshold: the name, the threshold, about when, whose
 -- toolkit knows it. The latest first: no rank, no amounts (GuildThanks.lua).
 -- 不要列出我 / 重新列出我 for oneself; the guild master also sees 隱藏 / 恢復.
@@ -59,9 +60,6 @@ function UI.build(p)
     local W = ns.Widgets
     local h = (p.GetHeight and ns.num(p:GetHeight())) or 0
     if h < 300 then h = ns.BankUI.VIEW_H end
-    c.back = ns.Theme.button(p, "回公會銀行", 120, ns.BUTTON_H)
-    c.back:SetPoint("TOPRIGHT", p, "TOPLEFT", X + UI.W, top + 4)
-    c.back:SetScript("OnClick", function() ns.BankUI.setView("guildbank") end)
     c.intro = text(p, ns.LABEL_FONT, X, top, UI.W - 140)
     c.intro:SetText(UI.INTRO)
     c.since = text(p, ns.DISABLED_FONT, X, top - 26, UI.W - 140)
@@ -157,6 +155,7 @@ function UI.draw()
     else c.none.set("empty", string.format(UI.NONE[1], TH().TIERS[1]), UI.NONE[2]) end
 end
 
-TH().onChanged = function() ns.coalesce("guildthanks-draw", 0.2, function() ns.BankUI.refreshView(UI.KEY) end) end
+TH().onChanged = function() ns.coalesce("guildthanks-draw", 0.2, function() ns.GuildBankUI.refreshView(UI.KEY) end) end
 
-ns.BankUI.addView({ key = UI.KEY, text = "感謝名單", order = 46, hidden = true, build = UI.build, draw = UI.draw })
+UI.TEXT, UI.ORDER = "感謝名單", 20
+ns.GuildBankUI.addPageView({ key = UI.KEY, text = UI.TEXT, order = UI.ORDER, build = UI.build, draw = UI.draw })

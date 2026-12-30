@@ -113,23 +113,20 @@ H.TEXT = {
     supply_search = { "搜尋", "打物品名或職工名，只列出符合的。" },
     supply_kind = { "種類", "只看徵求、供應或臨時黑箱存貨。" },
     supply_scope = { "範圍", "只看你缺的、你可能有多的，或和你有關的。" },
+    supply_holder = { "保管人", "種類選臨時黑箱時，範圍這一格會換成保管人：只看某一位保管人身上的、只看在線的保管人，或只看公會倉庫。" }, -- GF-063-A
     supply_group = { "收集組", "只看某一組收集規則（例如某個任務線）要的物品。關掉「自動集料」也能用；按鈕灰的時候是公會還沒有啟用的收集規則。" },
     supply_class = { "類別", "只看某些種類的物品，可以複選。" },
     supply_slot = { "部位", "只看這個部位的裝備，材料、藥水這類不是穿戴的東西會先不列。選回「全部」就都回來。" }, -- GF-040-A
     supply_stat = { "屬性", "只看有這個屬性的裝備，例如敏捷、耐力；和部位可以一起選。有些物品資料要等遊戲載入，過一下會自己補上。" }, -- GF-040-A
     supply_detail_contact = { "聯絡", "密語這一位；臨時黑箱那一列會先讓你選要找哪位保管人。" },
     supply_detail_ask = { "申領", "向臨時黑箱的保管人申請這個物品（和臨時黑箱頁的「申領」一樣），按鈕灰的時候滑鼠移上去會寫原因。送出後到「臨時黑箱」的「申領」看進度，還沒交付前可以按「取消」。" },
+    supply_detail_note = { "備註", "你自己保管的臨時黑箱那一列才有：幫這個物品寫備註（例如收費、用途），會友在看板和細項看得到；可以儲存、清除或取消。" }, -- GF-063-A
     supply_list = { "物品清單", "每一列寫出誰徵求、誰供應、臨時黑箱有幾個可申領、交易條件；點一列會在工具箱右邊開「細項」小視窗，列出每一位和「聯絡」，你自己的刊登可以在那裡修改、續期或結束；臨時黑箱那一列下面會寫出保管人寫的備註、可申領幾個、誰保管。" },
     supply_detail = { "誰有誰要", "選到的物品有哪些職工徵求或供應、在不在線；你自己的刊登可以在這裡修改、續期或結束。" },
     -- 物資調度｜臨時黑箱
-    bank_views = { "臨時黑箱分頁", "庫存看臨時黑箱裡有什麼；申領處理領取申請；保管人與分享設定管理誰保管；公會銀行看存款與進出。公會倉庫的物品也列在庫存裡。" },
-    bank_search = { "搜尋", "打物品名，只列出符合的。" },
-    bank_class = { "分類", "只看某一類物品。" },
-    bank_holder = { "保管人", "只看某一位保管人身上的東西。" },
-    bank_online = { "只看在線", "只看現在在線上的保管人，比較快拿得到。" },
-    bank_stock = { "庫存清單", "臨時黑箱裡的物品；每列右邊「聯絡」找保管人，「申領」填單請保管人給你。" },
-    bank_vault = { "公會倉庫", "看公會倉庫每一頁有沒有人看過、多久前看到；會長可以關掉某一頁不分享。" }, -- GF-045-A
-    vault_list = { "公會倉庫的分頁", "有人在遊戲裡打開公會倉庫，這裡就會更新。要拿東西自己去公會倉庫領，額度看階級。" },
+    bank_views = { "臨時黑箱分頁", "申領處理領取申請；保管人與分享設定管理誰保管；公會倉庫看遊戲的公會倉庫每一頁有沒有人看過。存貨在調貨看板（種類選臨時黑箱），公會銀行的存款在「公會銀行」頁。" }, -- GF-063-A
+    bank_toboard = { "到調貨看板", "臨時黑箱的存貨、聯絡和申領都在調貨看板：按這顆打開調貨看板，種類已經選好臨時黑箱。" }, -- GF-063-A
+    vault_list = { "公會倉庫的分頁", "有人在遊戲裡打開公會倉庫，這裡就會更新；物品列在調貨看板（種類選臨時黑箱，保管人選公會倉庫）。要拿東西自己去公會倉庫領，額度看階級。" },
     vault_switch = { "停止分享、恢復分享", "只有會長能按。停止後，會友那邊這一頁的物品會清掉；恢復後要有人再打開公會倉庫才會出現。" },
     bank_todo = { "要我處理的", "別人申領你保管的東西，在這裡同意或拒絕；已核准、還沒交付的可以按「退回」並寫原因，預留的數量會放回去。" },
     bank_mine = { "我的申領", "你送出的申領和目前的狀態；保管人按了已交付但你沒拿到，可以按「沒收到」請他再交付。按「已收到」以後就不能退了。" },
@@ -152,7 +149,7 @@ H.TEXT = {
     gb_warn = { "清除提醒", "明細快滿 " .. bankMax() .. "時，這裡和業務通知會提醒哪個月的明細會先變成每月合計（每月最多一次）；要留明細請先匯出。" },
 
     -- GF-049-A
-    gt_open = { "感謝名單", "打開捐款感謝名單：誰的公會捐款累積達到門檻。" },
+    gt_open = { "公會銀行分頁", "存款與紀錄看公會銀行的存款與進出；感謝名單看誰的公會捐款累積達到門檻。" }, -- GF-063-A (was the 感謝名單 button)
     gt_list = { "感謝名單", "只算存入公會銀行的金幣，依達成日期排，不寫實際金額。只認得名字，改名後會當成另一個人重新算。" },
     gt_me = { "不要列出我", "按了以後，會友的名單上也不會有你；同一個按鈕可以隨時改回。每個角色各按各的。" },
     gt_hide = { "隱藏、恢復", "只有會長看得到，用來拿掉算錯的一筆。會友那邊也會跟著不顯示，按「恢復」就會回來。" },
@@ -483,6 +480,7 @@ H.register("supply", {
     { key = "supply_search", get = function() return { ns.SupplyUI.searchLabel, ns.SupplyUI.searchBox } end },
     { key = "supply_kind", get = function() return { ns.SupplyUI.kindLabel, ns.SupplyUI.kindDrop } end },
     { key = "supply_scope", get = function() return { ns.SupplyUI.scopeLabel, ns.SupplyUI.scopeDrop } end },
+    { key = "supply_holder", get = function() return { ns.SupplyUI.holderLabel, ns.SupplyUI.holderDrop } end }, -- GF-063-A
     { key = "supply_group", get = function() return { ns.SupplyUI.groupLabel, ns.SupplyUI.groupButton } end },
     { key = "supply_class", get = function() return { ns.SupplyUI.classLabel, ns.SupplyUI.classButton } end },
     { key = "supply_slot", get = function() return { ns.SupplyUI.slotLabel, ns.SupplyUI.slotChoice } end }, -- GF-040-A
@@ -508,21 +506,13 @@ end
 H.register("supplydetail", {
     { key = "supply_detail_contact", get = function() return detailButtons("contact") end },
     { key = "supply_detail_ask", get = function() return detailButtons("ask") end },
+    { key = "supply_detail_note", get = function() return detailButtons("noteBtn") end }, -- GF-063-A
 })
 
 local function bankC() return ns.BankUI.controls end
 H.register("bank", {
     { key = "bank_views", get = function() return bankC().views.buttons end },
-    -- 庫存
-    { key = "bank_search", get = function() local c = bankC(); return { c.searchLabel, c.search } end },
-    { key = "bank_class", get = function() local c = bankC(); return { c.classLabel, c.classDrop } end },
-    { key = "bank_holder", get = function() local c = bankC(); return { c.holderLabel, c.holderDrop } end },
-    { key = "bank_online", get = function() return withLabel(bankC().online) end },
-    { key = "bank_stock", area = function()
-        local U = ns.BankUI
-        return bankC().stockView, U.X, U.Y.stockHead, U.STOCK_W, U.Y.stockHead - U.Y.stockRows + U.STOCK_ROWS * U.STOCK_ROW_H
-    end },
-    { key = "bank_vault", get = function() return bankC().vault end }, -- GF-045-A
+    -- 公會倉庫 (GF-063-A: 庫存 is gone; its parts are on 調貨看板)
     { key = "vault_list", get = function() return ns.GuildStockUI.c.heads end },
     { key = "vault_switch", get = function() return ns.GuildStockUI.c.switches end },
     -- 申領
@@ -530,6 +520,7 @@ H.register("bank", {
         local U = ns.BankUI
         return bankC().requestsView, U.X, U.REQ_Y.todoHead, U.STOCK_W, U.REQ_Y.todoHead - U.REQ_Y.todoRows + U.REQ_ROWS * U.REQ_ROW_H
     end },
+    { key = "bank_toboard", get = function() local c = bankC(); return { c.boardHint, c.toBoard } end }, -- GF-063-A
     { key = "bank_mine", area = function()
         local U = ns.BankUI
         return bankC().requestsView, U.X, U.REQ_Y.mineHead, U.STOCK_W, U.REQ_Y.mineHead - U.REQ_Y.mineRows + U.REQ_ROWS * U.REQ_ROW_H
@@ -545,7 +536,13 @@ H.register("bank", {
     { key = "bank_officers", get = function() local c = bankC(); return { c.officerHead, c.officerAdd, c.officerRows } end },
     { key = "bank_scope", get = function() local c = bankC(); return { c.scopeHead, c.scopeLabel, c.scope } end },
     { key = "bank_share", get = function() return withLabel(bankC().share) end },
-    -- 公會銀行 (GuildBankUI's view)
+})
+
+-- GF-063-A (D-038 補充①): 公會銀行 is a page of its own (GuildBankUI.PAGE_ID);
+-- its words moved here from 臨時黑箱's list.
+H.register("guildbank", {
+    { key = "gt_open", get = function() return ns.GuildBankUI.pg.strip and ns.GuildBankUI.pg.strip.buttons end },
+    -- 存款與紀錄 (GuildBankUI's view)
     { key = "gb_money", get = function() local c = ns.GuildBankUI.c; return { c.moneyLabel, c.money } end },
     { key = "gb_sums", get = function() local c = ns.GuildBankUI.c; return { c.sum7, c.sum30 } end },
     { key = "gb_filter", get = function() return ns.GuildBankUI.c.filters end },
@@ -553,7 +550,6 @@ H.register("bank", {
     { key = "gb_list", get = function() local c = ns.GuildBankUI.c; return { c.heads, c.rows } end },
     { key = "gb_month", get = function() local c = ns.GuildBankUI.c; return { c.monthLabel, c.monthDrop } end }, -- GF-018-E
     { key = "gb_export", get = function() return ns.GuildBankUI.c.export end },
-    { key = "gt_open", get = function() return ns.GuildBankUI.c.thanks end }, -- GF-049-A
     { key = "gt_list", get = function() local c = ns.GuildThanksUI.c; return { c.heads, c.rows } end },
     { key = "gt_me", get = function() return ns.GuildThanksUI.c.me end },
     { key = "gt_hide", get = function() return ns.GuildThanksUI.c.hides end },

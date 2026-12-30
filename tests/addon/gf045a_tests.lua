@@ -437,13 +437,28 @@ return function(T)
         eq(#K.filter({ holder = ns.GuildStock.HOLDER_ID }), 2, "the 保管人 filter has it")
         eq(K.filter({ holder = ns.GuildStock.HOLDER_ID, q = tostring(CLOTH) })[1].total, 7, "its part alone")
         eq(#K.filter({ online = true }), 0, "只看在線的保管人: C is offline, 公會倉庫 is no custodian")
-        ns.Framework.open("bank")
-        UI.setView("stock")
+        -- GF-063-A: the 庫存 list is gone; 調貨看板 (種類＝黑箱) says it.
+        local SUI = ns.SupplyUI
+        K.invalidate()
+        ns.Framework.open("supply")
+        SUI.setTab("guild"); SUI.setKind("stock")
         local found
-        for _, w in ipairs(UI.controls.stockRows) do
-            if w:IsShown() and w.stockItem and w.stockItem.itemID == CLOTH then found = w end
+        for i, d in ipairs(SUI.state.items) do if d.itemID == CLOTH then SUI.select(i); found = d end end
+        ok(found, "on the board")
+        local box, vault
+        for _, w in ipairs(SUI.detailRowList()) do
+            if w:IsShown() then
+                if w.name:GetText() == SUI.STOCK_NAME then box = w elseif w.name:GetText() == ns.GuildStock.NAME then vault = w end
+            end
         end
-        ok(found and found.sub:GetText():find("可申領 10｜公會倉庫 第 1 頁 5", 1, true), "the row says it: " .. tostring(found and found.sub:GetText()))
+        ok(box and (box.note:GetText() or ""):find("可申領 10", 1, true), "the 黑箱 line says 可申領: " .. tostring(box and box.note:GetText()))
+        ok(vault and (vault.note:GetText() or ""):find("第 1 頁 5", 1, true), "the 公會倉庫 line says where: " .. tostring(vault and vault.note:GetText()))
+        -- 保管人 on the board: 公會倉庫 alone.
+        SUI.setHolder(ns.GuildStock.HOLDER_ID)
+        eq(#SUI.state.items, 2, "公會倉庫 has both")
+        SUI.setHolder("online")
+        eq(#SUI.state.items, 0, "只看在線的: C offline, 公會倉庫 is no custodian")
+        SUI.setHolder("all")
         local tip = table.concat(UI.tipLines(r), "\n")
         ok(tip:find("公會倉庫 第 1 頁 5、第 2 頁 2｜剛剛看到", 1, true), "the tooltip: " .. tip)
     end))
@@ -452,8 +467,11 @@ return function(T)
         local ns = login({ tabs = {} })
         offer(ns, B, "KG1", value(ns, { [ORE] = 3 }))
         eq(rowOf(ns, ORE).total, 3, "there")
-        ns.Framework.open("bank"); ns.BankUI.setView("stock")
-        eq(ns.BankUI.controls.stockTotal, 1, "on the page")
+        -- GF-063-A: on 調貨看板 (種類＝黑箱), where the stock is listed now.
+        ns.BankStock.invalidate()
+        ns.Framework.open("supply"); ns.SupplyUI.setTab("guild"); ns.SupplyUI.setKind("stock")
+        eq(#ns.SupplyUI.state.items, 1, "on the board")
+        eq(ns.SupplyUI.stockEmpty(), nil, "not said to be empty")
     end))
 
     test("GF-045-A 21 調貨看板: a 公會倉庫 line of its own, no 聯絡, no 申領; the 黑箱 part as before", done(function()
@@ -490,8 +508,11 @@ return function(T)
         local ns = login({ leader = true, wait = 400, tabs = { { "一", true, { { CLOTH, 4 } } }, { "二", false, {} }, { "三", true, {} } } })
         local UI, P = ns.BankUI, ns.GuildStockUI
         ns.Framework.open("bank")
-        for _, b in ipairs(UI.controls.views.buttons) do ok(b.key ~= "guildstock", "not in the row of page buttons") end
-        press(UI.controls.vault)
+        -- GF-063-A: a page button of its own (was a button on the 庫存 list).
+        local btn
+        for _, b in ipairs(UI.controls.views.buttons) do if b.key == "guildstock" then btn = b end end
+        ok(btn and btn:IsShown() and btn:GetText() == "公會倉庫", "in the row of page buttons")
+        press(btn)
         eq(UI.controls.view, "guildstock", "opened")
         ok(not UI.viewError, "no error: " .. tostring(UI.viewError))
         ok(not P.c.rows[1]:IsShown() and P.c.none:IsShown(), "nobody has seen it")
@@ -511,8 +532,10 @@ return function(T)
         eq(P.c.switches[1]:GetText(), "恢復分享", "the way back")
         press(P.c.switches[1])
         eq(ns.GuildStock.isClosed(1), false, "on again at once")
-        press(P.c.back)
-        eq(UI.controls.view, "stock", "back")
+        -- GF-063-A: no 回庫存 (the 庫存 list is gone); the page buttons take you back.
+        eq(P.c.back, nil, "no 回庫存 button")
+        press(UI.controls.views.buttons[1])
+        eq(UI.controls.view, "requests", "back to 申領")
         ok(ns.GuildStock.diagText():find("公會倉庫：1：", 1, true), "diag: " .. ns.GuildStock.diagText())
     end))
 

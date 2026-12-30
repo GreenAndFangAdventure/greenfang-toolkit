@@ -1,9 +1,9 @@
--- GuildStockUI (GF-045-A): the 公會倉庫 page of 臨時黑箱, opened by the button
--- on 庫存 (not in the row of page buttons: no room beside the step line).
+-- GuildStockUI (GF-045-A): the 公會倉庫 page of 臨時黑箱. GF-063-A (D-038): one
+-- of the page's buttons now (庫存 and its 「公會倉庫」 button are gone).
 -- One row per tab of the game's guild bank: what is known of it, who saw it
 -- and when, and the guild master's switch 停止分享 / 恢復分享 (the others do
 -- not see it). A tab nobody has seen says 還沒看過, never 0. The items
--- themselves are in 庫存 and 調貨看板.
+-- themselves are on 調貨看板 (種類＝黑箱, 保管人＝公會倉庫).
 -- build() makes the 8 rows once; draw() only sets text and shows / hides.
 
 local _, ns = ...
@@ -14,7 +14,7 @@ ns.GuildStockUI = UI
 UI.KEY, UI.ROW_H, UI.W = "guildstock", 40, 1060
 UI.COL = { tab = 8, state = 290, seen = 620, button = 110 }
 UI.HEADINGS = { { "分頁", 8 }, { "內容", 290 }, { "什麼時候看到", 620 } }
-UI.INTRO = "有會友在遊戲裡打開公會倉庫，這裡就會更新，物品列在「庫存」和調貨看板。要拿東西自己去公會倉庫領，額度看階級。"
+UI.INTRO = "有會友在遊戲裡打開公會倉庫，這裡就會更新，物品列在調貨看板（種類選黑箱）。要拿東西自己去公會倉庫領，額度看階級。"
 UI.LEADER = "預設每一頁都分享，階級看不到那一頁的會友也會看到物品與數量。不想公開的頁按「停止分享」。"
 UI.MEMBER = "會長可以把某一頁關掉，不分享。"
 UI.ASK_OFF = "停止分享公會倉庫第 %d 頁？會友那邊這一頁的物品會清掉。之後可以按「恢復分享」，要有人再打開公會倉庫才會再出現。"
@@ -50,9 +50,6 @@ end
 
 function UI.build(p)
     local X, top = ns.BankUI.X, ns.BankUI.Y.status
-    c.back = ns.Theme.button(p, "回庫存", 80, ns.BUTTON_H)
-    c.back:SetPoint("TOPRIGHT", p, "TOPLEFT", X + UI.W, top + 4)
-    c.back:SetScript("OnClick", function() ns.BankUI.setView("stock") end)
     c.intro = text(p, ns.LABEL_FONT, X, top, UI.W - 100)
     c.intro:SetText(UI.INTRO)
     c.who = text(p, ns.DISABLED_FONT, X, top - 26, UI.W - 100)
@@ -116,4 +113,5 @@ end
 -- A visit ended: what this computer read is shown even when nothing was sent.
 GS().onVisit = function() ns.BankUI.refreshView(UI.KEY) end
 
-ns.BankUI.addView({ key = UI.KEY, text = "公會倉庫", order = 45, hidden = true, build = UI.build, draw = UI.draw })
+ns.Themes.register(UI, { "INTRO" }) -- GF-063-A: 黑箱 in the theme's words
+ns.BankUI.addView({ key = UI.KEY, text = "公會倉庫", order = 45, build = UI.build, draw = UI.draw }) -- GF-063-A: a button of its own (was hidden)

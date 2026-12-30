@@ -112,7 +112,7 @@ function T.lines(key)
         a("公會倉庫的物品：有會友打開公會倉庫就更新。") -- GF-045-A
         m("公會倉庫的東西不用申領，自己去領。")
         head("received", "申領：申領" .. arrow() .. A.approve .. arrow() .. A.deliver .. arrow() .. A.received)
-        m("會友在「庫存」按「申領」，選保管人、數量和用途。")
+        m(ns.Themes.tr("會友在調貨看板選黑箱，按「申領」，選保管人、數量和用途。")) -- GF-063-A (was the stock list)
         m("會長、被申領的保管人或審核幹部按" .. q(A.approve) .. "或" .. q(A.reject) .. "。")
         a("核准後保管人的工具箱自動預留；不夠就標" .. q(short) .. "。")
         m("保管人自己用交易或郵件交東西，再按" .. q(A.deliver) .. "。")

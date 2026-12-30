@@ -499,46 +499,69 @@ return function(T)
     -- 4. The page
     ---------------------------------------------------------------------------
 
-    test("GF-012-B page: rows, search, wheel with 「還有 N 項」, 聯絡 whispers the custodian, empty states", done(function()
+    -- GF-063-A (D-038): the 庫存 list of 臨時黑箱 is gone; the same is checked
+    -- on 調貨看板 with 種類＝黑箱 (its empty reasons, rows, search, wheel, 聯絡).
+    local function board(ns)
+        ns.BankStock.invalidate()
+        ns.Framework.open("supply")
+        local UI = ns.SupplyUI
+        UI.setTab("guild")
+        UI.setKind("stock")
+        return UI
+    end
+    local function stockLine(UI, i, own)
+        UI.select(i)
+        local want = own and UI.STOCK_OWN_NAME or UI.STOCK_NAME
+        for _, r in ipairs(UI.detailRowList()) do if r:IsShown() and r.name:GetText() == want then return r end end
+        return nil
+    end
+
+    test("GF-012-B 調貨看板 (GF-063-A, was the 庫存 page): empty states, rows, search, wheel, 聯絡 whispers the custodian", done(function()
         local ns = login()
-        ns.Framework.open("bank")
-        local UI, c = ns.BankUI, ns.BankUI.controls
-        eq(c.stock.text:GetText(), UI.STOCK_EMPTY.list[1], "no list yet")
-        setList(ns, {})
-        eq(c.stock.text:GetText(), UI.STOCK_EMPTY.nobody[1], "nobody appointed")
-        setList(ns, { { C, "bk" } })
-        eq(c.stock.text:GetText(), UI.STOCK_EMPTY.none[1], "C has not shared")
+        local UI = board(ns)
+        local B = ns.BankUI
+        local function why() local _, t1 = UI.stockEmpty(); return t1 end
+        eq(why(), B.STOCK_EMPTY.list[1], "no list yet")
+        setList(ns, {}); UI.refresh()
+        eq(why(), B.STOCK_EMPTY.nobody[1], "nobody appointed")
+        setList(ns, { { C, "bk" } }); UI.refresh()
+        eq(why(), B.STOCK_EMPTY.none[1], "C has not shared")
         wow.advance(1)
-        offerKS(ns, C, ns.BankStock.EMPTY)
-        eq(c.stock.text:GetText(), UI.STOCK_EMPTY.noscope[1], "C has no scope")
+        offerKS(ns, C, ns.BankStock.EMPTY); UI.refresh()
+        eq(why(), B.STOCK_EMPTY.noscope[1], "C has no scope")
         wow.advance(1)
-        offerKS(ns, C, "2;;6-")
-        eq(c.stock.text:GetText(), UI.STOCK_EMPTY.unseen[1], "C has not opened the bank")
+        offerKS(ns, C, "2;;6-"); UI.refresh()
+        eq(why(), B.STOCK_EMPTY.unseen[1], "C has not opened the bank")
+        eq(UI.statePanel.text:GetText(), B.STOCK_EMPTY.unseen[1], "on the page")
         wow.advance(1)
         local items = {}
-        for i = 1, UI.STOCK_ROWS + 4 do items[5000 + i] = 100 - i end -- GF-012-C: the page holds more rows
+        for i = 1, UI.ROWS + 4 do items[5000 + i] = 100 - i end
         offerKS(ns, C, (encodeOld(ns, { bags = "1", bagItems = items })))
-        eq(c.stock.kind, nil, "rows shown")
-        eq(#c.stockRows, UI.STOCK_ROWS, "6 pooled rows")
-        eq(c.stockRows[1].itemID, 5001, "most first")
-        eq(c.stockRows[1].count:GetText(), "99", "total")
-        eq(c.stockRows[1].who:GetText(), "測試丙", "who (GF-012-C: the places are in the tooltip)")
-        eq(c.stockRows[1].ago:GetText(), "剛剛", "how long ago")
-        eq(c.stockMore:GetText(), "還有 4 項，用滑鼠滾輪往下看", "the more line")
-        c.stockRows[1]:GetScript("OnMouseWheel")(c.stockRows[1], -1)
-        eq(c.stockRows[1].itemID, 5002, "one down")
-        eq(c.stockMore:GetText(), "還有 3 項，用滑鼠滾輪往下看", "three more")
-        for _ = 1, 10 do UI.scrollStock(-1) end
-        eq(c.stockOffset, 4, "stops"); eq(c.stockMore:GetText(), "", "no line at the end")
+        UI = board(ns)
+        eq(why(), nil, "rows shown")
+        eq(#UI.state.items, UI.ROWS + 4, "every item")
+        local first = UI.state.items[1]
+        eq(first.itemID, 5001, "most first")
+        eq(UI.stockQty(first.item), 99, "total")
+        local r = stockLine(UI, 1)
+        ok(r, "the 黑箱 line")
+        eq(r.on:GetText(), "離線", "C is offline in this roster")
+        -- The wheel.
+        local shown = UI.rows()[1]
+        shown:GetScript("OnMouseWheel")(shown, -1)
+        eq(UI.state.offset, 1, "one down")
+        for _ = 1, 10 do UI.scroll(-1) end
+        eq(UI.state.offset, 4, "stops")
         -- Search.
-        c.search:SetText("5003"); c.search:GetScript("OnTextChanged")(c.search); wow.advance(1)
-        eq(c.stockRows[1].itemID, 5003, "found"); ok(not c.stockRows[2]:IsShown(), "only one")
-        c.search:SetText("沒有這個"); c.search:GetScript("OnTextChanged")(c.search); wow.advance(1)
-        eq(c.stock.text:GetText(), UI.STOCK_EMPTY.search[1], "no match")
-        c.search:SetText(""); c.search:GetScript("OnTextChanged")(c.search); wow.advance(1)
+        UI.setSearch("5003")
+        eq(#UI.state.items, 1, "only one"); eq(UI.state.items[1].itemID, 5003, "found")
+        UI.setSearch("沒有這個")
+        eq(#UI.state.items, 0, "no match")
+        UI.setSearch("")
         -- 聯絡: the same whisper box as 調貨所 (Supply.contact).
-        ok(not c.stockRows[1].contact.disabled, "聯絡 on")
-        wow.click(c.stockRows[1].contact)
+        r = stockLine(UI, 1)
+        ok(not r.contact.disabled, "聯絡 on")
+        wow.click(r.contact)
         eq(#G.whispers, 1, "whisper box opened")
         eq(G.whispers[1].name, "測試丙-測試伺服器", "to the custodian")
         ok(G.whispers[1].text:find("臨時黑箱", 1, true), "the text: " .. G.whispers[1].text)
@@ -548,7 +571,7 @@ return function(T)
         eq(#wow.allObjects(), before, "no new frames on redraw")
     end))
 
-    test("GF-012-B page: my own rows show what I share, 聯絡 off for me; 10 custodians x 100 items draw time", done(function()
+    test("GF-012-B 調貨看板: my own rows show what I share, 聯絡 off for me; 10 custodians x 100 items draw time", done(function()
         local roster = wow.defaultRoster()
         for i = 5, 14 do
             roster[i] = { name = "保管" .. i .. "-測試伺服器", rank = "會員", level = 30, class = "戰士", classToken = "WARRIOR",
@@ -557,9 +580,10 @@ return function(T)
         local ns = custodian({ roster = roster, bags = { 0 } })
         G.bags[0] = { { 1001, 2 } }
         bagsChanged()
-        ns.Framework.open("bank")
-        local UI, c = ns.BankUI, ns.BankUI.controls
-        eq(c.stockRows[1].itemID, 1001, "my item"); ok(c.stockRows[1].contact.disabled, "聯絡 off for my own")
+        local UI = board(ns)
+        eq(UI.state.items[1].itemID, 1001, "my item")
+        local mine = stockLine(UI, 1, true)
+        ok(mine and mine.contact.disabled, "聯絡 off for my own")
         -- The list holds 10 enabled custodians at most: the 10 others (I step down).
         local entries = { { A, "bk", false } }
         for i = 5, 14 do entries[#entries + 1] = { string.format("0000-%08X", 0x2000 + i), "bk" } end
@@ -571,17 +595,19 @@ return function(T)
             for k = 1, 100 do items[10000 + (i * 37 + k) % 300] = k end
             offerKS(ns, string.format("0000-%08X", 0x2000 + i), (encodeOld(ns, { bags = "1", bagItems = items, bank = T0(), bankItems = { [20000 + i] = 1 } })))
         end
+        UI.refresh() -- the first draw of the new data may add 細項 rows
+        local frames = #wow.state.frames
         local t0 = os.clock()
         local n = 10
         for _ = 1, n do ns.BankStock.invalidate(); UI.refresh() end
         local ms = (os.clock() - t0) * 1000 / n
         local rows = ns.BankStock.rows()
         ok(#rows > 100, "many items: " .. #rows)
-        eq(#c.stockRows, UI.STOCK_ROWS, "still 6 rows")
+        eq(#wow.state.frames, frames, "still the pooled rows")
         local t1 = os.clock()
-        for _ = 1, n do UI.refresh() end
+        for _ = 1, n do UI.applyFilters() end
         local cached = (os.clock() - t1) * 1000 / n
-        realPrint(string.format("     [GF-012-B measure] 10 custodians x 100 items (%d rows): page draw %.2f ms with the list rebuilt, %.2f ms when nothing changed",
+        realPrint(string.format("     [GF-012-B measure] 10 custodians x 100 items (%d rows): 調貨看板 draw %.2f ms with the list rebuilt, %.2f ms when nothing changed",
             #rows, ms, cached))
         local total = 0
         for _, r in ipairs(rows) do total = total + r.total end
