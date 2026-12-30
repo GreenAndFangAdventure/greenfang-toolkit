@@ -295,7 +295,7 @@ return function(T)
         ok(UI.state.wide and not UI.divider:IsShown(), "wide, no divider")
         local names = {}
         for i = 1, #UI.HEADINGS_WIDE.guild do names[i] = UI.header.cells[i]._text end
-        eq(table.concat(names, ","), "物品,徵求,供應,黑箱,可申領,在線,時效,刊登人,交易條件", "the columns")
+        eq(table.concat(names, ","), "物品,徵求,會友手上,臨時黑箱,公會倉庫,可申領,在線,時效,刊登人,交易條件", "the columns (GF-063-B: one per place)")
         -- Rows from the board: a click opens the window next to the row; the buttons are in it.
         local items = {}
         for i = 1, 40 do

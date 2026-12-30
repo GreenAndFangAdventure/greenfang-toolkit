@@ -865,12 +865,12 @@ UI.REQ_BUTTON_W = 64
 UI.REQ_MORE = "還有 %d 筆，用滑鼠滾輪往下看"
 UI.REQ_EMPTY = {
     todo = { "沒有要你處理的申領", "有人向你申領、或等你核准時會出現在這裡" },
-    mine = { "你還沒有申領", "在調貨看板（種類選「黑箱」）點一列，按「申領」就可以申請" }, -- GF-063-A (was 「庫存」清單)
+    mine = { "你還沒有申領", "在調貨看板（存放地點選「臨時黑箱」）點一列，按「申領」就可以申請" }, -- GF-063-A (was 「庫存」清單); GF-063-B
     list = { "還沒有保管人名單", "等會長的名單傳到" },
 }
 UI.REQ_NOTE = "交付請自己交易或郵寄給對方，給了以後再按「已交付」；收到後請按「已收到」"
 -- GF-063-A: where the stock is now, and a button that goes there.
-UI.BOARD_HINT = "存貨和申領請到「調貨看板」，種類選「黑箱」"
+UI.BOARD_HINT = "存貨和申領：調貨看板，存放地點選臨時黑箱" -- GF-063-B (was 種類選「黑箱」)
 UI.BOARD_BUTTON = "到調貨看板"
 UI.BOARD_BUTTON_W = 120
 ns.Themes.register(UI.REQ_EMPTY); ns.Themes.register(UI, { "BOARD_HINT" }) -- GF-026-A3: the theme's 黑箱 name
@@ -933,14 +933,14 @@ function UI.buildRequests(p)
     c.req.mine.more:SetWidth(360) -- (「還有 N 筆」 left of the hint)
 end
 
--- GF-063-A: 調貨看板 with 種類＝黑箱 (every other filter off). Returns true when it opened.
+-- GF-063-A: 調貨看板 with 存放地點＝臨時黑箱 (GF-063-B; every other filter off). Returns true when it opened.
 function UI.toBoard()
     local F, S = ns.Framework, ns.SupplyUI
     if not (F.get("supply") and S) then return false end
     local shownDef = F.open("supply")
     if not (shownDef and shownDef.id == "supply") then return false end
     S.setTab("guild")
-    S.setKind("stock")
+    S.setPlace("stock")
     return true
 end
 

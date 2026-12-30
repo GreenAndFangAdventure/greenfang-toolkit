@@ -3,7 +3,7 @@
 -- One row per tab of the game's guild bank: what is known of it, who saw it
 -- and when, and the guild master's switch 停止分享 / 恢復分享 (the others do
 -- not see it). A tab nobody has seen says 還沒看過, never 0. The items
--- themselves are on 調貨看板 (種類＝黑箱, 保管人＝公會倉庫).
+-- themselves are on 調貨看板 (GF-063-B: 存放地點＝公會倉庫).
 -- build() makes the 8 rows once; draw() only sets text and shows / hides.
 
 local _, ns = ...
@@ -14,7 +14,7 @@ ns.GuildStockUI = UI
 UI.KEY, UI.ROW_H, UI.W = "guildstock", 40, 1060
 UI.COL = { tab = 8, state = 290, seen = 620, button = 110 }
 UI.HEADINGS = { { "分頁", 8 }, { "內容", 290 }, { "什麼時候看到", 620 } }
-UI.INTRO = "有會友在遊戲裡打開公會倉庫，這裡就會更新，物品列在調貨看板（種類選黑箱）。要拿東西自己去公會倉庫領，額度看階級。"
+UI.INTRO = "有會友在遊戲裡打開公會倉庫，這裡就會更新，物品列在調貨看板（存放地點選公會倉庫）。要拿東西自己去公會倉庫領，額度看階級。"
 UI.LEADER = "預設每一頁都分享，階級看不到那一頁的會友也會看到物品與數量。不想公開的頁按「停止分享」。"
 UI.MEMBER = "會長可以把某一頁關掉，不分享。"
 UI.ASK_OFF = "停止分享公會倉庫第 %d 頁？會友那邊這一頁的物品會清掉。之後可以按「恢復分享」，要有人再打開公會倉庫才會再出現。"

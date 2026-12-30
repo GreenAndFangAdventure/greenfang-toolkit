@@ -187,10 +187,11 @@ return function(T)
         end
         -- GF-009-16: 我缺的／我可能有多的 are 範圍 on 調貨看板 (one header): 徵求, 供應, 黑箱 apart.
         -- GF-UI-V: the right column is gone; the list shows 可申領, 刊登人, 交易條件 too.
-        eq(heads(), "物品,徵求,供應,黑箱,可申領,在線,時效,刊登人,交易條件", "調貨看板 (範圍 我缺的)")
+        -- GF-063-B: 供應 is 會友手上, 黑箱 is 臨時黑箱 and 公會倉庫 (a column per place).
+        eq(heads(), "物品,徵求,會友手上,臨時黑箱,公會倉庫,可申領,在線,時效,刊登人,交易條件", "調貨看板 (範圍 我缺的)")
         eq(UI.header.cells[2].gfAlign, "RIGHT", "徵求 header right-aligned")
         local r = UI.rows and UI.rows() or nil
-        UI.setTab("mine"); eq(heads(), "物品,類型／數量,狀態,時效,交易條件,備註,,,", "我的刊登 (GF-UI-K: the cell reads 徵求 1; GF-UI-V: 交易條件, 備註)")
+        UI.setTab("mine"); eq(heads(), "物品,類型／數量,狀態,時效,交易條件,備註,,,,", "我的刊登 (GF-UI-K: the cell reads 徵求 1; GF-UI-V: 交易條件, 備註)")
         UI.setTab("need")
         local texts = pageTexts(supplyPage(ns))
         ok(not has(texts, UI.CONTACT_TIP), "no sentence on the page")
