@@ -362,23 +362,24 @@ return function(T)
         ok(selfEntry().payload.location, "uploaded again")
     end)
 
-    test("GF-FIX-A D-019: the switch in the 事務設定 window (同步與診斷)", function()
+    test("GF-FIX-A D-019: the switch (GF-064-A: on 職工檔案 → 個人設定; 同步與診斷 keeps its state and a button)", function()
         local ns = shareLogin()
         ns.Diag.toggle()
-        local c = ns.Diag.locationCheck
-        ok(c, "check box")
-        eq(c.label._text, "分享位置", "label")
+        local h = ns.Diag.locationHint
+        ok(h and h.text:GetText():find("分享位置：開", 1, true), "同步與診斷 says it: " .. tostring(h and h.text:GetText()))
+        eq(h.button:GetText(), "個人設定", "and the button")
+        ok(not ns.Diag.locationCheck, "no switch left there")
+        wow.click(h.button)
+        ok(not ns.Diag.window():IsShown(), "the window closes")
+        eq(ns.Framework.current(), "mysettings", "個人設定 opens")
+        local c = ns.SettingsUI.controls.share.where.box
+        eq(c.label._text, "所在地區", "label")
         eq(c.checked, true, "ticked by default")
-        local x = c._points and c._points[1] and c._points[1][4] or 0
-        T.realPrint(string.format("     GFFIXA location check at x=%d, right edge %d of %d", x, x + 28 + ns.labelWidth("分享位置"), ns.Diag.WIDTH))
-        ok(x + 28 + ns.labelWidth("分享位置") <= ns.Diag.WIDTH - 12, "inside the window")
-        local state = ns.Diag.window() and ns.Diag.window().state
-        if state and state._text then
-            ok(20 + ns.labelWidth(state._text) < x, "clear of the status line: " .. state._text)
-        end
         wow.click(c)
         eq(ns.Sync.shareLocation(), false, "click: off")
         eq(c.checked, false, "unticked")
+        ns.Diag.toggle()
+        ok(h.text:GetText():find("分享位置：關", 1, true), "同步與診斷 follows: " .. h.text:GetText())
         wow.click(c)
         eq(ns.Sync.shareLocation(), true, "click: on again")
     end)

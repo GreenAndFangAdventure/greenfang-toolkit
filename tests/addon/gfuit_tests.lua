@@ -146,9 +146,16 @@ return function(T)
             eq(ns.Help.inUse(), 0, id .. ": all back in the pool")
         end
         ns.Framework.open("bank")
-        for _, v in ipairs({ "stock", "requests", "setup", "guildbank" }) do
+        for _, v in ipairs({ "stock", "requests", "setup" }) do
             ns.BankUI.setView(v)
             checkLegend(ns, w, "bank " .. v)
+            ns.Help.stop()
+        end
+        -- GF-063-A: 公會銀行 is a page of its own.
+        ns.Framework.open("guildbank")
+        for _, v in ipairs({ "guildbank", "guildthanks" }) do
+            ns.GuildBankUI.setView(v)
+            checkLegend(ns, w, "guildbank " .. v)
             ns.Help.stop()
         end
         ns.Framework.open("orders")

@@ -119,7 +119,7 @@ return function(T)
         eq(ids(R.shownRows()), "2660", "測試丙 and the name")
         type_(ns, "測試乙")
         eq(#R.shownRows(), 0, "測試丙 picked, 測試乙 typed: none")
-        ok(table.concat(wow.allTexts(), "\n"):find("找不到符合的配方或工匠", 1, true), "plain empty text")
+        ok(table.concat(wow.allTexts(), "\n"):find("目前的篩選沒有符合的配方", 1, true), "plain empty text") -- GF-066-A: the sentence changed
         R.crafterChoice.choose(nil)
         type_(ns, "測試")
         eq(ids(R.shownRows()), "2660,2661,3115", "both by name")

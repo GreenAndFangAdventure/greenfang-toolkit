@@ -285,23 +285,23 @@ return function(T)
     -- 申領 on the 細項 window (owner 2026-12-03): the stock page's own button
     ---------------------------------------------------------------------------
 
-    -- The stock page's row of an item (BankUI), the page opened.
-    local function stockAsk(ns)
-        ns.Framework.open("bank")
-        ns.BankUI.setView("stock")
-        for _, r in ipairs(ns.BankUI.controls.stockRows) do
-            if r:IsShown() and r.stockItem and r.stockItem.itemID == ITEM then return r.ask end
-        end
-        return nil
+    -- GF-063-A: the stock page's row is gone; its 申領 was BankUI.setAsk on the
+    -- same item. What that would say (greyed or not, the words) for the item.
+    local function stockAsk(ns, b)
+        local B = ns.BankUI
+        local item = b and b.item
+        if not item then return nil end
+        local can, why = B.requestState(item)
+        return { disabled = not can, tip = can and B.ASK_TIP or (B.askWhyText(why) or B.ASK_TIP) }
     end
-    -- Both buttons the same: enabled or not, and the tooltip words.
+    -- The board's button as BankUI.setAsk sets it: enabled or not, and the tooltip words.
     local function same(ns, what)
         local UI = board(ns)
         local r = lineOf(UI, UI.STOCK_NAME)
         local b = r and r.ask
         ok(b and b:IsShown(), what .. ": 申領 on the 黑箱 line")
-        local s = stockAsk(ns)
-        ok(s, what .. ": the stock page's 申領")
+        local s = stockAsk(ns, b)
+        ok(s, what .. ": the item's 申領 state")
         if b and s then
             eq(b.disabled == true, s.disabled == true, what .. ": greyed the same")
             eq(b.tip, s.tip, what .. ": the same words")
@@ -322,7 +322,9 @@ return function(T)
         eq(theirs.ask.tip, ns.BankUI.ASK_TIP, "its tooltip says what it does")
         eq(theirs.src:GetText(), "", "條件's 黑箱 word gives way to it")
         ok(not mine.ask:IsShown(), "no 申領 on my own custody")
-        ok(mine.src:GetText():find("黑箱", 1, true), "my line keeps 條件")
+        -- GF-063-A: 備註 on my own line takes 條件's place (as 申領 on the others').
+        ok(mine.noteBtn:IsShown(), "備註 on my own custody")
+        eq(mine.src:GetText(), "", "條件 gives way to it")
         -- Not on a person line.
         for _, r in ipairs(UI.detailRowList()) do
             if r:IsShown() and r ~= theirs then ok(not r.ask:IsShown(), "only the others' 黑箱 line") end
@@ -384,8 +386,12 @@ return function(T)
         eq(lineOf(UI2, UI2.STOCK_NAME), nil, "no others' line")
         local mine = lineOf(UI2, UI2.STOCK_OWN_NAME)
         ok(mine and not mine.ask:IsShown(), "no 申領 on my own line")
-        local s2 = stockAsk(ns2)
-        ok(s2 and s2.disabled and s2.tip == ns2.BankUI.ASK_WHY.self, "the stock page: grey, 「只有你自己保管」: " .. tostring(s2 and s2.tip))
+        -- GF-063-A: the rule (BankUI.requestState) still says 自己 for my own row.
+        local myRow
+        for _, r in ipairs(ns2.BankStock.rows()) do if r.itemID == ITEM then myRow = r end end
+        local can2, why2 = ns2.BankUI.requestState(myRow)
+        ok(not can2 and why2 == "self", "only me: 「只有你自己保管」: " .. tostring(why2))
+        eq(ns2.BankUI.askWhyText(why2), ns2.BankUI.ASK_WHY.self, "the words")
     end))
 
     test("GF-009-17 8 layout: 申領 beside 聯絡, inside the window, nothing cut or covered (with notes, with the line after 送出)", done(function()

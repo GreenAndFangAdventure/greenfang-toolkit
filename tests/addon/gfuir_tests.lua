@@ -174,15 +174,16 @@ return function(T)
         local ns = login()
         ns.Framework.open("character")
         local w = main(ns)
-        local mins = { character = 8, roster = 14, orders = 5, recipes = 7, supply = 12, adventure = 12, sleepingbag = 7 }
-        for _, id in ipairs({ "character", "roster", "orders", "recipes", "supply", "adventure", "sleepingbag" }) do
+        local mins = { character = 8, roster = 14, orders = 5, recipes = 7, supply = 12, adventure = 12, sleepingbag = 7, mysettings = 8 } -- GF-064-A: 個人設定
+        for _, id in ipairs({ "character", "roster", "orders", "recipes", "supply", "adventure", "sleepingbag", "mysettings" }) do
             ns.Framework.open(id)
             eq(ns.Framework.current(), id, id .. " open")
             check(ns, w, mins[id], id)
         end
     end)
 
-    test("GF-UI-R 物資調度: 我的刊登, the four 臨時黑箱 pages (庫存, 申領, 保管人, 公會銀行)", function()
+    -- GF-063-A: 公會銀行 is a page of its own (存款與紀錄, 感謝名單), not a 臨時黑箱 view.
+    test("GF-UI-R 物資調度: 我的刊登, the 臨時黑箱 pages (庫存, 申領, 保管人) and the page 公會銀行", function()
         local ns = login()
         ns.Framework.open("supply")
         local w = main(ns)
@@ -190,9 +191,14 @@ return function(T)
         check(ns, w, 10, "supply mine")
         ns.Framework.open("bank")
         local B = ns.BankUI
-        for _, v in ipairs({ "stock", "requests", "setup", "guildbank" }) do
+        for _, v in ipairs({ "stock", "requests", "setup" }) do
             ok(B.setView(v), "view " .. v)
             check(ns, w, 3, "bank " .. v)
+        end
+        ns.Framework.open("guildbank")
+        for _, v in ipairs({ "guildthanks", "guildbank" }) do
+            ok(ns.GuildBankUI.setView(v), "view " .. v)
+            check(ns, w, 2, "guildbank " .. v)
         end
         -- Each view frames its own parts (the hidden views' parts are skipped).
         ns.Help.start(w)
@@ -201,6 +207,7 @@ return function(T)
         ok(keys.gb_list and keys.gb_money, "公會銀行 parts on its view")
         ok(not keys.bank_stock and not keys.bank_keepers, "no 庫存 / 保管人 parts on 公會銀行")
         ns.Help.stop()
+        ns.Framework.open("bank")
         B.setView("setup")
         ns.Help.start(w)
         keys = {}

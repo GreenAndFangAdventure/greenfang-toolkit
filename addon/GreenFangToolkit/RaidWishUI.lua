@@ -24,19 +24,25 @@ UI.WINDOW_NAME = "GreenFangToolkit_RaidWish"
 UI.EDIT_NAME = "GreenFangToolkit_RaidWishEdit"
 UI.COPY_NAME = "GreenFangToolkit_RaidWishCopy"
 UI.PICK_NAME = "GreenFangToolkit_RaidWishPick"
--- GF-060-A2 (owner, 0.16.70): the layout runs top to bottom without overlaps
--- (Y below); 800 tall, T.fit scales it down on a small screen like every window.
-UI.W, UI.H, UI.ROW_H, UI.ROWS = 960, 800, 28, 6
+-- GF-060-A2 / A3: the header (tabs, 團本管理者) then one page at a time
+-- (Y below; every page uses window coordinates). 720 tall: 名單 shows 15 rows;
+-- T.fit scales the window down on a small screen like every window.
+UI.W, UI.H, UI.ROW_H, UI.ROWS = 960, 720, 28, 15
 UI.BUTTON_TEXT = "團本意願"
-UI.CELL_W, UI.CELL_H = 17, 13 -- 48 half hours x 17 = 816: the grid fills the width
+UI.CELL_W, UI.CELL_H = 17, 22 -- 48 half hours x 17 = 816: the grid fills the width
 UI.GRID_X = 60
-UI.Y = { rank = -36, rankNote = -70, intro = -38, mine = -100, editor = -124, share = -230,
-    stat = -278, raids = -300, hours = -338, grid = -354, best = -452, list = -486, note = -522 }
+UI.Y = { tabs = -40, rank = -40, rankNote = -74,
+    list = -108, note = -144, -- 名單
+    stat = -110, raids = -136, hours = -180, grid = -198, best = -360, goList = -400, -- 統計
+    mine = -108, intro = -138, editor = -196, share = -312 } -- 我的設定
 UI.GRID_Y = UI.Y.grid
-UI.LIST_Y = -562
+UI.LIST_Y = -208
+UI.PAGES = { { key = "list", text = "名單" }, { key = "stats", text = "統計" }, { key = "mine", text = "我的設定" } }
+UI.PAGE_OK = { list = true, stats = true, mine = true }
+UI.ALL_RAIDS = "全部團本"
 UI.COL = { name = 8, role = 190, self = 250, mgr = 540, buttons = 800 }
 UI.INTRO = "想去哪幾座團本、每週什麼時間可以（伺服器時間，所有團本共用）。有裝工具箱的人自己填；團本管理者可以幫沒裝的人設定，兩邊分開顯示。"
-UI.STAT_HINT = "每座幾人想去。按一下團本：名單和格子只看那一座；按「全部」回來。"
+UI.STAT_HINT = "每座幾人想去。按一下團本：格子和名單只看那一座（按「全部」回來）；按「到名單看」直接去名單頁看這些人。"
 UI.ADD_TEXT = "＋ 加人"
 UI.ADD_NOTE = "加人：從公會名冊選人（沒裝工具箱的也可以）。移出：只清管理者設定，本人的意願不動，可以復原。"
 UI.ADD_NOTE_NO = "只有團本管理者可以加人、移出（會長在右上角選誰是團本管理者）。"
@@ -51,6 +57,7 @@ UI.RESULT = { ["no-authority"] = "只有團本管理者可以設定別人", rost
 UI.ROLE_WORD = { t = "坦", h = "補", d = "輸出" }
 
 local c = { rows = {}, raidBoxes = {}, raidButtons = {}, cells = {} }
+UI.controls = c -- GF-064-A: tests look at the 分享給公會 line
 UI.c = c
 UI.opts = { query = "", online = false, notool = false, mismatch = false, raid = nil }
 
@@ -283,116 +290,69 @@ local function cellColor(tex, n, max, mine)
     else tex:SetColorTexture(0.25, 0.75, 0.3, 0.25 + 0.75 * (n / math.max(1, max))) end
 end
 
-local function build()
-    local f = ns.popupWindow(UI.WINDOW_NAME, UI.W, UI.H)
-    f:SetPoint("CENTER", 0, 10)
-    movable(f)
-    ns.exclusivePopup(f)
-    if f.TitleText then f.TitleText:SetText(UI.BUTTON_TEXT) end
-    local X, Y = 20, UI.Y
-    buildRank(f)
-    -- GF-060-A2: the intro in the left column (the rank on the right), a little more line space.
-    c.intro = text(f, ns.DISABLED_FONT, X, Y.intro, 430, true)
-    if c.intro.SetSpacing then c.intro:SetSpacing(3) end
-    c.mineHead = text(f, ns.TITLE_FONT, X, Y.mine, 300)
-    c.mineHead:SetText("我的設定")
-    c.editor = buildEditor(f, X, Y.editor, { noGo = true, slotsW = 520,
-        onChange = function(st) say(RW().setMine(st)); UI.draw() end, say = say })
-    c.share = ns.checkBox(f, "分享給公會", X, Y.share, function(on) say(RW().setShare(on), on and "已分享" or "已停止分享（公會看到「沒分享」）"); UI.draw() end)
-    c.clear = O().textButton(f, "清除我的設定", function() say(RW().clearMine(), "已清除"); UI.draw() end)
-    c.clear:SetPoint("TOPLEFT", f, "TOPLEFT", X + 200, Y.share)
-    -- 統計. GF-060-A2: the raid buttons are a filter (全部 + each raid, the
-    -- chosen one lit), with a line saying so, on their own row under the head.
-    c.statHead = text(f, ns.TITLE_FONT, X, Y.stat, 60)
-    c.statHead:SetText("統計")
-    c.statHint = text(f, ns.DISABLED_FONT, X + 60, Y.stat - 2, UI.W - 100)
-    c.statHint:SetText(UI.STAT_HINT)
-    c.allRaids = O().textButton(f, "全部", function() UI.pickRaid(nil) end, 70)
-    c.allRaids:SetPoint("TOPLEFT", f, "TOPLEFT", X, Y.raids)
-    c.allRaids:SetScript("OnEnter", function(self) tip(self, { "全部團本", "名單列出所有人，格子顯示第一座" }) end)
-    c.allRaids:SetScript("OnLeave", hideTip)
-    local bx = X + 70 + 8
-    for _, r in ipairs(RW().raids()) do
-        local b = O().textButton(f, r.name .. " 999 人 ！99", function() UI.pickRaid(r.code) end)
-        b:SetPoint("TOPLEFT", f, "TOPLEFT", bx, Y.raids)
-        b.code = r.code
-        b:SetScript("OnEnter", function(self) UI.raidTip(self) end)
-        b:SetScript("OnLeave", hideTip)
-        c.raidButtons[#c.raidButtons + 1] = b
-        bx = bx + b.gfWidth + 8
-    end
-    -- GF-060-A2: the hour ruler sits between the raid buttons and the grid,
-    -- 0 to 24 every 3 hours, each number centred on its line.
-    c.hours = {}
-    for h = 0, 24, 3 do
-        local fs = text(f, ns.DISABLED_FONT, X + UI.GRID_X + h * 2 * UI.CELL_W - 20, Y.hours, 40)
-        fs:SetJustifyH("CENTER")
-        fs:SetText(tostring(h))
-        c.hours[#c.hours + 1] = fs
-    end
-    c.days = {}
-    for d = 0, 6 do
-        local fs = text(f, ns.LABEL_FONT, X, UI.GRID_Y - d * UI.CELL_H + 1, 50)
-        fs:SetText(RW().WEEKDAY[d])
-        c.days[d] = fs
-        for h = 0, RW().DAY - 1 do
-            local k = d * RW().DAY + h
-            local cell = CreateFrame("Frame", nil, f)
-            cell:SetSize(UI.CELL_W - 1, UI.CELL_H - 1)
-            cell:SetPoint("TOPLEFT", f, "TOPLEFT", X + UI.GRID_X + h * UI.CELL_W, UI.GRID_Y - d * UI.CELL_H)
-            cell.tex = cell:CreateTexture(nil, "ARTWORK"); cell.tex:SetAllPoints()
-            cell.k = k
-            cell:EnableMouse(true)
-            cell:SetScript("OnEnter", function(self) UI.cellTip(self) end)
-            cell:SetScript("OnLeave", hideTip)
-            c.cells[k] = cell
-        end
-    end
-    c.best = text(f, ns.LABEL_FONT, X, Y.best, UI.W - 40, true)
-    -- 名單
-    c.listHead = text(f, ns.TITLE_FONT, X, Y.list, 80)
-    c.listHead:SetText("名單")
-    local sl = text(f, ns.FIELD_FONT, X + 80, Y.list - 6, 50)
+-- GF-060-A3 (owner, 0.16.72: 「要有分頁，因為名單的數量可能會很多」): three
+-- pages under one header. The header (every page): the tabs on the left, the
+-- 團本管理者 choice on the right (it decides who may press 加人 / 設定 / 移出
+-- on 名單, and a member reads who it is from any page). Each page is a frame
+-- the size of the window, so its controls keep window coordinates (UI.Y.*).
+local function newPage(f, key)
+    local p = CreateFrame("Frame", nil, f)
+    p:SetPoint("TOPLEFT", f, "TOPLEFT", 0, 0)
+    p:SetSize(UI.W, UI.H)
+    p.key = key
+    c.pages[key] = p
+    return p
+end
+
+local function buildList(f, X, Y)
+    local p = newPage(f, "list")
+    local sl = text(p, ns.FIELD_FONT, X, Y.list - 6, 50)
     sl:SetText("搜尋")
-    c.search = ns.Theme.editBox(f)
-    c.search:SetSize(150, ns.BUTTON_H)
-    c.search:SetPoint("TOPLEFT", f, "TOPLEFT", X + 130, Y.list)
+    c.listHead = sl
+    c.search = ns.Theme.editBox(p)
+    c.search:SetSize(170, ns.BUTTON_H)
+    c.search:SetPoint("TOPLEFT", p, "TOPLEFT", X + 50, Y.list)
     c.search:SetAutoFocus(false)
     if c.search.SetMaxLetters then c.search:SetMaxLetters(24) end
     c.search:SetScript("OnTextChanged", function(self) UI.opts.query = str(self:GetText()); c.offset = 0; UI.draw() end)
     c.search:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
-    local fx = X + 300
+    local fx = X + 240
     for _, k in ipairs({ { "online", "只看在線" }, { "notool", "只看沒裝工具箱" }, { "mismatch", "只看不一致" } }) do
         local key = k[1]
-        c[key] = ns.checkBox(f, k[2], fx, Y.list, function(on) UI.opts[key] = on; c.offset = 0; UI.draw() end)
+        c[key] = ns.checkBox(p, k[2], fx, Y.list, function(on) UI.opts[key] = on; c.offset = 0; UI.draw() end)
         fx = fx + 28 + ns.labelWidth(k[2]) + 24
     end
-    -- GF-060-A2 (owner: 「不能在介面中直接增加減少成員」): ＋ 加人, at the
-    -- right of the list's row: pick anyone from the guild roster (toolkit or
-    -- not) and the 設定 popup opens. Grey, with a line why, for the others.
-    c.add = O().textButton(f, UI.ADD_TEXT, function() UI.openPick() end, 100)
-    c.add:SetPoint("TOPRIGHT", f, "TOPRIGHT", -20, Y.list)
+    -- ＋ 加人 (GF-060-A2): pick anyone from the guild roster; grey for a member.
+    c.add = O().textButton(p, UI.ADD_TEXT, function() UI.openPick() end, 100)
+    c.add:SetPoint("TOPRIGHT", p, "TOPRIGHT", -20, Y.list)
     c.add:SetScript("OnEnter", function(self)
         tip(self, Rk().isManager() and { "加人", "從公會名冊選一個人，幫他設定團本意願（管理者設定）" } or { "加人", UI.ADD_NOTE_NO })
     end)
     c.add:SetScript("OnLeave", hideTip)
-    c.raidFilter = text(f, ns.DISABLED_FONT, X, Y.note, 330)
-    c.addNote = text(f, ns.DISABLED_FONT, X + 340, Y.note, UI.W - 380)
+    -- GF-060-A3: the raid filter on this page too (the same one 統計's buttons set).
+    local rl = text(p, ns.FIELD_FONT, X, Y.note - 6, 50)
+    rl:SetText("團本")
+    c.listRaid = ns.choiceButton(p, 230, X + 50, Y.note, function()
+        local out = { { value = nil, text = UI.ALL_RAIDS } }
+        for _, r in ipairs(RW().raids()) do out[#out + 1] = { value = r.code, text = r.name } end
+        return out
+    end, function(v) UI.setRaid(v) end, UI.ALL_RAIDS)
+    c.addNote = text(p, ns.DISABLED_FONT, X + 300, Y.note - 6, UI.W - X - 320)
     if c.addNote.SetJustifyH then c.addNote:SetJustifyH("RIGHT") end
     c.heads = {}
     local HEAD = { { "會友", UI.COL.name, 170 }, { "職責", UI.COL.role, 60 }, { "本人意願", UI.COL.self, 280 },
         { "管理者設定", UI.COL.mgr, 250 } }
     for i, h in ipairs(HEAD) do
-        c.heads[i] = text(f, ns.FIELD_FONT, X + h[2], UI.LIST_Y + 22, h[3])
+        c.heads[i] = text(p, ns.FIELD_FONT, X + h[2], UI.LIST_Y + 22, h[3])
         c.heads[i]:SetText(h[1])
     end
     local W = ns.Widgets
     local rowW = UI.W - 40 - W.SCROLL_W - W.SCROLL_GAP
     c.offset = 0
     for i = 1, UI.ROWS do
-        local r = CreateFrame("Frame", nil, f)
+        local r = CreateFrame("Frame", nil, p)
         r:SetSize(rowW, UI.ROW_H)
-        r:SetPoint("TOPLEFT", f, "TOPLEFT", X, UI.LIST_Y - (i - 1) * UI.ROW_H)
+        r:SetPoint("TOPLEFT", p, "TOPLEFT", X, UI.LIST_Y - (i - 1) * UI.ROW_H)
         r.bg = r:CreateTexture(nil, "BACKGROUND"); r.bg:SetAllPoints()
         ns.stripe(r.bg, i)
         local function col(cx, w)
@@ -409,7 +369,6 @@ local function build()
         r.set:SetScript("OnClick", function() if r.entry then UI.openEdit(r.entry.a) end end)
         r.set:SetScript("OnEnter", function(self) tip(self, { "設定", Rk().isManager() and UI.SET_TIP or UI.ADD_NOTE_NO }) end)
         r.set:SetScript("OnLeave", hideTip)
-        -- GF-060-A2: 清除 is called 移出 (the same: only the 團本管理者's side goes).
         r.clr = ns.Theme.button(r, "移出", 56, ns.BUTTON_H - 4)
         r.clr:SetPoint("LEFT", r, "LEFT", UI.COL.buttons + 62, 0)
         r.clr:SetScript("OnClick", function() if r.entry then UI.pressClear(r.entry.a) end end)
@@ -425,14 +384,99 @@ local function build()
         r:SetScript("OnMouseWheel", function(_, delta) UI.scroll(delta) end)
         c.rows[i] = r
     end
-    c.bar = W.scrollBar(f, UI.ROWS * UI.ROW_H, function(o) c.offset = o; UI.drawRows() end)
-    c.bar:SetPoint("TOPLEFT", f, "TOPLEFT", X + rowW + W.SCROLL_GAP, UI.LIST_Y)
-    c.more = text(f, ns.DISABLED_FONT, X, UI.LIST_Y - UI.ROWS * UI.ROW_H - 4, UI.W - 40)
-    c.none = text(f, ns.LABEL_FONT, X, UI.LIST_Y - 10, UI.W - 40)
-    c.undo = O().textButton(f, "復原", function() UI.pressUndo() end, 80)
-    c.undo:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", X, 12)
-    c.copy = O().textButton(f, "複製名單", function() UI.openCopy() end, 110)
-    c.copy:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", X + 90, 12)
+    c.bar = W.scrollBar(p, UI.ROWS * UI.ROW_H, function(o) c.offset = o; UI.drawRows() end)
+    c.bar:SetPoint("TOPLEFT", p, "TOPLEFT", X + rowW + W.SCROLL_GAP, UI.LIST_Y)
+    c.more = text(p, ns.DISABLED_FONT, X, UI.LIST_Y - UI.ROWS * UI.ROW_H - 4, UI.W - 40)
+    c.none = text(p, ns.LABEL_FONT, X, UI.LIST_Y - 10, UI.W - 40)
+    c.undo = O().textButton(p, "復原", function() UI.pressUndo() end, 80)
+    c.undo:SetPoint("BOTTOMLEFT", p, "BOTTOMLEFT", X, 12)
+    c.copy = O().textButton(p, "複製名單", function() UI.openCopy() end, 110)
+    c.copy:SetPoint("BOTTOMLEFT", p, "BOTTOMLEFT", X + 90, 12)
+end
+
+local function buildStats(f, X, Y)
+    local p = newPage(f, "stats")
+    c.statHead = text(p, ns.DISABLED_FONT, X, Y.stat, UI.W - 40)
+    c.statHead:SetText(UI.STAT_HINT)
+    c.statHint = c.statHead
+    c.allRaids = O().textButton(p, "全部", function() UI.pickRaid(nil) end, 70)
+    c.allRaids:SetPoint("TOPLEFT", p, "TOPLEFT", X, Y.raids)
+    c.allRaids:SetScript("OnEnter", function(self) tip(self, { "全部團本", "名單列出所有人，格子顯示第一座" }) end)
+    c.allRaids:SetScript("OnLeave", hideTip)
+    local bx = X + 70 + 8
+    for _, r in ipairs(RW().raids()) do
+        local b = O().textButton(p, r.name .. " 999 人 ！99", function() UI.pickRaid(r.code) end)
+        b:SetPoint("TOPLEFT", p, "TOPLEFT", bx, Y.raids)
+        b.code = r.code
+        b:SetScript("OnEnter", function(self) UI.raidTip(self) end)
+        b:SetScript("OnLeave", hideTip)
+        c.raidButtons[#c.raidButtons + 1] = b
+        bx = bx + b.gfWidth + 8
+    end
+    c.hours = {}
+    for h = 0, 24, 3 do
+        local fs = text(p, ns.DISABLED_FONT, X + UI.GRID_X + h * 2 * UI.CELL_W - 20, Y.hours, 40)
+        fs:SetJustifyH("CENTER")
+        fs:SetText(tostring(h))
+        c.hours[#c.hours + 1] = fs
+    end
+    c.days = {}
+    for d = 0, 6 do
+        local fs = text(p, ns.LABEL_FONT, X, UI.GRID_Y - d * UI.CELL_H - 3, 50)
+        fs:SetText(RW().WEEKDAY[d])
+        c.days[d] = fs
+        for h = 0, RW().DAY - 1 do
+            local k = d * RW().DAY + h
+            local cell = CreateFrame("Frame", nil, p)
+            cell:SetSize(UI.CELL_W - 1, UI.CELL_H - 1)
+            cell:SetPoint("TOPLEFT", p, "TOPLEFT", X + UI.GRID_X + h * UI.CELL_W, UI.GRID_Y - d * UI.CELL_H)
+            cell.tex = cell:CreateTexture(nil, "ARTWORK"); cell.tex:SetAllPoints()
+            cell.k = k
+            cell:EnableMouse(true)
+            cell:SetScript("OnEnter", function(self) UI.cellTip(self) end)
+            cell:SetScript("OnLeave", hideTip)
+            c.cells[k] = cell
+        end
+    end
+    c.best = text(p, ns.LABEL_FONT, X, Y.best, UI.W - 40, true)
+    -- GF-060-A3: one click to 名單 with the same raid chosen.
+    c.goList = O().textButton(p, "到名單看全部的人", function() UI.goList() end, 300)
+    c.goList:SetPoint("TOPLEFT", p, "TOPLEFT", X, Y.goList)
+    c.raidFilter = text(p, ns.DISABLED_FONT, X + 320, Y.goList - 6, UI.W - X - 340)
+end
+
+local function buildMine(f, X, Y)
+    local p = newPage(f, "mine")
+    c.mineHead = text(p, ns.TITLE_FONT, X, Y.mine, 300)
+    c.mineHead:SetText("我的設定")
+    c.intro = text(p, ns.DISABLED_FONT, X, Y.intro, UI.W - 40, true)
+    if c.intro.SetSpacing then c.intro:SetSpacing(3) end
+    c.editor = buildEditor(p, X, Y.editor, { noGo = true, slotsW = 520,
+        onChange = function(st) say(RW().setMine(st)); UI.draw() end, say = say })
+    -- GF-064-A (D-038 ③): 分享給公會 is on 職工檔案 → 個人設定 (the same
+    -- RaidWish.setShare); here its state and 「個人設定」. 清除我的設定 clears the wish itself: it stays.
+    c.clear = O().textButton(p, "清除我的設定", function() say(RW().clearMine(), "已清除"); UI.draw() end)
+    c.clear:SetPoint("TOPLEFT", p, "TOPLEFT", X + 200, Y.share)
+    if ns.SettingsUI then
+        c.share = ns.SettingsUI.hint(p, function() return ns.SettingsUI.stateText("分享給公會", RW().sharing()) end, "share", f)
+        c.share.text:SetPoint("TOPLEFT", p, "TOPLEFT", X, Y.share - 6)
+        c.share.button:SetPoint("LEFT", c.clear, "RIGHT", 10, 0)
+    end
+end
+
+local function build()
+    local f = ns.popupWindow(UI.WINDOW_NAME, UI.W, UI.H)
+    f:SetPoint("CENTER", 0, 10)
+    movable(f)
+    ns.exclusivePopup(f)
+    if f.TitleText then f.TitleText:SetText(UI.BUTTON_TEXT) end
+    local X, Y = 20, UI.Y
+    c.pages = {}
+    c.tabs = ns.Widgets.subTabs(f, UI.PAGES, X, Y.tabs, function(key) UI.showPage(key) end)
+    buildRank(f)
+    buildList(f, X, Y)
+    buildStats(f, X, Y)
+    buildMine(f, X, Y)
     c.result = text(f, ns.LABEL_FONT, X + 220, 0, 520)
     c.result:ClearAllPoints(); c.result:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", X + 220, 18)
     c.close = O().textButton(f, "關閉", function() f:Hide() end, 96)
@@ -443,21 +487,54 @@ local function build()
 end
 function UI.window() return c.win end
 
-function UI.open()
+-- GF-060-A3: which page opens. UI.open(page) with page = "list" / "stats" /
+-- "mine" opens that one (我的團本意願 asks for "mine"); else the page I was
+-- on this login; else 我的設定 for someone who never filled anything, 名單 for
+-- the rest. UI.page lives for this login only (nothing saved).
+UI.page = nil
+function UI.filledMine()
+    local m = RW().mine()
+    return m.raids ~= "" or #m.slots > 0 or m.noGo == true
+end
+function UI.startPage(want)
+    if want and UI.PAGE_OK[want] then return want end
+    if UI.page and UI.PAGE_OK[UI.page] then return UI.page end
+    return UI.filledMine() and "list" or "mine"
+end
+function UI.showPage(key)
+    if not UI.PAGE_OK[key] then key = "list" end
+    UI.page = key
+    if not c.win then return key end
+    for k, p in pairs(c.pages) do if k == key then p:Show() else p:Hide() end end
+    c.tabs.select(key)
+    UI.draw()
+    return key
+end
+function UI.open(page)
     local f = c.win or build()
     f:Show()
     c.editor.set(RW().mine())
-    UI.draw()
+    UI.showPage(UI.startPage(page))
     return f
 end
-function UI.openMine() return UI.open() end -- 我的設定 is at the top
+function UI.openMine() return UI.open("mine") end
 function UI.toggle()
     if c.win and c.win:IsShown() then c.win:Hide(); return nil end
     return UI.open()
 end
+function UI.goList()
+    c.offset = 0
+    return UI.showPage("list")
+end
 
 function UI.pickRaid(code)
     UI.opts.raid = UI.opts.raid ~= code and code or nil
+    c.offset = 0
+    UI.draw()
+end
+-- The 名單 page's choice: no toggling (picking it again keeps it).
+function UI.setRaid(code)
+    UI.opts.raid = code
     c.offset = 0
     UI.draw()
 end
@@ -581,7 +658,7 @@ function UI.draw()
         rt = UI.ROLE_WORD[p.main] .. (#can > 0 and ("（可支援：" .. table.concat(can, "、") .. "）") or "") .. "　（來自「職責定位」）"
     end
     c.editor.roleText:SetText(rt)
-    c.share.set(RW().sharing())
+    if c.share then c.share.refresh() end
     -- 統計
     local v = RW().view(UI.opts)
     UI.lastView = v
@@ -599,7 +676,12 @@ function UI.draw()
     local best = {}
     for _, run in ipairs(x and x.best or {}) do best[#best + 1] = RW().runText(run) end
     c.best:SetText(x and ((x.raid.name .. "　最多人可以的時段：") .. (#best > 0 and table.concat(best, "、") or "還沒有人填時間")) or "還沒有團本資料")
-    c.raidFilter:SetText(UI.opts.raid and ("名單只看：" .. (d.byCode[UI.opts.raid] and d.byCode[UI.opts.raid].raid.name or "") .. "（按「全部」回來）") or "")
+    local rname = UI.opts.raid and d.byCode[UI.opts.raid] and d.byCode[UI.opts.raid].raid.name or nil
+    c.raidFilter:SetText(rname and ("名單也只看：" .. rname .. "（按「全部」回來）") or "")
+    -- GF-060-A3: 到名單看 (the rows the list will show, with the other filters).
+    c.goList:SetText(rname and string.format("到名單看 %s 的 %d 人", rname, #v.rows) or string.format("到名單看全部 %d 人", #v.rows))
+    c.listRaid.value = UI.opts.raid
+    c.listRaid.refreshText()
     local manager = Rk().isManager()
     c.add:SetEnabled(manager)
     c.addNote:SetText(manager and UI.ADD_NOTE or UI.ADD_NOTE_NO)
@@ -836,13 +918,15 @@ if ns.Help then
     H.TEXT.roster_raidwish = { "團本意願", "每個人想去哪幾座團本、每週什麼時間可以，每座幾人、哪個時段最多人。有裝工具箱的人自己填，團本管理者可以幫沒裝的人設定。" }
     H.TEXT.adv_raidwish = { "我的團本意願", "打開「團本意願」，設定你想去的團本和每週可以的時間（伺服器時間）。" }
     H.TEXT.rw_rank = { "團本管理者", "會長選誰是團本管理者（預設跟龍火護符「誰可以標記別人」一樣，也可以只有會長或某個階級以上），隨時可以改回來。團本管理者可以幫別人設定團本意願，也可以在別人開的團本單上加人。" }
-    H.TEXT.rw_mine = { "我的設定", "勾想去的團本、加每週可以的時段（可以跨午夜，所有團本共用一份），改了馬上存。勾「我不去團本」大家會看到你不去，關掉「分享給公會」就撤回。" }
-    H.TEXT.rw_stats = { "統計", "每座幾人想去：算本人的意願，本人沒填才算管理者的設定，分身只算一次，30 天沒上線的不算。！是本人和管理者設定不一致的人數，格子越深人越多，滑過看是誰。" }
+    H.TEXT.rw_mine = { "我的設定", "勾想去的團本、加每週可以的時段（可以跨午夜，所有團本共用一份），改了馬上存。勾「我不去團本」大家會看到你不去；要不要分享給公會，按「個人設定」去改。" }
+    H.TEXT.rw_stats = { "統計", "每座幾人想去：算本人的意願，本人沒填才算管理者的設定，分身只算一次，30 天沒上線的不算。！是本人和管理者設定不一致的人數，格子越深人越多（滑過看是誰），按「到名單看」直接到名單頁看這些人。" }
     H.TEXT.rw_list = { "名單", "本人意願和管理者設定分開兩欄，誰都不蓋過誰，不一致標！；團本管理者可以按「＋ 加人」從公會名冊選人、按每一列的「設定」「移出」（只動管理者那一欄），「復原」收回這次登入最後 50 筆。「複製名單」把現在列的名字放進框裡，按 Ctrl+C 複製。" }
+    H.TEXT.rw_tabs = { "分頁", "「名單」看大家的意願，團本管理者在這裡加人、移出；「統計」看每座幾人和一週的格子；「我的設定」填自己的。這次登入會記得你上次停在哪一頁，沒填過的人先看到「我的設定」。" }
     H.POPUP[UI.WINDOW_NAME] = "raidwish"
     H.register("raidwish", {
+        { key = "rw_tabs", get = function() return c.tabs and c.tabs.buttons end },
         { key = "rw_rank", get = function() return c.rankLabel and { c.rankLabel, c.rankChoice:IsShown() and c.rankChoice or c.rankLine, c.rankNote } end },
-        { key = "rw_mine", get = function() return c.editor and { c.mineHead, c.editor.boxes, c.share, c.clear } end },
+        { key = "rw_mine", get = function() return c.editor and { c.mineHead, c.editor.boxes, c.share and c.share.text, c.share and c.share.button, c.clear } end },
         { key = "rw_stats", get = function() return c.statHead and { c.statHead, c.allRaids, c.raidButtons, c.best } end },
         { key = "rw_list", get = function() return c.listHead and { c.listHead, c.add, c.heads, c.rows, c.undo, c.copy } end },
     })

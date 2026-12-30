@@ -34,27 +34,29 @@ H.TEXT = {
     prof_main = { "主職責", "選你最常擔任的職責（坦克、治療、輸出），開冒險單時大家照這個找人。" },
     prof_clear = { "清除定位", "把主職責和可支援一起清空（會先問你）。" },
     prof_can = { "可支援", "除了主職責，你也能擔任的職責，可以多選。" },
-    prof_share = { "分享給公會", "勾起來，公會其他人才看得到你的職責。" },
+    prof_share = { "職責定位", "打勾，公會其他人才看得到你的主職責與可支援；職責本身在「角色資料」選。" }, -- GF-064-A: now on 個人設定
+    prof_share_hint = { "分享給公會", "你的職責有沒有分享給公會；要改按「個人設定」。" }, -- GF-064-A
     prof_alts = { "主分身", "按「設定」從公會名冊選你的主要角色；對方按「確認」後公會才看得到。有人說是你的分身時也在這裡確認。" },
-    prof_rec = { "推薦", "你的成交紀錄：成交幾單、和幾個人、收到幾個推薦和不推薦；按「明細」看每一筆、推薦、不推薦或撤回，也可以勾「不參加評價」。跨公會打開時，公會外的成交也算進同一組數字，要雙方的工具箱都記到才算。" }, -- GF-UI-AC, GF-035-G
+    prof_rec = { "推薦", "你的成交紀錄：成交幾單、和幾個人、收到幾個推薦和不推薦；按「明細」看每一筆、推薦、不推薦或撤回，「不參加評價」在「個人設定」改。跨公會打開時，公會外的成交也算進同一組數字，要雙方的工具箱都記到才算。" }, -- GF-UI-AC, GF-035-G
     prof_biz = { "我的業務", "你下的委託和參加的冒險單；點一列直接打開那張單。" },
     prof_needs = { "個人需求", "看你現在缺哪些物品（由物資調度算出）。" },
-    prof_amulet = { "龍火護符", "你的龍火護符狀態（有、沒有、還沒標）；工具箱讀不到時可以自己按「有」或「沒有」。勾「分享給公會」，公會名冊才看得到你的狀態（只在公會內，不上傳網站），取消勾選就撤回。" }, -- GF-061-A
+    prof_amulet = { "龍火護符", "你的龍火護符狀態（有、沒有、還沒標）；工具箱讀不到時可以自己按「有」或「沒有」。旁邊寫著有沒有分享給公會（只在公會內，不上傳網站），要改到「個人設定」。" }, -- GF-061-A, GF-064-A
 
     -- 職工名冊
     roster_update = { "更新", "重新讀一次公會名冊。平常會自動更新，資料不對時再按。" },
     roster_search = { "搜尋", "打名字、職業或專業的字，只列出符合的會友。" },
     roster_skill = { "專業篩選", "勾選專業，只看會這些專業的人；可以複選。" },
     roster_class = { "職業篩選", "勾選職業，只看這些職業；可以複選。" },
-    roster_more = { "更多篩選", "打開後可以勾在線、接單中、有裝工具箱，或填等級（只看這個等級以上），可以同時勾好幾個；按鈕上的數字是開著幾項。龍火護符自己一類，分有、沒有、還沒標，勾了以後右上角的人數就是符合的人數。" }, -- GF-061-A
+    roster_more = { "更多篩選", "打開後可以勾在線、接單中、有裝工具箱，或填等級（只看這個等級以上），可以同時勾好幾個；按鈕上的數字是開著幾項。每種重要道具（現在是龍火護符）各自一類，分有、沒有、還沒標，勾了以後右上角的人數就是符合的人數。" }, -- GF-061-A, GF-065-A
     roster_clear = { "清除", "把上面的篩選全部清掉，回到完整名冊。" },
     roster_census = { "職責人數", "公會裡坦克、治療、輸出各有幾人；點圖示只看那個職責，再點一次取消。" },
     roster_head = { "欄位名稱", "點欄位名稱依那一欄排序，再點一次反過來排。" },
-    roster_list = { "會友清單", "滑鼠移上去看詳細資料和龍火護符；點選或按右鍵可以密語、邀請、看配方，也可以把龍火護符標成有、沒有或清除（標錯了在同一個選單按「復原」），會長還能在右鍵選單設定誰可以標記別人。等級旁的護符圖示表示有龍火護符，分享自己的狀態到個人頁面設定。" }, -- GF-061-A
+    roster_list = { "會友清單", "滑鼠移上去看詳細資料和重要道具（像龍火護符）的狀態；點選或按右鍵可以密語、邀請、看配方，也可以把重要道具標成有、沒有或清除（標錯了在同一個選單按「復原」），會長還能在右鍵選單設定誰可以標記別人。要一次看全公會誰有，按下方的「重要道具」；分享自己的狀態到個人頁面設定。" }, -- GF-061-A, GF-065-A
     roster_bar = { "對選到的人", "選了一位會友後，這裡列出可以對他做的事。" },
     roster_invite = { "邀請", "邀請新人加入公會（要有公會的邀請權限）。" },
     roster_info = { "公會", "看公會訊息與公會資訊；有權限的人可以修改。" },
     roster_levels = { "等級統計", "各等級有幾個角色、幾個在線，分身也各算一個。點一列，名冊只看那個等級。" }, -- GF-052-A
+    roster_keyitems = { "重要道具", "打開一頁看全公會誰有某樣重要道具（像龍火護符）：有、沒有、還沒標各幾人，有權限的人可以直接標記。" }, -- GF-065-A
     ls_rows = { "各等級人數", "點一列，名冊只看那個等級；再點一次或按「取消篩選」回到全部。" }, -- GF-052-A
 
     -- 委託業務｜製作委託
@@ -79,7 +81,7 @@ H.TEXT = {
     recipes_fee = { "工錢", "依工錢篩選，例如只看免費的。" },
     recipes_slot = { "部位", "只看做出來的東西是這個部位的配方，例如手部、胸部。選回「全部」就不篩。" }, -- GF-040-A
     recipes_stat = { "屬性", "只看做出來的東西有這個屬性的配方，例如敏捷、耐力；和部位可以一起選。有些物品資料要等遊戲載入，過一下會自己補上。" }, -- GF-040-A
-    recipes_crafter = { "工匠", "只看某位工匠會做的配方；接單中（前面有錘子）和在線的排前面，人多時用滾輪捲動，或在搜尋打名字比較快。選了再按「下單」會直接指定他。" },
+    recipes_crafter = { "工匠", "只看某位工匠會做的配方；接單中（前面有錘子）和在線的排前面，人多時用滾輪捲動，或在搜尋打名字比較快。選了再按「下單」會直接指定他；從個人頁面或名冊「看配方」點過來只帶這一次，清單上方「只看工匠」旁的「清除」看全部。" }, -- GF-066-A
     recipes_listAll = { "列出：有人會做／全部", "預設只列公會裡有人會做的配方；選「全部」也列出還沒人登記的配方和職業服務，一樣可以下不指定的公會單。搜尋一律找全部（沒人登記的排後面），也可以把物品拖到搜尋框，或在搜尋框貼物品、配方連結。" }, -- GF-044-A
     recipes_list = { "配方清單", "公會裡有人會做的配方、第一位會做的人（等 N 人＝共幾人）、工錢；滑鼠移上去在視窗旁邊看配方的基本說明，點一列在右邊看細節，按右鍵可以加入或移出最愛。按列上的「下單」直接下單（在搜尋按 Enter＝第一列下單）。" },
     recipes_detail = { "細節", "點左邊一列，這裡顯示那個配方的材料（背包有幾個）、遊戲的說明；滑鼠移到成品或材料的圖示上看物品說明。" },
@@ -112,23 +114,20 @@ H.TEXT = {
     supply_search = { "搜尋", "打物品名或職工名，只列出符合的。" },
     supply_kind = { "種類", "只看徵求、供應或臨時黑箱存貨。" },
     supply_scope = { "範圍", "只看你缺的、你可能有多的，或和你有關的。" },
+    supply_holder = { "保管人", "種類選臨時黑箱時，範圍這一格會換成保管人：只看某一位保管人身上的、只看在線的保管人，或只看公會倉庫。" }, -- GF-063-A
     supply_group = { "收集組", "只看某一組收集規則（例如某個任務線）要的物品。關掉「自動集料」也能用；按鈕灰的時候是公會還沒有啟用的收集規則。" },
     supply_class = { "類別", "只看某些種類的物品，可以複選。" },
     supply_slot = { "部位", "只看這個部位的裝備，材料、藥水這類不是穿戴的東西會先不列。選回「全部」就都回來。" }, -- GF-040-A
     supply_stat = { "屬性", "只看有這個屬性的裝備，例如敏捷、耐力；和部位可以一起選。有些物品資料要等遊戲載入，過一下會自己補上。" }, -- GF-040-A
     supply_detail_contact = { "聯絡", "密語這一位；臨時黑箱那一列會先讓你選要找哪位保管人。" },
     supply_detail_ask = { "申領", "向臨時黑箱的保管人申請這個物品（和臨時黑箱頁的「申領」一樣），按鈕灰的時候滑鼠移上去會寫原因。送出後到「臨時黑箱」的「申領」看進度，還沒交付前可以按「取消」。" },
+    supply_detail_note = { "備註", "你自己保管的臨時黑箱那一列才有：幫這個物品寫備註（例如收費、用途），會友在看板和細項看得到；可以儲存、清除或取消。" }, -- GF-063-A
     supply_list = { "物品清單", "每一列寫出誰徵求、誰供應、臨時黑箱有幾個可申領、交易條件；點一列會在工具箱右邊開「細項」小視窗，列出每一位和「聯絡」，你自己的刊登可以在那裡修改、續期或結束；臨時黑箱那一列下面會寫出保管人寫的備註、可申領幾個、誰保管。" },
     supply_detail = { "誰有誰要", "選到的物品有哪些職工徵求或供應、在不在線；你自己的刊登可以在這裡修改、續期或結束。" },
     -- 物資調度｜臨時黑箱
-    bank_views = { "臨時黑箱分頁", "庫存看臨時黑箱裡有什麼；申領處理領取申請；保管人與分享設定管理誰保管；公會銀行看存款與進出。公會倉庫的物品也列在庫存裡。" },
-    bank_search = { "搜尋", "打物品名，只列出符合的。" },
-    bank_class = { "分類", "只看某一類物品。" },
-    bank_holder = { "保管人", "只看某一位保管人身上的東西。" },
-    bank_online = { "只看在線", "只看現在在線上的保管人，比較快拿得到。" },
-    bank_stock = { "庫存清單", "臨時黑箱裡的物品；每列右邊「聯絡」找保管人，「申領」填單請保管人給你。" },
-    bank_vault = { "公會倉庫", "看公會倉庫每一頁有沒有人看過、多久前看到；會長可以關掉某一頁不分享。" }, -- GF-045-A
-    vault_list = { "公會倉庫的分頁", "有人在遊戲裡打開公會倉庫，這裡就會更新。要拿東西自己去公會倉庫領，額度看階級。" },
+    bank_views = { "臨時黑箱分頁", "申領處理領取申請；保管人與分享設定管理誰保管；公會倉庫看遊戲的公會倉庫每一頁有沒有人看過。存貨在調貨看板（種類選臨時黑箱），公會銀行的存款在「公會銀行」頁。" }, -- GF-063-A
+    bank_toboard = { "到調貨看板", "臨時黑箱的存貨、聯絡和申領都在調貨看板：按這顆打開調貨看板，種類已經選好臨時黑箱。" }, -- GF-063-A
+    vault_list = { "公會倉庫的分頁", "有人在遊戲裡打開公會倉庫，這裡就會更新；物品列在調貨看板（種類選臨時黑箱，保管人選公會倉庫）。要拿東西自己去公會倉庫領，額度看階級。" },
     vault_switch = { "停止分享、恢復分享", "只有會長能按。停止後，會友那邊這一頁的物品會清掉；恢復後要有人再打開公會倉庫才會出現。" },
     bank_todo = { "要我處理的", "別人申領你保管的東西，在這裡同意或拒絕；已核准、還沒交付的可以按「退回」並寫原因，預留的數量會放回去。" },
     bank_mine = { "我的申領", "你送出的申領和目前的狀態；保管人按了已交付但你沒拿到，可以按「沒收到」請他再交付。按「已收到」以後就不能退了。" },
@@ -151,7 +150,7 @@ H.TEXT = {
     gb_warn = { "清除提醒", "明細快滿 " .. bankMax() .. "時，這裡和業務通知會提醒哪個月的明細會先變成每月合計（每月最多一次）；要留明細請先匯出。" },
 
     -- GF-049-A
-    gt_open = { "感謝名單", "打開捐款感謝名單：誰的公會捐款累積達到門檻。" },
+    gt_open = { "公會銀行分頁", "存款與紀錄看公會銀行的存款與進出；感謝名單看誰的公會捐款累積達到門檻。" }, -- GF-063-A (was the 感謝名單 button)
     gt_list = { "感謝名單", "只算存入公會銀行的金幣，依達成日期排，不寫實際金額。只認得名字，改名後會當成另一個人重新算。" },
     gt_me = { "不要列出我", "按了以後，會友的名單上也不會有你；同一個按鈕可以隨時改回。每個角色各按各的。" },
     gt_hide = { "隱藏、恢復", "只有會長看得到，用來拿掉算錯的一筆。會友那邊也會跟著不顯示，按「恢復」就會回來。" },
@@ -214,7 +213,7 @@ H.TEXT = {
 
     -- 業務通知（清單）
     notify_read = { "全部已讀", "把所有通知標成已讀，數字會歸零。" },
-    notify_setup = { "設定", "選哪些事要通知你、要不要在聊天框也說一聲。" },
+    notify_setup = { "設定", "打開職工檔案的「個人設定」，在「通知」那一區選哪些事要通知你、要不要在聊天框也說一聲。" }, -- GF-064-A
     notify_rows = { "通知", "每一則通知；點一下打開那張單，右邊是可以直接做的事。" },
 
     -- 事務設定｜同步與診斷
@@ -227,7 +226,8 @@ H.TEXT = {
     set_clear = { "清除結案", "刪掉你已經結束（成交或取消）的委託紀錄；進行中的委託不會動。按下去會先問你。" },
     set_test = { "測試", "打開測試模式，可以自己下單給自己試用；關掉時會刪掉測試單。" },
     set_report = { "問題回報", "工具箱有問題時按這裡：拿到回報處的連結（按 Ctrl+C 複製），再附這一頁和問題畫面的截圖。" },
-    set_location = { "分享位置", "讓公會看到你在哪個區域；關掉就不分享。" },
+    set_location = { "所在地區", "打勾，在線時讓公會看到你在哪個地區（不含座標），也用在職業服務；這台電腦所有角色共用。原本在同步與診斷的「分享位置」就是這個。" }, -- GF-064-A: now on 個人設定
+    set_personal = { "外觀與分享位置", "你現在用的外觀和有沒有分享位置；要改按「個人設定」。" }, -- GF-064-A
 
     -- 0.16.54 跨公會（測試中）: every widget below shows only while the switch is on.
     orders_xg = { "跨公會篩選", "跨公會打開時才有：勾同公會、其他公會、沒有公會，列出那些人的委託；黑名單的人要勾「顯示黑名單」才列出。公會外的列在名字上面有來源小字，「轉述，未經本人確認」的單不能接，按「上線通知」等他本人上線。" },
@@ -288,7 +288,7 @@ H.register("character", {
     { key = "prof_main", get = function() local c = ns.ProfileUI.controls; return { c.mainLabel, roles(c.main) } end },
     { key = "prof_clear", get = function() return ns.ProfileUI.controls.unset end },
     { key = "prof_can", get = function() local c = ns.ProfileUI.controls; return { c.canLabel, roles(c.can) } end },
-    { key = "prof_share", get = function() return withLabel(ns.ProfileUI.controls.share) end },
+    { key = "prof_share_hint", get = function() local h = ns.ProfileUI.controls.shareHint; return h and { h.text, h.button } end }, -- GF-064-A
     { key = "prof_alts", get = function() local c = ns.ProfileUI.controls; return { c.altLabel, c.altText, c.altSet } end },
     { key = "prof_rec", get = function() local c = ns.ProfileUI.controls; return { c.recLabel, c.recText, c.recOpen } end }, -- GF-UI-AC
     { key = "prof_biz", get = function()
@@ -298,7 +298,7 @@ H.register("character", {
     { key = "prof_needs", get = function() local c = ns.ProfileUI.controls; return { c.needsHead, c.needsButton } end },
     { key = "prof_amulet", get = function() -- GF-061-A
         local c = ns.ProfileUI.controls
-        return c.amuletLabel and { c.amuletLabel, c.amuletText, c.amuletMarks.y, c.amuletMarks.n, withLabel(c.amuletShare) }
+        return c.amuletLabel and { c.amuletLabel, c.amuletText, c.amuletMarks.y, c.amuletMarks.n, c.amuletShare }
     end },
 })
 
@@ -323,6 +323,7 @@ H.register("roster", {
     { key = "roster_invite", get = function() return ns.UI.inviteButton end },
     { key = "roster_info", get = function() return ns.UI.infoButton end },
     { key = "roster_levels", get = function() return ns.UI.levelStatsButton end }, -- GF-052-A
+    { key = "roster_keyitems", get = function() return ns.UI.keyItemsButton end }, -- GF-065-A
 })
 
 -- GF-052-A: 等級統計 (LevelStats loads after this file: its window's name as written there).
@@ -481,6 +482,7 @@ H.register("supply", {
     { key = "supply_search", get = function() return { ns.SupplyUI.searchLabel, ns.SupplyUI.searchBox } end },
     { key = "supply_kind", get = function() return { ns.SupplyUI.kindLabel, ns.SupplyUI.kindDrop } end },
     { key = "supply_scope", get = function() return { ns.SupplyUI.scopeLabel, ns.SupplyUI.scopeDrop } end },
+    { key = "supply_holder", get = function() return { ns.SupplyUI.holderLabel, ns.SupplyUI.holderDrop } end }, -- GF-063-A
     { key = "supply_group", get = function() return { ns.SupplyUI.groupLabel, ns.SupplyUI.groupButton } end },
     { key = "supply_class", get = function() return { ns.SupplyUI.classLabel, ns.SupplyUI.classButton } end },
     { key = "supply_slot", get = function() return { ns.SupplyUI.slotLabel, ns.SupplyUI.slotChoice } end }, -- GF-040-A
@@ -506,21 +508,13 @@ end
 H.register("supplydetail", {
     { key = "supply_detail_contact", get = function() return detailButtons("contact") end },
     { key = "supply_detail_ask", get = function() return detailButtons("ask") end },
+    { key = "supply_detail_note", get = function() return detailButtons("noteBtn") end }, -- GF-063-A
 })
 
 local function bankC() return ns.BankUI.controls end
 H.register("bank", {
     { key = "bank_views", get = function() return bankC().views.buttons end },
-    -- 庫存
-    { key = "bank_search", get = function() local c = bankC(); return { c.searchLabel, c.search } end },
-    { key = "bank_class", get = function() local c = bankC(); return { c.classLabel, c.classDrop } end },
-    { key = "bank_holder", get = function() local c = bankC(); return { c.holderLabel, c.holderDrop } end },
-    { key = "bank_online", get = function() return withLabel(bankC().online) end },
-    { key = "bank_stock", area = function()
-        local U = ns.BankUI
-        return bankC().stockView, U.X, U.Y.stockHead, U.STOCK_W, U.Y.stockHead - U.Y.stockRows + U.STOCK_ROWS * U.STOCK_ROW_H
-    end },
-    { key = "bank_vault", get = function() return bankC().vault end }, -- GF-045-A
+    -- 公會倉庫 (GF-063-A: 庫存 is gone; its parts are on 調貨看板)
     { key = "vault_list", get = function() return ns.GuildStockUI.c.heads end },
     { key = "vault_switch", get = function() return ns.GuildStockUI.c.switches end },
     -- 申領
@@ -528,6 +522,7 @@ H.register("bank", {
         local U = ns.BankUI
         return bankC().requestsView, U.X, U.REQ_Y.todoHead, U.STOCK_W, U.REQ_Y.todoHead - U.REQ_Y.todoRows + U.REQ_ROWS * U.REQ_ROW_H
     end },
+    { key = "bank_toboard", get = function() local c = bankC(); return { c.boardHint, c.toBoard } end }, -- GF-063-A
     { key = "bank_mine", area = function()
         local U = ns.BankUI
         return bankC().requestsView, U.X, U.REQ_Y.mineHead, U.STOCK_W, U.REQ_Y.mineHead - U.REQ_Y.mineRows + U.REQ_ROWS * U.REQ_ROW_H
@@ -543,7 +538,13 @@ H.register("bank", {
     { key = "bank_officers", get = function() local c = bankC(); return { c.officerHead, c.officerAdd, c.officerRows } end },
     { key = "bank_scope", get = function() local c = bankC(); return { c.scopeHead, c.scopeLabel, c.scope } end },
     { key = "bank_share", get = function() return withLabel(bankC().share) end },
-    -- 公會銀行 (GuildBankUI's view)
+})
+
+-- GF-063-A (D-038 補充①): 公會銀行 is a page of its own (GuildBankUI.PAGE_ID);
+-- its words moved here from 臨時黑箱's list.
+H.register("guildbank", {
+    { key = "gt_open", get = function() return ns.GuildBankUI.pg.strip and ns.GuildBankUI.pg.strip.buttons end },
+    -- 存款與紀錄 (GuildBankUI's view)
     { key = "gb_money", get = function() local c = ns.GuildBankUI.c; return { c.moneyLabel, c.money } end },
     { key = "gb_sums", get = function() local c = ns.GuildBankUI.c; return { c.sum7, c.sum30 } end },
     { key = "gb_filter", get = function() return ns.GuildBankUI.c.filters end },
@@ -551,7 +552,6 @@ H.register("bank", {
     { key = "gb_list", get = function() local c = ns.GuildBankUI.c; return { c.heads, c.rows } end },
     { key = "gb_month", get = function() local c = ns.GuildBankUI.c; return { c.monthLabel, c.monthDrop } end }, -- GF-018-E
     { key = "gb_export", get = function() return ns.GuildBankUI.c.export end },
-    { key = "gt_open", get = function() return ns.GuildBankUI.c.thanks end }, -- GF-049-A
     { key = "gt_list", get = function() local c = ns.GuildThanksUI.c; return { c.heads, c.rows } end },
     { key = "gt_me", get = function() return ns.GuildThanksUI.c.me end },
     { key = "gt_hide", get = function() return ns.GuildThanksUI.c.hides end },
@@ -740,7 +740,7 @@ H.POPUP[ns.Diag.WINDOW_NAME] = "settings"
 local function diag() return popup(ns.Diag.WINDOW_NAME) end
 H.register("settings", {
     { key = "set_state", get = function() return diag().state end },
-    { key = "set_location", get = function() return withLabel(ns.Diag.locationCheck) end },
+    { key = "set_personal", get = function() local h = ns.Diag.themeHint; return h and { h.text, h.button } end }, -- GF-064-A
     { key = "set_body", get = function() return diag().scroll end },
     { key = "set_export", get = function() return { diag().exportLabel, ns.Diag.exportTSVButton, ns.Diag.exportJSONButton } end },
     { key = "set_refresh", get = function() return ns.Diag.refreshButton end },
@@ -775,4 +775,75 @@ H.register("crossguild", {
     { key = "xg_recipes", get = function() local p = xgPanel(); return p and withLabel(p.recipes) end },
     { key = "xg_relay", get = function() local p = xgPanel(); return p and withLabel(p.relay) end },
     { key = "xg_black", get = function() local p = xgPanel(); return p and p.blackButton end },
+})
+
+---------------------------------------------------------------------------
+-- GF-065-A: 重要道具 (KeyItemsUI loads after this file: its window's name as written there).
+---------------------------------------------------------------------------
+
+H.POPUP["GreenFangToolkit_KeyItems"] = "keyitems"
+H.TEXT.ki_item = { "道具", "選要看哪一樣重要道具；現在只有龍火護符，以後加了別的會出現在這裡。" }
+H.TEXT.ki_counts = { "人數", "有、沒有、還沒標各幾人（任務做完但身上沒有的算沒有），點一個只看那些人，再點一次看全部。預設只算最高等級，勾「全部等級」看每個人。" }
+H.TEXT.ki_rank = { "誰可以標記別人", "目前誰可以幫別人標記；會長按右邊的鈕可以改，和名冊右鍵選單是同一個設定。" }
+H.TEXT.ki_search = { "搜尋", "打名字只列出符合的人；勾「只看在線」只看現在在線的。" }
+H.TEXT.ki_list = { "名單", "每個人的狀態和從哪裡知道（本人回報或某某標記）；有權限的人按「有」「沒有」「清除」一下就標好，不用確認。灰色的按鈕是你不能改的，滑鼠移上去和名單下面那行會寫原因。" }
+H.TEXT.ki_undo = { "復原", "收回你這次登入最後一個標記，可以連按。分享自己的狀態到個人頁面設定。" }
+local function ki() return ns.KeyItemsUI and ns.KeyItemsUI.c or {} end
+H.register("keyitems", {
+    { key = "ki_item", get = function() local c = ki(); return c.item and { c.itemLabel, c.item } end },
+    { key = "ki_counts", get = function()
+        local c = ki()
+        if not c.counts then return nil end
+        local out = { withLabel(c.allLevels), c.scope }
+        for _, b in pairs(c.counts) do out[#out + 1] = b end
+        return out
+    end },
+    { key = "ki_rank", get = function() local c = ki(); return c.rankText and { c.rankText, c.rank and c.rank:IsShown() and c.rank or nil } end },
+    { key = "ki_search", get = function() local c = ki(); return c.search and { c.search, withLabel(c.online) } end },
+    { key = "ki_list", get = function() local c = ki(); return c.rows and c.rows[1] and { c.rows, c.why } end },
+    { key = "ki_undo", get = function() local c = ki(); return c.undo and { c.undo, c.hint } end },
+})
+
+---------------------------------------------------------------------------
+-- GF-064-A (D-038 ③④): 職工檔案 → 個人設定 (SettingsUI). prof_share and
+-- set_location moved here with their switches.
+---------------------------------------------------------------------------
+
+H.TEXT.my_amulet = { "龍火護符", "打勾，公會名冊才看得到你的龍火護符有或沒有（只在公會內）；取消就撤回。" }
+H.TEXT.my_raid = { "團本意願", "打勾，公會看得到你想去的團本與時段；取消就撤回，大家看到「沒分享」。想去哪些、哪些時段在團本意願視窗填。" }
+H.TEXT.my_rec = { "參加評價", "打勾才記成交紀錄、可以推薦與被推薦；不打勾就是「不參加評價」，你給過的推薦一起收回。" }
+H.TEXT.my_theme = { "外觀", "工具箱的名稱和配色，只記這隻角色；「自動」依公會。配色要按「重新載入介面」才會全部換好。" }
+H.TEXT.my_other = { "在其他頁設定的", "要一邊看內容一邊設的（團本時段、我的服務、調貨所、保管公產、感謝名單、跨公會），這裡只寫現在的狀態，按「去設定」打開那一頁。" }
+H.TEXT.my_notify = { "通知", "選哪些事要通知你、要不要在聊天框也說一聲（小鈴鐺的「設定」也打開這裡）。這些開關所有角色共用，職工單配對的三項只記這隻角色。" }
+ns.Themes.register(H.TEXT.my_other)
+
+local function myRow(key)
+    local SU = ns.SettingsUI
+    local r = SU and SU.controls.share[key]
+    return r and { withLabel(r.box), r.desc, r.scope }
+end
+H.register("mysettings", {
+    { key = "prof_share", get = function() return myRow("prof") end },
+    { key = "my_amulet", get = function() return myRow("amulet") end },
+    { key = "my_raid", get = function() return myRow("raid") end },
+    { key = "set_location", get = function() return myRow("where") end },
+    { key = "my_rec", get = function() return myRow("rec") end },
+    { key = "my_theme", get = function()
+        local c = ns.SettingsUI and ns.SettingsUI.controls
+        return c and c.themeButtons and { c.themeButtons, c.themeScope, c.reload, c.reloadNote }
+    end },
+    { key = "my_other", get = function()
+        local c = ns.SettingsUI and ns.SettingsUI.controls
+        if not c then return nil end
+        local out = {}
+        for _, r in ipairs(c.other) do out[#out + 1] = { r.name, r.state, r.go } end
+        return out
+    end },
+    { key = "my_notify", get = function()
+        local c = ns.SettingsUI and ns.SettingsUI.controls
+        if not (c and c.notify) then return nil end
+        local out = { c.notifyNote }
+        for _, b in ipairs(c.notify) do out[#out + 1] = { b, b.text } end
+        return out
+    end },
 })

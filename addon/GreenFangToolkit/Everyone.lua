@@ -692,6 +692,7 @@ function EV.openCard()
     if not EV.enabled() then return nil end
     if not cardWin then
         local w = ns.popupWindow(EV.CARD_WINDOW, 520, 380)
+        ns.Widgets.draggable(w) -- GF-066-A: drag it; back in place when opened again
         w:SetPoint("CENTER", UIParent, "CENTER", 0, 40)
         w.TitleText:SetText("我的名片")
         local Y = -44

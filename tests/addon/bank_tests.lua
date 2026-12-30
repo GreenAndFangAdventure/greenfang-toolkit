@@ -311,8 +311,11 @@ return function(T)
         eq(c.rows[1].revoke.disabled, true, "撤銷 off")
         eq(ns.Theme.hoverable(c.appoint), false, "never lights")
         -- GF-012-B: the stock list replaced 「庫存：第二階段才有」; with no snapshot yet it says why.
-        eq(c.stock.kind, "empty", "stock state")
-        eq(c.stock.text:GetText(), "保管人還沒分享庫存", "GF-012-B: why the stock list is empty")
+        -- GF-063-A: the stock is listed on 調貨看板 (種類＝黑箱); it says why it is empty there.
+        local S = ns.SupplyUI
+        F.open("supply"); S.setTab("guild"); S.setKind("stock")
+        eq(select(2, S.stockEmpty()), "保管人還沒分享庫存", "GF-012-B: why the stock is empty")
+        F.open("bank")
         eq(c.scopeState.text:GetText(), "你不是保管人", "no scope for a member")
         ok(c.role:GetText():find("職工", 1, true), "role (GF-UI-K: 成員 = 職工)")
     end))
@@ -349,7 +352,10 @@ return function(T)
         UI.scroll(20)
         eq(c.offset, 0, "back to the top")
         eq(#c.rows, UI.ROWS, "no new rows")
-        eq(c.stock.text:GetText(), UI.STOCK_EMPTY.nobody[1], "GF-012-B: made-up custodians not in the roster are nobody")
+        -- GF-063-A: said on 調貨看板 (種類＝黑箱), where the stock is listed now.
+        local S = ns.SupplyUI
+        ns.Framework.open("supply"); S.setTab("guild"); S.setKind("stock")
+        eq(select(2, S.stockEmpty()), UI.STOCK_EMPTY.nobody[1], "GF-012-B: made-up custodians not in the roster are nobody")
     end))
 
     test("GF-012 page: the master's buttons work; a custodian sees the scope boxes", done(function()

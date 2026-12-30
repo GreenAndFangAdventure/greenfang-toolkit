@@ -3,8 +3,9 @@
 -- and its small list. The list is a menu-level frame: the X, ESC and a click
 -- outside close it. A row opens its target (Notify.open); its buttons are the
 -- module's actions. Nothing is added to the minimap. The switches (one per
--- module, and the chat line) sit in the same list under 設定, and
--- NotifyUI.buildSettings(parent) can draw them on a 事務設定 page later.
+-- module, and the chat line) are drawn by NotifyUI.buildSettings(parent) on
+-- 職工檔案 → 個人設定 (GF-064-A, D-038 ④); the list's 「設定」 opens that page
+-- at its 通知 part (SettingsUI.open("notify")).
 --
 -- The window is built by Framework.lua when it first opens; the bell is put on
 -- it right after (Framework.open is wrapped, nothing in Framework.lua changes).
@@ -56,7 +57,7 @@ function UI.rowLook(unread)
 end
 
 local button, list
-local state = { offset = 0, items = {}, settings = false }
+local state = { offset = 0, items = {} }
 
 local function label(parent, text, font)
     local fs = parent:CreateFontString(nil, "ARTWORK", font or ns.LABEL_FONT)
@@ -223,8 +224,10 @@ UI.settingsRows = settingsRows -- GF-059-A: for the tests
 -- GF-014-04: 14 switches: the rows close up (36 px down to 30) so they stay
 -- inside the list (UI.ROWS * UI.ROW_H + 76 high).
 UI.SETTING_STEP, UI.SETTING_MIN = 36, 30
-function UI.settingStep(n)
-    local room = UI.ROWS * UI.ROW_H + 76 + UI.TOP - 16
+UI.SETTING_ROOM = UI.ROWS * UI.ROW_H + 76 + UI.TOP - 16
+-- room: the height the switches may take (GF-064-A: the page passes its own).
+function UI.settingStep(n, room)
+    room = room or UI.SETTING_ROOM
     return math.max(UI.SETTING_MIN, math.min(UI.SETTING_STEP, math.floor(room / math.max(1, n))))
 end
 
@@ -232,9 +235,9 @@ end
 -- (the second starts at a main row, never between a module and its sub rows).
 -- Returns { [i] = { col = 0/1, line = 0.. } }, the step, the column width.
 UI.SETTING_COL_W = math.floor((UI.W - 16) / 2)
-function UI.settingLayout(rows)
+function UI.settingLayout(rows, room, colW)
     local n = #rows
-    local room = UI.ROWS * UI.ROW_H + 76 + UI.TOP - 16
+    room = room or UI.SETTING_ROOM
     local split = n + 1
     if math.floor(room / math.max(1, n)) < UI.SETTING_MIN then
         split = math.floor((n + 1) / 2) + 1
@@ -244,14 +247,16 @@ function UI.settingLayout(rows)
     for i = 1, n do
         if i < split then out[i] = { col = 0, line = i - 1 } else out[i] = { col = 1, line = i - split } end
     end
-    return out, UI.settingStep(math.max(split - 1, n - split + 1)), split <= n and UI.SETTING_COL_W or UI.W
+    return out, UI.settingStep(math.max(split - 1, n - split + 1), room), split <= n and (colW or UI.SETTING_COL_W) or UI.W
 end
 
-function UI.buildSettings(parent, x, y)
+-- opts (GF-064-A): { room = height, colW = column width } of the page drawing them.
+function UI.buildSettings(parent, x, y, opts)
+    opts = opts or {}
     local boxes = {}
     local sync
     local rows = settingsRows()
-    local layout, step, colW = UI.settingLayout(rows)
+    local layout, step, colW = UI.settingLayout(rows, opts.room, opts.colW)
     for i, m in ipairs(rows) do
         local c = Th.checkBox(parent, 28)
         local at = layout[i]
@@ -295,7 +300,11 @@ local function build()
     f.readAll:SetScript("OnClick", function() N.markAllRead(); UI.draw() end)
     f.setup = Th.button(f, "設定", ns.labelWidth("設定") + 24, 28)
     f.setup:SetPoint("RIGHT", f.readAll, "LEFT", -8, 0)
-    f.setup:SetScript("OnClick", function() state.settings = not state.settings; UI.draw() end)
+    -- GF-064-A (D-038 ④): the switches live on 職工檔案 → 個人設定 → 通知.
+    f.setup:SetScript("OnClick", function()
+        f:Hide()
+        if ns.SettingsUI then ns.SettingsUI.open("notify") end
+    end)
     f.empty = label(f, "", ns.LABEL_FONT)
     f.empty:SetPoint("TOPLEFT", f, "TOPLEFT", 16, UI.TOP - 8)
     f.more = label(f, "", ns.LABEL_FONT)
@@ -303,13 +312,8 @@ local function build()
     f.rows = {}
     f.bar = ns.Widgets.scrollBar(f, UI.ROWS * UI.ROW_H, function(o) state.offset = o; UI.draw() end)
     f.bar:SetPoint("TOPLEFT", f, "TOPLEFT", 12 + UI.ROW_W + ns.Widgets.SCROLL_GAP, UI.TOP)
-    f.settings = CreateFrame("Frame", nil, f)
-    f.settings:SetAllPoints(f)
-    f.settings.boxes, f.settings.sync = UI.buildSettings(f.settings, 16, UI.TOP)
-    f.settings:Hide()
     if f.EnableMouseWheel then f:EnableMouseWheel(true) end
     f:SetScript("OnMouseWheel", function(_, delta) UI.scroll(delta) end)
-    f:SetScript("OnHide", function() state.settings = false end)
     f:Hide()
     ns.escRegister(f, ns.ESC_LEVEL.grid)
     list = f
@@ -324,18 +328,6 @@ end
 function UI.draw()
     UI.updateButton()
     if not (list and list:IsShown()) then return end
-    if state.settings then
-        for _, r in ipairs(list.rows) do r:Hide() end
-        list.empty:SetText("")
-        list.more:SetText("")
-        list.bar:Hide()
-        list.settings:Show()
-        list.settings.sync()
-        Th.setSelected(list.setup, true)
-        W.setEnabled(list.readAll, false)
-        return
-    end
-    list.settings:Hide()
     Th.setSelected(list.setup, false)
     state.items = N.list()
     state.offset = math.max(0, math.min(state.offset, math.max(0, #state.items - UI.ROWS)))
@@ -385,7 +377,7 @@ function UI.open()
     f:ClearAllPoints()
     if button and button:IsShown() then f:SetPoint("TOPRIGHT", button, "BOTTOMRIGHT", 0, -4)
     else f:SetPoint("CENTER", UIParent, "CENTER", 0, 0) end
-    state.offset, state.settings = 0, false
+    state.offset = 0
     f:Show()
     UI.draw()
     return f

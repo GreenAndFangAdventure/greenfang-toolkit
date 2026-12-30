@@ -205,7 +205,7 @@ return function(T)
             arch[i] = line(i % 4 == 0 and "w" or "d", "會員" .. (i % 1000 + 1), 0.5 + (i % 7) / 5, t - 400 * DAY + i * 800)
         end
         local ns = login({ roster = roster, arch = arch, wait = 45 })
-        local GB, TH, UI = ns.GuildBank, ns.GuildThanks, ns.BankUI
+        local GB, TH, UI = ns.GuildBank, ns.GuildThanks, ns.GuildBankUI -- GF-063-A: the page 公會銀行
         eq((GB.archiveCount(GB.guildData())), 40000, "a full archive")
         while TH.running() do wow.advance(0.02) end
         TH.resetCache()
@@ -241,7 +241,7 @@ return function(T)
         ok(worst < 0.25, "no long frame: " .. worst)
         -- Opening the page only draws.
         local lines1 = TH.stats.lines
-        ns.Framework.open("bank")
+        ns.Framework.open("guildbank")
         c0 = os.clock()
         UI.setView("guildthanks")
         local open = os.clock() - c0
@@ -485,7 +485,8 @@ return function(T)
         eq(#notes(ns), 2, "one more")
         ok(table.concat(notes(ns), "|"):find("感謝你！你的公會捐款累積達到 10 金", 1, true), "mine is said to me")
         eq(ns.Notify.go(ns.Notify.list()[1].target), "focused", "a click")
-        eq(ns.BankUI.controls.view, "guildthanks", "opens the 感謝名單 page")
+        eq(ns.Framework.current(), "guildbank", "opens the page 公會銀行 (GF-063-A)")
+        eq(ns.GuildBankUI.currentView(), "guildthanks", "on 感謝名單")
         local at = wow.state.now
         local db = wow.logout().GreenFangToolkitDB
         local ns2 = login({ saved = { GreenFangToolkitDB = db }, now = at })
@@ -542,10 +543,15 @@ return function(T)
         wow.reset()
         local t = T0()
         local ns = login({ log = { line("d", "測試甲", 40, t - DAY) } })
-        ns.Framework.open("bank"); ns.BankUI.setView("guildbank")
-        press(ns.GuildBankUI.c.thanks)
-        eq(ns.BankUI.controls.view, "guildthanks", "opened from 公會銀行")
-        for _, b in ipairs(ns.BankUI.controls.views.buttons) do ok(b.key ~= "guildthanks", "not in the row of page buttons") end
+        -- GF-063-A: 感謝名單 is the second tab of the page 公會銀行 (was a button on its view).
+        ns.Framework.open("guildbank"); ns.GuildBankUI.setView("guildbank")
+        local G = ns.GuildBankUI
+        press(G.pg.buttons.guildthanks)
+        eq(G.currentView(), "guildthanks", "opened from 公會銀行's tab")
+        eq(G.c.thanks, nil, "no button on 存款與紀錄 any more")
+        ns.Framework.open("bank")
+        for _, b in ipairs(ns.BankUI.controls.views.buttons) do ok(b.key ~= "guildthanks" and b.key ~= "guildbank", "not on 臨時黑箱") end
+        ns.Framework.open("guildbank")
         local c = ns.GuildThanksUI.c
         eq(c.rows[1].name:GetText(), "測試甲", "me"); eq(c.rows[1].gold:GetText(), "30 金", "the threshold, not 40")
         eq(c.rows[1].when:GetText(), "約 " .. date("%Y/%m/%d", t - DAY), "about when"); eq(c.rows[1].by:GetText(), "我的", "from")
@@ -559,19 +565,20 @@ return function(T)
         wow.advance(10)
         press(c.me)
         eq(ns.GuildThanks.optedOut(), false, "back at once"); eq(c.rows[1].name:GetText(), "測試甲", "listed")
-        press(c.back)
-        eq(ns.BankUI.controls.view, "guildbank", "back")
+        press(G.pg.buttons.guildbank)
+        eq(G.currentView(), "guildbank", "back (the first tab; no 「回公會銀行」 button)")
+        eq(c.back, nil, "no back button")
     end))
 
     test("GF-049-A 19 the guild master hides a wrong one for everybody and brings it back; nobody else can", done(function()
         local ns = login({ leader = true, wait = 60 })
         local h = math.floor(T0() / HOUR)
         claim(ns, B, { { "測試丙", 1000, h }, { "測試丁", 10, h - 1 } })
-        ns.Framework.open("bank"); ns.BankUI.setView("guildthanks")
+        ns.Framework.open("guildbank"); ns.GuildBankUI.setView("guildthanks")
         local c, TH = ns.GuildThanksUI.c, ns.GuildThanks
         eq(TH.setHidden("測試丙", true), "wait", "right after login: my own list may still come")
         wow.advance(200)
-        ns.BankUI.refreshView("guildthanks")
+        ns.GuildBankUI.refreshView("guildthanks")
         press(c.hides[1]); press(ns.Widgets.confirmFrame().yes)
         eq(ns.Share.get(A, "GTH").v, "1;測試丙", "sent to the guild")
         eq(rows(ns), "測試丙=1000x 測試丁=10", "the master still sees it, marked")
@@ -610,7 +617,7 @@ return function(T)
         local list = { { ns.shortName(wow.longMember().name), 1000, h, 1 } }
         for i = 1, 40 do list[#list + 1] = { "會員" .. i, 10, h - i * 24 } end
         claim(ns, "0000-0000000E", list)
-        ns.Framework.open("bank"); ns.BankUI.setView("guildthanks")
+        ns.Framework.open("guildbank"); ns.GuildBankUI.setView("guildthanks")
         local c, K = ns.GuildThanksUI.c, GFTESTL_KIT
         eq(c.rows[1].gold:GetText(), "1000 金", "the latest"); eq(c.rows[2].name:GetText(), "會員1", "then by day")
         ok(c.rows[1].when:GetText():find("月左右", 1, true), "month only: " .. c.rows[1].when:GetText())
@@ -620,28 +627,25 @@ return function(T)
         c.rows[1]._scripts.OnMouseWheel(c.rows[1], 99)
         eq(c.offset, 0, "to the top")
         if K then
-            local whole = ns.Framework.panel("bank")
+            -- GF-063-A: the page 公會銀行 (its tab row, then each view) has no problem at all.
+            local G = ns.GuildBankUI
+            local whole = ns.Framework.panel("guildbank")
             whole._gfTheme = ns.Theme.FONT.button
-            -- The strip above the views (its buttons, the step line) is 庫存's too:
-            -- nothing new there; the two pages themselves have no problem at all.
-            ns.BankUI.setView("stock")
-            local strip = {}
-            for _, x in ipairs((K.layoutProblems(whole))) do strip[x] = true end
             for _, key in ipairs({ "guildthanks", "guildbank" }) do
-                ns.BankUI.setView(key)
-                for _, x in ipairs((K.layoutProblems(whole))) do ok(strip[x], key .. ": new on the whole page: " .. x) end
+                G.setView(key)
+                eq(table.concat((K.layoutProblems(whole)), " | "), "", key .. ": the whole page")
             end
             local p
             for _, key in ipairs({ "guildthanks", "guildbank" }) do
-                ns.BankUI.setView(key)
-                p = ns.BankUI.controls.viewFrames[key]
+                G.setView(key)
+                p = G.pg.frames[key]
                 p._gfTheme = ns.Theme.FONT.button
                 eq(table.concat((K.layoutProblems(p)), " | "), "", key .. ": layout")
                 eq(table.concat((K.fitProblems(p)), " | "), "", key .. ": fit")
                 eq(table.concat((K.hitProblems(p)), " | "), "", key .. ": clicks")
             end
-            ns.BankUI.setView("guildthanks")
-            p = ns.BankUI.controls.viewFrames.guildthanks
+            G.setView("guildthanks")
+            p = G.pg.frames.guildthanks
             local U = ns.GuildThanksUI
             for _, s in ipairs({ U.OUT_TEXT .. U.SINCE:format("2026/12/21"), U.DONE.back, U.OUT_TEXT .. U.NO_SINCE, ns.GuildThanks.RESULT.wait }) do
                 for _, x in ipairs({ c.since, c.result }) do

@@ -1989,9 +1989,17 @@ function Recipes.shownRows() return shownRows end
 -- GF-UI-B (GF-UI-A §2.3 item 2): short names in the middle of the list,
 -- never sentences; with no profession ticked, a grey profession icon.
 Recipes.BUILDING_TEXT = "整理中"
-Recipes.EMPTY_TEXT = { none = "沒有配方", noSkill = "未選專業", noMatch = "找不到符合的配方或工匠" }
-local function setEmpty(text, icon)
+Recipes.EMPTY_TEXT = { none = "沒有配方", noSkill = "未選專業", noMatch = "目前的篩選沒有符合的配方" }
+-- GF-066-A (owner 0.16.72: 個人頁面「配方」帶來的工匠篩選，換頁回來還在，以為配方頁壞了):
+-- the 工匠 filter on a line over the list (with 清除), and an empty list under
+-- any filter says so, with 清除篩選 (every filter off: the page as first opened).
+Recipes.CRAFTER_LINE = { text = "只看工匠：%s", clear = "清除", clearAll = "清除篩選" }
+Recipes.CRAFTER_LINE_X, Recipes.CRAFTER_LINE_W, Recipes.CRAFTER_CLEAR_W = 470, 170, 56
+local function setEmpty(text, icon, clearAll)
     emptyLine:SetText(text or "")
+    if Recipes.emptyClear then
+        if clearAll then Recipes.emptyClear:Show() else Recipes.emptyClear:Hide() end
+    end
     if Recipes.emptyIcon then
         if icon then
             ns.Icons.set(Recipes.emptyIcon, icon)
@@ -2016,6 +2024,7 @@ function Recipes.refresh()
         setEmpty(Recipes.BUILDING_TEXT)
         filterLine:SetText("")
         clearFilter:Hide()
+        Recipes.syncCrafterLine()
         return
     end
     lastIndex = index
@@ -2065,18 +2074,20 @@ function Recipes.refresh()
     shownRows = rows
     content:SetHeight(math.max(1, #rows * ROW_HEIGHT))
     Recipes.layoutRows()
-    local filtered = current.query ~= "" or current.online or opts.who ~= nil or current.active or current.fee ~= nil
-        or current.favOnly or current.slot ~= nil or current.stat ~= nil
+    -- GF-066-A: the 工匠 counts as a filter too (its page shows only that member's professions).
+    local filtered = Recipes.anyFilter()
     if #rows > 0 then
         setEmpty("") -- GF-044-A: rows nobody shares, on a page with no profession shared
+    elseif #chosen == 0 and #skills > 0 then
+        setEmpty(Recipes.EMPTY_TEXT.noSkill, ns.RECIPE_ICON or "Interface\\Icons\\INV_Scroll_04")
+    elseif filtered then
+        setEmpty(Recipes.EMPTY_TEXT.noMatch, nil, true)
     elseif #skills == 0 then
         setEmpty(Recipes.EMPTY_TEXT.none)
     elseif #chosen == 0 then
         setEmpty(Recipes.EMPTY_TEXT.noSkill, ns.RECIPE_ICON or "Interface\\Icons\\INV_Scroll_04")
-    elseif #rows == 0 then
-        setEmpty(filtered and Recipes.EMPTY_TEXT.noMatch or Recipes.EMPTY_TEXT.none)
     else
-        setEmpty("")
+        setEmpty(Recipes.EMPTY_TEXT.none)
     end
     -- GF-001-D16: my professions whose recipes were never recorded.
     if Recipes.unrecordedLine then
@@ -2091,14 +2102,9 @@ function Recipes.refresh()
         end
         Recipes.placeList(#missing > 0)
     end
-    if current.guid then
-        local name
-        for _, m in ipairs((ns.Roster.current() or { members = {} }).members) do
-            if m.guid == current.guid then name = m.name end
-        end
-        -- GF-006-E: the 工匠 drop-down shows the name (and has 全部); the
-        -- line keeps the count (was 「只看：名字」 and a 「全部」 button).
-    end
+    -- GF-006-E: the 工匠 drop-down shows the name (and has 全部); the line keeps
+    -- the count. GF-066-A: 「只看工匠：名字」 and 清除 over the list as well.
+    Recipes.syncCrafterLine()
     filterLine:SetText((#chosen > 0 or #rows > 0) and string.format("%d 個配方", #rows) or "")
     clearFilter:Hide()
     Recipes.syncDetail()
@@ -2109,9 +2115,18 @@ Recipes.SEARCH_HINT = "配方或人名"
 
 -- Open the page, optionally on one member (GUID) and one profession (then
 -- only that one is ticked).
+-- GF-066-A: a crafter brought here this way (個人頁面「配方」, 名冊「看配方」,
+-- 我的服務, 所有人…) is for this opening only: the page opened again from the
+-- module list or the window comes back without it. A crafter picked in the
+-- 工匠 drop-down stays (as before).
+local linkOpening = false
 function Recipes.show(guid, skill)
     current.guid = guid
-    ns.Framework.open("recipes")
+    current.guidLink = guid ~= nil or nil
+    linkOpening = true
+    local okOpen, err = pcall(ns.Framework.open, "recipes")
+    linkOpening = false
+    if not okOpen then error(err, 0) end
     if skill and Recipes.skillChoice then Recipes.skillChoice.selected = { [skill] = true } end
     Recipes.refresh()
 end
@@ -3216,7 +3231,7 @@ local function build(p)
     -- GF-006-E: 工匠 (one member's recipes) in the fourth column; the count after it.
     label(p, "工匠", C[4])
     Recipes.crafterChoice = ns.Widgets.dropdown(p, Recipes.CRAFTER_W, function(v)
-        current.guid = v; Recipes.refresh()
+        current.guid = v; current.guidLink = nil; Recipes.refresh() -- GF-066-A: the player's own choice
     end)
     Recipes.crafterChoice:SetPoint("TOPLEFT", p, "TOPLEFT", C[4] + DX, FILTER_Y)
     Recipes.crafterChoice.emptyText = Recipes.CRAFTER_ALL
@@ -3224,7 +3239,7 @@ local function build(p)
     filterLine = ns.freeText(p:CreateFontString(nil, "ARTWORK", ns.FIELD_FONT))
     filterLine:SetPoint("TOPLEFT", p, "TOPLEFT", C[4] + DX + Recipes.CRAFTER_W + 10, FILTER_Y - 5)
     filterLine:SetJustifyH("LEFT")
-    clearFilter = ns.OrdersUI.textButton(p, "全部", function() current.guid = nil; Recipes.refresh() end)
+    clearFilter = ns.OrdersUI.textButton(p, "全部", function() current.guid, current.guidLink = nil, nil; Recipes.refresh() end)
     clearFilter:SetPoint("TOPLEFT", p, "TOPLEFT", 960, FILTER_Y - 1)
     clearFilter:Hide()
     Recipes.clearFilterButton = clearFilter
@@ -3276,8 +3291,91 @@ local function build(p)
     Recipes.emptyIcon:Hide()
     emptyLine = p:CreateFontString(nil, "ARTWORK", ns.TITLE_FONT)
     emptyLine:SetPoint("TOP", p, "TOPLEFT", 20 + Recipes.ROW_WIDTH / 2, -226)
+    -- GF-066-A: 「只看工匠：名字」 + 清除 on the header line (right of 工錢), and
+    -- 清除篩選 under the empty text.
+    local CL = Recipes.CRAFTER_LINE
+    Recipes.crafterLine = ns.freeText(p:CreateFontString(nil, "ARTWORK", ns.FIELD_FONT))
+    Recipes.crafterLine:SetPoint("TOPLEFT", p, "TOPLEFT", Recipes.CRAFTER_LINE_X, HEAD_Y)
+    Recipes.crafterLine:SetWidth(Recipes.CRAFTER_LINE_W)
+    Recipes.crafterLine:SetJustifyH("RIGHT")
+    if Recipes.crafterLine.SetWordWrap then Recipes.crafterLine:SetWordWrap(false) end
+    ns.setTextColor(Recipes.crafterLine, "warn")
+    Recipes.crafterLine:Hide()
+    Recipes.crafterClear = ns.OrdersUI.textButton(p, CL.clear, function() Recipes.clearCrafter() end, nil, Recipes.CRAFTER_CLEAR_W)
+    Recipes.crafterClear:SetPoint("TOPLEFT", p, "TOPLEFT", Recipes.CRAFTER_LINE_X + Recipes.CRAFTER_LINE_W + 6, Recipes.ALL_Y)
+    Recipes.crafterClear:Hide()
+    Recipes.emptyClear = ns.OrdersUI.textButton(p, CL.clearAll, function() Recipes.clearAllFilters() end)
+    Recipes.emptyClear:SetPoint("TOP", emptyLine, "BOTTOM", 0, -12)
+    Recipes.emptyClear:Hide()
     Recipes.buildDetail(p)
     panel = p -- last: refresh() needs every widget above
+end
+
+-- GF-066-A ---------------------------------------------------------------
+-- The page shown (the module list, the window opened again, or Recipes.show):
+-- a crafter a link brought is dropped unless this is that link's opening.
+function Recipes.onPageShow()
+    if not linkOpening and current.guidLink then current.guid, current.guidLink = nil, nil end
+    Recipes.refresh()
+end
+
+-- Any filter that can leave the list empty (not 列出 全部, which adds rows,
+-- and not the profession boxes, which have their own 未選專業).
+function Recipes.anyFilter()
+    return current.guid ~= nil or current.query ~= "" or current.online == true or Recipes.whoFilter() ~= nil
+        or current.active == true or current.fee ~= nil or current.favOnly == true
+        or current.slot ~= nil or current.stat ~= nil or current.item ~= nil or current.link ~= nil
+end
+
+function Recipes.crafterName(guid)
+    if not guid then return nil end
+    for _, m in ipairs((ns.Roster.current() or { members = {} }).members) do
+        if m.guid == guid then return ns.shortName(m.name) end
+    end
+    local b = Recipes.crafterChoice
+    for _, it in ipairs(b and b.items or {}) do
+        if it.value == guid then return it.text end
+    end
+    return nil
+end
+
+function Recipes.syncCrafterLine()
+    local line, btn = Recipes.crafterLine, Recipes.crafterClear
+    if not (line and btn) then return end
+    local name = current.guid and Recipes.crafterName(current.guid)
+    if name then
+        line:SetText(string.format(Recipes.CRAFTER_LINE.text, name))
+        line:Show(); btn:Show()
+    else
+        line:SetText(""); line:Hide(); btn:Hide()
+    end
+end
+
+function Recipes.clearCrafter()
+    current.guid, current.guidLink = nil, nil
+    Recipes.refresh()
+end
+
+-- 清除篩選: every filter back to how the page first opens (搜尋 empty, the
+-- boxes off, 工錢／部位／屬性 全部, 會做的人 and 專業 all, no 工匠). 列出 and
+-- 最愛 (the stars themselves) are not touched; nothing here is saved.
+function Recipes.clearAllFilters()
+    current.guid, current.guidLink = nil, nil
+    current.item, current.link, current.linkName = nil, nil, nil
+    current.query, current.online, current.active, current.favOnly, current.fee = "", false, nil, nil, nil
+    current.slot, current.stat = nil, nil
+    if search and search.SetText then search:SetText("") end
+    current.query = ""
+    for _, c in ipairs({ Recipes.onlineCheck, Recipes.activeCheck, Recipes.favCheck }) do
+        if c and c.set then c.set(false) end
+    end
+    for _, b in ipairs({ Recipes.feeChoice, Recipes.slotChoice, Recipes.statChoice }) do
+        if b then b.value = nil; if b.refreshText then b.refreshText() end end
+    end
+    for _, b in ipairs({ Recipes.whoChoice, Recipes.skillChoice }) do
+        if b then b.selected = nil; if b.refreshText then b.refreshText() end end
+    end
+    Recipes.refresh()
 end
 
 ns.Framework.register({
@@ -3287,7 +3385,7 @@ ns.Framework.register({
     available = function() return ns.guildState() ~= "loading" end, -- GF-026-A
     noGuild = "recipes",
     create = build,
-    show = function() Recipes.refresh() end,
+    show = function() Recipes.onPageShow() end,
 })
 
 -- Redraw at most once a second while data arrives (GF-001-D11).

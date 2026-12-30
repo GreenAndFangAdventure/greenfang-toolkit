@@ -349,6 +349,38 @@ return function(T)
     -- 2. 聯絡 picks the custodian
     ---------------------------------------------------------------------------
 
+    -- GF-063-A (D-038): 臨時黑箱's 庫存 list is gone; what it did is done on
+    -- 調貨看板 with 種類＝黑箱 (the same rows of BankStock, the same 聯絡 menu).
+    local function board(ns)
+        ns.BankStock.invalidate()
+        ns.Framework.open("supply")
+        local UI = ns.SupplyUI
+        UI.setTab("guild")
+        UI.setKind("stock")
+        return UI
+    end
+    local function boardRow(UI, id)
+        for i, d in ipairs(UI.state.items) do if d.itemID == id then return d, i end end
+        return nil
+    end
+    -- The others' 黑箱 line (or with own, my own) in the 細項 of an item.
+    local function stockLine(UI, id, own)
+        local _, i = boardRow(UI, id)
+        if not i then return nil end
+        UI.select(i)
+        local want = own and UI.STOCK_OWN_NAME or UI.STOCK_NAME
+        for _, r in ipairs(UI.detailRowList()) do if r:IsShown() and r.name:GetText() == want then return r end end
+        return nil
+    end
+    local function boardIds(UI)
+        local out = {}
+        for _, d in ipairs(UI.state.items) do out[#out + 1] = d.itemID end
+        table.sort(out)
+        local t = {}
+        for _, x in ipairs(out) do t[#t + 1] = tostring(x) end
+        return table.concat(t, ",")
+    end
+
     test("GF-012-C 聯絡: one custodian whispers at once; several open a menu, online first then the most, me grey", done(function()
         local ns = custodian({ bags = { 0 } })
         G.bags[0] = { { 1001, 2 } }
@@ -357,45 +389,45 @@ return function(T)
         offerStock(ns, C, { [1001] = 90 }, nil, t)  -- offline, the most
         offerStock(ns, E, { [1001] = 5 }, nil, t)   -- online
         offerStock(ns, F, { [1001] = 30, [1002] = 1 }, nil, t)  -- online, more than E
-        ns.Framework.open("bank")
-        local UI, c = ns.BankUI, ns.BankUI.controls
+        local B = ns.BankUI
         local r = rowFor(ns, 1001)
         local choices = ns.BankStock.contactChoices(r)
         eq(choices[1].name, "測試己", "online and the most first")
         eq(choices[2].name, "測試戊", "online next")
         eq(choices[3].name, "測試丙", "offline after")
         eq(choices[4].own, true, "me last")
-        local row
-        for _, x in ipairs(c.stockRows) do if x.itemID == 1001 then row = x end end
+        -- GF-063-A: 聯絡 on 調貨看板's 細項 (the others' 黑箱 line: 3 custodians).
+        local UI = board(ns)
+        local row = stockLine(UI, 1001)
         ok(row and not row.contact.disabled, "聯絡 on")
         wow.click(row.contact)
-        local menu = UI.contactMenu()
+        local menu = B.contactMenu()
         ok(menu.isOpen(), "the menu opened")
         eq(#G.whispers, 0, "nothing whispered yet")
         local texts = menu.shownTexts()
-        eq(#texts, 4, "four lines")
-        ok(texts[1]:find("測試己", 1, true) and texts[1]:find("30 個", 1, true) and texts[1]:find("在線", 1, true) and texts[1]:find(UI.CONTACT_BEST, 1, true), "first marked: " .. texts[1])
+        eq(#texts, 3, "three lines (my own place is its own line, GF-009-16)")
+        ok(texts[1]:find("測試己", 1, true) and texts[1]:find("30 個", 1, true) and texts[1]:find("在線", 1, true) and texts[1]:find(B.CONTACT_BEST, 1, true), "first marked: " .. texts[1])
         ok(texts[3]:find("離線", 1, true), "offline said: " .. texts[3])
-        ok(texts[4]:find(UI.CONTACT_SELF, 1, true), "me: " .. texts[4])
         eq(menu.value, 1, "the default chosen")
-        eq(menu.items[4].disabled, true, "me grey, not choosable")
-        eq(menu.choose(4), false, "picking me does nothing")
+        -- Me in the menu (BankUI.contactItems of the whole row): grey, not choosable.
+        local items = B.contactItems(r)
+        ok(items[4].text:find(B.CONTACT_SELF, 1, true), "me: " .. items[4].text)
+        eq(items[4].disabled, true, "me grey")
         ok(menu.choose(3), "pick 測試丙")
         eq(#G.whispers, 1, "whispered"); eq(G.whispers[1].name, "測試丙-測試伺服器", "to the one picked")
         ok(not menu.isOpen(), "closed")
         -- One other custodian: at once.
-        local one
-        for _, x in ipairs(c.stockRows) do if x.itemID == 1002 then one = x end end
+        local one = stockLine(UI, 1002)
         wow.click(one.contact)
         eq(#G.whispers, 2, "whispered at once"); eq(G.whispers[2].name, "測試己-測試伺服器", "to F")
         ok(not menu.isOpen(), "no menu")
         -- Only mine: off.
-        offerStock(ns, C, { [1001] = 90 }, nil, t) -- unchanged
-        local mineOnly
         G.bags[0] = { { 1001, 2 }, { 1003, 1 } }; bagsChanged()
-        for _, x in ipairs(c.stockRows) do if x.itemID == 1003 then mineOnly = x end end
+        UI = board(ns)
+        local mineOnly = stockLine(UI, 1003, true)
         ok(mineOnly and mineOnly.contact.disabled, "my own item: 聯絡 off")
         -- The menu is one frame for every row and every open.
+        row = stockLine(UI, 1001)
         local before = #wow.allObjects()
         for _ = 1, 5 do wow.click(row.contact); menu.close() end
         eq(#wow.allObjects(), before, "no new frames for the menu")
@@ -405,117 +437,99 @@ return function(T)
     -- 3. The page
     ---------------------------------------------------------------------------
 
-    test("GF-012-C page: 庫存 first with 10+ rows; 保管人與分享設定 holds the list (8 rows), the scope, the switch", done(function()
+    test("GF-012-C page: 申領 first (GF-063-A: no 庫存); 保管人與分享設定 holds the list (8 rows), the scope, the switch", done(function()
         local ns = custodian({ bags = { 0 } })
         ns.Framework.open("bank")
         local UI, c = ns.BankUI, ns.BankUI.controls
-        eq(c.view, "stock", "庫存 first")
-        -- GF-012-D: 申領 is the second button now.
-        eq(c.views.buttons[1]:GetText(), "庫存", "button 1"); eq(c.views.buttons[3]:GetText(), "保管人與分享設定", "button 3")
-        ok(c.stockView:IsShown() and not c.setupView:IsShown(), "only the stock view")
-        ok(UI.STOCK_ROWS >= 10, "at least 10 rows: " .. UI.STOCK_ROWS)
-        eq(#c.stockRows, UI.STOCK_ROWS, "pooled")
-        local last = c.stockRows[UI.STOCK_ROWS]._points[1]
-        ok(-last[5] + UI.STOCK_ROW_H <= ns.Framework.PANEL_HEIGHT - UI.STOCK_MORE_H, "the rows fit the page")
+        eq(c.view, "requests", "申領 first")
+        local names = {}
+        for _, b in ipairs(c.views.buttons) do if b:IsShown() then names[#names + 1] = b:GetText() end end
+        eq(table.concat(names, "|"), "申領|保管人與分享設定|公會倉庫", "the buttons")
+        eq(c.stockView, nil, "no stock view"); eq(c.stockRows, nil, "no stock rows")
+        ok(c.requestsView:IsShown() and not c.setupView:IsShown(), "only 申領")
         eq(UI.ROWS, 8, "the list has 8 rows again")
-        wow.click(c.views.buttons[3])
+        wow.click(c.views.buttons[2])
         eq(c.view, "setup", "switched")
-        ok(c.setupView:IsShown() and not c.stockView:IsShown(), "only the setup view")
+        ok(c.setupView:IsShown() and not c.requestsView:IsShown(), "only the setup view")
         ok(c.share:IsShown() and c.scope.bags[1]:IsShown() and c.rows[1]:IsShown(), "switch, scope, list there")
         ok(c.mine:GetText():find("我分享了", 1, true), "what I share there")
         wow.click(c.views.buttons[1])
-        ok(c.stockView:IsShown(), "back")
+        ok(c.requestsView:IsShown(), "back")
+        -- An old caller of the 庫存 tab lands on 調貨看板 (種類＝黑箱).
+        ok(UI.setView("stock"), "the old key")
+        eq(ns.Framework.current(), "supply", "調貨看板")
+        eq(ns.SupplyUI.state.filter.kind, "stock", "種類＝黑箱")
     end))
 
-    test("GF-012-C page: filters (name with ≤0.15 s, class, custodian, online), cached; 沒有符合篩選的物品", done(function()
+    test("GF-012-C 調貨看板 (GF-063-A, was the 庫存 filters): name, class, 保管人, 只看在線的; the rows kept", done(function()
         local ns = custodian({ bags = { 0 } })
         G.bags[0] = { { 1000, 2 }, { 1005, 3 } }
         bagsChanged()
         local t = T0()
         offerStock(ns, C, { [1000] = 7, [2001] = 1, [2006] = 1 }, nil, t) -- offline
         offerStock(ns, E, { [1005] = 4, [3002] = 1 }, nil, t)             -- online
-        ns.Framework.open("bank")
-        local UI, c = ns.BankUI, ns.BankUI.controls
-        local function ids()
-            local out = {}
-            for _, r in ipairs(c.stockRows) do if r:IsShown() then out[#out + 1] = r.itemID end end
-            table.sort(out)
-            return table.concat(out, ",")
-        end
-        eq(ids(), "1000,1005,2001,2006,3002", "all")
-        -- Class: only the classes in stock, by the game's class names.
-        local texts = {}
-        for _, it in ipairs(c.classDrop.items) do texts[#texts + 1] = it.text end
-        eq(#c.classDrop.items, 3, "全部 + two classes: " .. table.concat(texts, ","))
-        eq(c.classDrop.items[1].text, UI.CLASS_ALL, "全部 first")
-        c.classDrop.choose(5)
-        eq(ids(), "1000,2001,3002", "class 5 (IDs ending 0-4)")
-        -- Custodian.
-        c.holderDrop.choose(C)
-        eq(ids(), "1000,2001", "C's of class 5")
-        eq(c.stockRows[1].count:GetText(), "7", "C's count only (not mine too)")
-        c.classDrop.choose("all")
-        eq(ids(), "1000,2001,2006", "C's all")
-        -- Online only: C is offline.
-        wow.click(c.online)
-        eq(ids(), "", "C offline: nothing")
-        eq(c.stock.text:GetText(), UI.STOCK_EMPTY.filter[1], "沒有符合篩選的物品")
-        c.holderDrop.choose("all")
-        eq(ids(), "1000,1005,3002", "online: mine and E's")
-        eq(c.stockRows[1].itemID, 1005, "E 4 + mine 3 first")
-        wow.click(c.online)
-        -- Name: the first key at once, then at most 0.15 s later.
-        c.search:SetText("物品100"); c.search:GetScript("OnTextChanged")(c.search)
-        eq(ids(), "1000,1005", "at once")
-        c.search:SetText("物品1005"); c.search:GetScript("OnTextChanged")(c.search)
-        eq(ids(), "1000,1005", "within the gap: not yet")
-        wow.advance(UI.SEARCH_DELAY)
-        eq(ids(), "1005", "after 0.15 s")
+        local UI = board(ns)
+        eq(boardIds(UI), "1000,1005,2001,2006,3002", "all")
+        -- Class: only the classes there are.
+        local opts = UI.classOptions()
+        eq(#opts, 2, "two classes")
+        UI.setClasses({ [5] = true })
+        eq(boardIds(UI), "1000,2001,3002", "class 5 (IDs ending 0-4)")
+        -- 保管人.
+        UI.setHolder(C)
+        eq(boardIds(UI), "1000,2001", "C's of class 5")
+        eq(UI.stockQty(boardRow(UI, 1000).item), 7, "C's count only (not mine too)")
+        UI.setClasses(nil)
+        eq(boardIds(UI), "1000,2001,2006", "C's all")
+        -- 只看在線的 is one choice of 保管人: C is offline.
+        UI.setHolder("online")
+        eq(boardIds(UI), "1000,1005,3002", "online: mine and E's")
+        eq(UI.stockQty(boardRow(UI, 1005).item), 7, "E 4 + mine 3")
+        UI.setHolder("all")
+        -- Name: at most UI.SEARCH_DELAY later (as before, ≤ 0.15 s).
         ok(UI.SEARCH_DELAY <= 0.15, "≤ 0.15 s")
-        c.search:SetText("沒有"); c.search:GetScript("OnTextChanged")(c.search); wow.advance(1)
-        eq(c.stock.text:GetText(), UI.STOCK_EMPTY.search[1], "the name only: the old words")
-        c.search:SetText(""); c.search:GetScript("OnTextChanged")(c.search); wow.advance(1)
-        -- Cached: redraws without a change do not filter again or read classes.
-        local K = ns.BankStock
-        c.classDrop.choose(0)
-        local runs, calls = K.stats.filterRuns, G.classCalls
-        for _ = 1, 5 do UI.refresh() end
-        eq(K.stats.filterRuns, runs, "no new filtering"); eq(G.classCalls, calls, "classes read once")
-        -- New data: filtered again.
+        UI.searchBox:SetText("物品1005"); UI.searchBox:GetScript("OnTextChanged")(UI.searchBox)
+        eq(boardIds(UI), "1000,1005,2001,2006,3002", "within the gap: not yet")
+        wow.advance(UI.SEARCH_DELAY + 0.01)
+        eq(boardIds(UI), "1005", "after the gap")
+        UI.searchBox:SetText(""); UI.searchBox:GetScript("OnTextChanged")(UI.searchBox); wow.advance(1)
+        -- Kept: a redraw without a change filters nothing again.
+        local built = UI.filterStats.built
+        for _ = 1, 5 do UI.applyFilters() end
+        eq(UI.filterStats.built, built, "no new filtering")
+        -- New data: read again.
         wow.advance(1)
         offerStock(ns, E, { [1005] = 4, [3002] = 1, [3007] = 2 })
-        ok(K.stats.filterRuns > runs, "filtered again on new data")
-        ok(ids():find("3007", 1, true), "new item shown: " .. ids())
+        UI.refresh()
+        ok(boardIds(UI):find("3007", 1, true), "new item shown: " .. boardIds(UI))
         -- A custodian gone from the list: the choice goes back to 全部.
-        c.holderDrop.choose(E)
+        UI.setHolder(E)
         wow.advance(5)
         setList(ns, { { A, "bk" }, { C, "bk" } })
-        eq(c.filters.holder, "all", "back to 全部")
+        UI.refresh()
+        eq(UI.state.filter.holder, "all", "back to 全部")
     end))
 
-    test("GF-012-C page: wheel and 「還有 N 項」 over many rows; redraws make no frames; tooltip has every custodian", done(function()
+    test("GF-012-C 調貨看板 (GF-063-A, was the 庫存 wheel): many rows, the wheel; redraws make no frames; tooltip has every custodian", done(function()
         local ns = custodian({ bags = { 0 } })
         local items = {}
         for i = 1, 40 do items[5000 + i] = 100 - i end
         offerStock(ns, C, items, { [6] = { [5001] = 3 } })
         offerStock(ns, E, { [5001] = 1 })
-        ns.Framework.open("bank")
-        local UI, c = ns.BankUI, ns.BankUI.controls
-        eq(c.stockMore:GetText(), string.format(UI.STOCK_MORE, 40 - UI.STOCK_ROWS), "the more line")
-        eq(c.stockCount:GetText(), "共 40 項", "count")
-        eq(c.stockRows[1].itemID, 5001, "the most first")
-        eq(c.stockRows[1].who:GetText(), "測試丙 等 2 位", "first + 等 N 位")
-        eq(c.stockRows[1].count:GetText(), "103", "99 + 3 + 1")
-        local lines = UI.tipLines(c.stockRows[1].stockItem)
+        local UI = board(ns)
+        eq(#UI.state.items, 40, "every item")
+        local d = boardRow(UI, 5001)
+        eq(UI.stockQty(d.item), 103, "99 + 3 + 1")
+        local lines = ns.BankUI.tipLines(d.item.stock.stock)
         eq(#lines, 2, "two custodians in the tooltip")
         ok(lines[1]:find("測試丙 背包 99、銀行 3", 1, true) and lines[1]:find("離線", 1, true), "C: " .. lines[1])
         ok(lines[2]:find("測試戊 背包 1", 1, true) and lines[2]:find("在線", 1, true), "E: " .. lines[2])
-        for _ = 1, 100 do UI.scrollStock(-1) end
-        eq(c.stockOffset, 40 - UI.STOCK_ROWS, "stops at the end"); eq(c.stockMore:GetText(), "", "no line at the end")
+        for _ = 1, 100 do UI.scroll(-1) end
+        eq(UI.state.offset, 40 - UI.ROWS, "stops at the end")
+        UI.refresh()
         local before = #wow.allObjects()
-        for _ = 1, 5 do UI.refresh(); UI.scrollStock(1); UI.setFilter("online", true); UI.setFilter("online", false) end
-        UI.setView("setup"); UI.setView("stock")
-        eq(#wow.allObjects(), before, "no new frames on redraw, scroll, filter, view")
+        for _ = 1, 5 do UI.refresh(); UI.scroll(1); UI.setHolder("online"); UI.setHolder("all") end
+        eq(#wow.allObjects(), before, "no new frames on redraw, scroll, 保管人")
     end))
 
     test("GF-012-C performance: 10 custodians x 10 parts x 98 kinds; rebuild, filter, cached redraw (measured)", done(function()
@@ -541,25 +555,27 @@ return function(T)
             end
             offerStock(ns, ids[i], bags, tabs, t)
         end
-        ns.Framework.open("bank")
-        local UI, K = ns.BankUI, ns.BankStock
+        -- GF-063-A: measured on 調貨看板 (種類＝黑箱), where the stock is now.
+        local K = ns.BankStock
+        local UI = board(ns)
         local rows = K.rows()
+        local frames = #wow.state.frames
         local t0 = os.clock()
         local n = 5
         for _ = 1, n do K.invalidate(); UI.refresh() end
         local rebuild = (os.clock() - t0) * 1000 / n
         local t1 = os.clock()
-        for _ = 1, n do UI.setFilter("online", true); UI.setFilter("online", false) end
+        for _ = 1, n do UI.setHolder("online"); UI.setHolder("all") end
         local filt = (os.clock() - t1) * 1000 / (2 * n)
         local t2 = os.clock()
-        for _ = 1, 20 do UI.refresh() end
+        for _ = 1, 20 do UI.applyFilters() end
         local cached = (os.clock() - t2) * 1000 / 20
         local total = 0
         for _, x in ipairs(rows) do total = total + #x.places end
-        realPrint(string.format("     [GF-012-C measure] 10 custodians x (65 bag + 9 x 98 tab kinds) = %d places, %d rows: rebuild + draw %.2f ms, a filter change %.2f ms (first time each, then kept), redraw with nothing changed %.2f ms",
+        realPrint(string.format("     [GF-012-C measure] 10 custodians x (65 bag + 9 x 98 tab kinds) = %d places, %d rows on 調貨看板: rebuild + draw %.2f ms, a 保管人 change %.2f ms, redraw with nothing changed %.2f ms",
             total, #rows, rebuild, filt, cached))
         ok(#rows > 1000, "many rows: " .. #rows)
-        eq(#ns.BankUI.controls.stockRows, UI.STOCK_ROWS, "still the pooled rows only")
+        eq(#wow.state.frames, frames, "still the pooled rows only")
     end))
 
     ---------------------------------------------------------------------------
@@ -615,7 +631,9 @@ return function(T)
         -- GF-009-16: my custody is the next line, 聯絡 grey.
         eq(UI.detailRowList()[2].name:GetText(), UI.STOCK_OWN_NAME, "my own custody line")
         eq(UI.detailRowList()[2].contact.disabled, true, "聯絡 grey")
-        ok(UI.detailRowList()[2].src:GetText():find("黑箱", 1, true), "my own line: 條件 says 黑箱")
+        -- GF-063-A: a custodian's own line has 備註 where 條件 said 黑箱 (as 申領 on the others').
+        ok(UI.detailRowList()[2].noteBtn:IsShown(), "my own line: 備註")
+        eq(UI.detailRowList()[2].src:GetText(), "", "條件's 黑箱 word gives way to it")
         -- Filter (GF-009-16: 種類 黑箱 in the filter row; was the 黑箱 drop-down).
         ok(UI.kindDrop:IsShown(), "filter on 調貨看板")
         UI.kindDrop.choose("stock")

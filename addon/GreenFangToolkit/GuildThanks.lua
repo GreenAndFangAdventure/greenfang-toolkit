@@ -608,7 +608,7 @@ function TH.announce()
     end
     if #news == 0 then return 0 end
     table.sort(news, function(x, y) if x.h ~= y.h then return x.h < y.h end return x.key < y.key end)
-    local target = { page = "bank", tab = "guildthanks", id = "thanks" }
+    local target = { page = "guildbank", tab = "guildthanks", id = "thanks" } -- GF-063-A: its own page (was page "bank")
     local me = TH.keyOf(ns.str(ns.Data.player().name))
     local r, mine = roster(), S().selfAuthor()
     stats.notices = stats.notices + 1
