@@ -300,4 +300,84 @@ return function(T)
         end
         ns.Themes.choose("auto")
     end))
+
+    ---------------------------------------------------------------------------
+    -- 第二期：公會銀行（金幣＋感謝名單）獨立成「物資調度」第三頁
+    ---------------------------------------------------------------------------
+
+    test("GF-063-A 2.1 物資調度 has three pages in order 調貨所, 臨時黑箱, 公會銀行 (every theme); no new left entry", done(function()
+        local ns = login()
+        local F = ns.Framework
+        local want = { greenfang = "綠皮調貨所|臨時黑箱|公會銀行", hearth = "旅店交換櫃台|臨時庫房|公會銀行", neutral = "調貨所|臨時倉庫|公會銀行" }
+        for id, w in pairs(want) do
+            ns.Themes.choose(id)
+            local names = {}
+            for _, d in ipairs(F.pagesOf("logistics")) do names[#names + 1] = F.pageTitle(d) end
+            eq(table.concat(names, "|"), w, id)
+        end
+        ns.Themes.choose("auto")
+        eq(F.entryOf(F.get("guildbank")), "logistics", "under 物資調度")
+        for _, e in ipairs(F.ENTRIES) do ok(e ~= "guildbank", "not an entry of its own") end
+        -- Two views on its own tab row; none of them on 臨時黑箱 any more.
+        F.open("guildbank")
+        local G = ns.GuildBankUI
+        local keys = {}
+        for _, b in ipairs(G.pg.strip.buttons) do if b:IsShown() then keys[#keys + 1] = b.key .. "=" .. b:GetText() end end
+        eq(table.concat(keys, ","), "guildbank=存款與紀錄,guildthanks=感謝名單", "存款與紀錄, 感謝名單")
+        eq(G.currentView(), "guildbank", "存款與紀錄 first")
+        F.open("bank")
+        for _, b in ipairs(ns.BankUI.controls.views.buttons) do
+            ok(b.key ~= "guildbank" and b.key ~= "guildthanks", "not on 臨時黑箱: " .. tostring(b.key))
+        end
+        eq(ns.BankUI.viewDef("guildbank"), nil, "no such view of 臨時黑箱")
+        eq(ns.BankUI.viewDef("guildthanks"), nil, "nor 感謝名單")
+    end))
+
+    test("GF-063-A 2.2 old notices and old callers (page bank, tab guildbank / guildthanks) land on the new page", done(function()
+        local ns = login()
+        local N, F, G = ns.Notify, ns.Framework, ns.GuildBankUI
+        F.open("supply")
+        eq(N.go({ page = "bank", tab = "guildbank", id = "2026-12" }), "focused", "an old 清除提醒")
+        eq(F.current(), "guildbank", "the page 公會銀行")
+        eq(G.currentView(), "guildbank", "存款與紀錄")
+        F.open("supply")
+        eq(N.go({ page = "bank", tab = "guildthanks", id = "thanks" }), "focused", "an old 感謝名單 notice")
+        eq(F.current(), "guildbank", "the page 公會銀行")
+        eq(G.currentView(), "guildthanks", "感謝名單")
+        -- An old caller of 臨時黑箱's tab.
+        F.open("bank")
+        ok(ns.BankUI.setView("guildbank"), "BankUI.setView(guildbank)")
+        eq(F.current(), "guildbank", "goes to the new page")
+        eq(G.currentView(), "guildbank", "on 存款與紀錄")
+        -- 臨時黑箱's own tabs still work from a notice.
+        eq(N.go({ page = "bank", tab = "requests", id = "x" }), "focused", "申領")
+        eq(F.current(), "bank", "臨時黑箱")
+        eq(ns.BankUI.controls.view, "requests", "on 申領")
+        -- New notices point at the page itself.
+        eq(N.go({ page = "guildbank", tab = "guildthanks", id = "thanks" }), "focused", "a new one")
+        eq(G.currentView(), "guildthanks", "感謝名單")
+        eq(N.go({ page = "guildbank" }), "page", "a folded notice (no tab): the page")
+        -- Going back to a version without the page (revert): a notice for an
+        -- unknown page opens nothing and breaks nothing (Notify.go's rule).
+        eq(N.go({ page = "nosuchpage", tab = "guildbank", id = "x" }), "none", "an unknown page: nothing")
+    end))
+
+    test("GF-063-A 2.3 the page remembers where it was; no guild: one sentence; nothing new is saved", done(function()
+        local ns = login()
+        local F, G = ns.Framework, ns.GuildBankUI
+        F.open("guildbank")
+        G.setView("guildthanks")
+        F.open("supply"); F.open("guildbank")
+        eq(G.currentView(), "guildthanks", "the view kept this session")
+        eq(ns.settings().lastModule, "guildbank", "the page id (the same key as every page)")
+        local db = wow.logout().GreenFangToolkitDB
+        local function keys(t) local out = {} for k in pairs(t or {}) do out[#out + 1] = tostring(k) end table.sort(out) return table.concat(out, ",") end
+        ok(not keys(db.settings.modules):find("guildbank", 1, true), "no module settings of its own: " .. keys(db.settings.modules))
+        -- Without a guild: closed, the guild bank's sentence.
+        wow.reset({ inGuild = false })
+        installGame()
+        local ns2 = wow.loadAddon(ADDON_DIR)
+        wow.fire("PLAYER_LOGIN"); wow.fire("PLAYER_ENTERING_WORLD"); wow.advance(5)
+        eq(ns2.Framework.closedText(ns2.Framework.get("guildbank")), ns2.NO_GUILD_TEXT.guildBank, "no guild: the sentence")
+    end))
 end

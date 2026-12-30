@@ -1,5 +1,7 @@
--- GuildBankUI (GF-017): the 公會銀行 view on the 臨時黑箱 page (one of its
--- buttons at the top, through ns.BankUI.addView when the page offers it).
+-- GuildBankUI (GF-017): the 公會銀行 view. GF-063-A (D-038 補充①): its own
+-- page 公會銀行 under 物資調度 (after 調貨所 and 臨時黑箱; was a view of
+-- 臨時黑箱), with two views on the page's sub-tab row: 存款與紀錄 (this one)
+-- and 感謝名單 (GuildThanksUI). See the end of this file.
 --   Top: the balance in gold / silver / copper (the game's coin icons) and
 --     who saw it how long ago; nobody yet: 「還沒有人打開過公會銀行」, never 0.
 --   Totals: the last 7 and 30 days (deposits, spending, net); when the log
@@ -153,13 +155,10 @@ function UI.build(page)
     c.export = T().button(parent, "匯出", UI.EXPORT_W, ns.BUTTON_H)
     c.export:SetPoint("TOPLEFT", parent, "TOPLEFT", rowW - UI.EXPORT_W, UI.Y.money)
     c.export:SetScript("OnClick", function() UI.openExport() end)
-    -- GF-049-A: 感謝名單 (GuildThanksUI) opens from here, left of 匯出.
-    c.thanks = T().button(parent, "感謝名單", UI.THANKS_W, ns.BUTTON_H)
-    c.thanks:SetPoint("TOPLEFT", parent, "TOPLEFT", rowW - UI.EXPORT_W - 8 - UI.THANKS_W, UI.Y.money)
-    c.thanks:SetScript("OnClick", function() ns.BankUI.setView("guildthanks") end)
+    -- GF-063-A: 感謝名單 is a view of the page now (its sub-tab row), no button here.
     c.moneyLabel = text(parent, ns.FIELD_FONT, 0, UI.Y.money, 100)
     c.moneyLabel:SetText("目前存款")
-    c.money = text(parent, ns.LABEL_FONT, 104, UI.Y.money, rowW - UI.EXPORT_W - UI.THANKS_W - 24 - 104)
+    c.money = text(parent, ns.LABEL_FONT, 104, UI.Y.money, rowW - UI.EXPORT_W - 16 - 104)
     c.seen = text(parent, ns.DISABLED_FONT, 0, UI.Y.seen, w)
     c.sum7 = text(parent, ns.LABEL_FONT, 0, UI.Y.sum7, w)
     c.sum30 = text(parent, ns.LABEL_FONT, 0, UI.Y.sum30, w)
@@ -367,7 +366,7 @@ function UI.draw()
     local ok = st.state == "ok" or st.state == "never" or st.state == "noapi" or st.state == "unread"
     -- No guild / loading: one sentence, nothing else.
     local parts = { c.moneyLabel, c.money, c.seen, c.sum7, c.sum30, c.warn, c.searchLabel, c.search, c.count, c.more, c.empty,
-        c.headLine, c.monthLabel, c.monthDrop, c.export, c.thanks }
+        c.headLine, c.monthLabel, c.monthDrop, c.export }
     for _, f in ipairs(parts) do if f then shown(f, ok) end end
     for _, b in ipairs(c.filters) do shown(b, ok) end
     if c.bar then shown(c.bar, ok) end
@@ -542,13 +541,141 @@ function UI.changed()
 end
 ns.GuildBank.onChanged = UI.changed
 
--- Join the 臨時黑箱 page's buttons when it offers ns.BankUI.addView (GF-012-D).
-function UI.register()
+---------------------------------------------------------------------------
+-- GF-063-A (D-038 補充①: 公會銀行（金幣＋感謝名單）放「物資調度」第三頁，順序
+-- 調貨所、黑箱、公會銀行，左邊不加大入口): the page 公會銀行. Its views (as
+-- 臨時黑箱's UI.addView): { key, text, order, build(parent), draw() }; the
+-- parent is a frame of the page's size, things go from x = BankUI.X,
+-- y = BankUI.Y.status down (the sub-tab row is at the top, as on 臨時黑箱),
+-- so the views look as they did on 臨時黑箱. build once, the first time the
+-- view is shown; draw each time it is shown and on UI.refreshView(key).
+-- Old notices and callers that still say page "bank", tab "guildbank" /
+-- "guildthanks" are sent here by BankUI (BankUI.MOVED).
+---------------------------------------------------------------------------
+
+UI.PAGE_ID = "guildbank"
+UI.PAGE_TITLE = "公會銀行" -- the game's name: the same in every theme
+UI.PAGE_ORDER = 18 -- 臨時黑箱 is 17, 調貨所 16
+UI.VIEW_TEXT = "存款與紀錄"
+UI.PAGE_VIEWS = { { key = UI.KEY, text = UI.VIEW_TEXT, order = 10, build = UI.build, draw = UI.draw } }
+local pg = { built = {}, frames = {}, view = UI.KEY }
+UI.pg = pg
+
+local function sortPageViews()
+    table.sort(UI.PAGE_VIEWS, function(x, y)
+        if (x.order or 0) ~= (y.order or 0) then return (x.order or 0) < (y.order or 0) end
+        return x.key < y.key
+    end)
+end
+function UI.pageView(key)
+    for _, v in ipairs(UI.PAGE_VIEWS) do if v.key == key then return v end end
+    return nil
+end
+
+local function makeStrip()
+    if pg.strip then for _, b in ipairs(pg.strip.buttons) do b:Hide() end end
+    local items = {}
+    for _, v in ipairs(UI.PAGE_VIEWS) do items[#items + 1] = { key = v.key, text = v.text } end
     local B = ns.BankUI
-    if type(B) ~= "table" or type(B.addView) ~= "function" then return false end
-    if UI.registeredWith == B.addView then return false end
-    UI.registeredWith = B.addView
-    B.addView({ key = UI.KEY, text = UI.TEXT, order = UI.ORDER, build = UI.build, draw = UI.draw })
+    pg.strip = T().tabStrip(pg.panel, items, (B and B.X) or UI.ORIGIN.x, (B and B.Y and B.Y.views) or -40,
+        function(key) UI.setView(key) end)
+    pg.buttons = {}
+    for _, b in ipairs(pg.strip.buttons) do pg.buttons[b.key] = b end
+    pg.strip.select(pg.view)
+end
+
+-- Another file adds a view (GuildThanksUI). Returns true when added.
+function UI.addPageView(def)
+    if type(def) ~= "table" or type(def.key) ~= "string" or def.key == "" or str(def.text) == "" then return false end
+    if UI.pageView(def.key) then return false end
+    UI.PAGE_VIEWS[#UI.PAGE_VIEWS + 1] = { key = def.key, text = def.text, build = def.build, draw = def.draw,
+        order = tonumber(def.order) or (100 + #UI.PAGE_VIEWS) }
+    sortPageViews()
+    if pg.panel then makeStrip() end
+    return true
+end
+
+local function drawView()
+    local def = UI.pageView(pg.view)
+    if def and type(def.draw) == "function" then
+        local okDraw, err = pcall(def.draw)
+        if not okDraw then UI.viewError = pg.view .. ": " .. tostring(err) end
+    end
+end
+
+-- Show one view (built the first time). Returns true when there is such a view.
+function UI.setView(key)
+    local def = UI.pageView(key)
+    if not def then return false end
+    pg.view = key
+    if not pg.panel then return true end -- the page builds it when it is first shown
+    if pg.strip then pg.strip.select(key) end
+    if not pg.built[key] then
+        local f = CreateFrame("Frame", nil, pg.panel)
+        f:SetAllPoints(pg.panel)
+        pg.frames[key], pg.built[key] = f, true
+        if type(def.build) == "function" then
+            local okBuild, err = pcall(def.build, f)
+            if not okBuild then UI.viewError = key .. ": " .. tostring(err) end
+        end
+    end
+    for k, f in pairs(pg.frames) do if k == key then f:Show() else f:Hide() end end
+    drawView()
+    return true
+end
+function UI.currentView() return pg.view end
+
+-- Draw a view again when it is the one shown (from its own file).
+function UI.refreshView(key)
+    if pg.panel and pg.panel:IsShown() and pg.view == key then drawView(); return true end
+    return false
+end
+
+function UI.buildPage(p)
+    pg.panel = p
+    sortPageViews()
+    makeStrip()
+    UI.setView(pg.view)
+end
+function UI.showPage() UI.setView(pg.view) end
+
+-- Open the page on one view (a notice, an old caller of 臨時黑箱's tab).
+function UI.openView(key)
+    if not UI.pageView(key) then key = UI.KEY end
+    pg.view = key
+    local F = ns.Framework
+    local shown = F and F.open(UI.PAGE_ID)
+    if shown and shown.id == UI.PAGE_ID then UI.setView(key); return true end
+    return false
+end
+
+-- Kept for old callers: the page registers once (it was 臨時黑箱's view).
+function UI.register()
+    local F = ns.Framework
+    if type(F) ~= "table" or type(F.register) ~= "function" then return false end
+    if UI.registered then return false end
+    UI.registered = true
+    if F.NAMES and F.NAMES.page then F.NAMES.page[UI.PAGE_ID] = UI.PAGE_TITLE end
+    F.register({
+        id = UI.PAGE_ID,
+        noGuild = "guildBank",
+        title = UI.PAGE_TITLE,
+        short = UI.PAGE_TITLE,
+        subTitle = UI.PAGE_TITLE,
+        entry = "logistics",
+        order = UI.PAGE_ORDER,
+        create = UI.buildPage,
+        show = UI.showPage,
+    })
     return true
 end
 UI.register()
+
+-- A notice (公會銀行's 清除提醒, 感謝名單's news) opens the page on its view.
+if ns.Notify and ns.Notify.setFocus then
+    ns.Notify.setFocus(UI.PAGE_ID, function(_, target)
+        local tab = type(target) == "table" and target.tab or nil
+        if tab and UI.pageView(tab) then UI.setView(tab); return true end
+        return false
+    end)
+end

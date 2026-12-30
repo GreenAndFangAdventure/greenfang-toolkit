@@ -160,7 +160,7 @@ return function(T)
         local ns = login()
         local F = ns.Framework
         local want = { roster = "職工名冊", recipes = "委託業務", orders = "委託業務", adventure = "冒險業務",
-            character = "職工檔案", supply = "物資調度", bank = "物資調度" }
+            character = "職工檔案", supply = "物資調度", bank = "物資調度", guildbank = "物資調度" } -- GF-063-A
         for id, entry in pairs(want) do
             if F.get(id) and F.select(id) then
                 ok(title():find("^綠皮冒險工具箱｜" .. entry), id .. ": " .. title())
@@ -170,7 +170,8 @@ return function(T)
         eq(title(), "綠皮冒險工具箱｜物資調度", "調貨所: no third name")
         eq(F.pageTitle(F.get("supply")), "綠皮調貨所", "the sub-tab carries the owner's name 綠皮調貨所")
         eq(F.pageTitle(F.get("bank")), "臨時黑箱", "臨時黑箱 kept")
-        eq(shownTabs(F), 2, "物資調度 has two pages: two tabs")
+        eq(F.pageTitle(F.get("guildbank")), "公會銀行", "公會銀行 its own page (GF-063-A)")
+        eq(shownTabs(F), 3, "物資調度 has three pages: three tabs (GF-063-A)")
     end)
 
     ---------------------------------------------------------------------------

@@ -1079,7 +1079,7 @@ function GB.monthlyCheck()
     stats.warned = stats.warned + 1
     if ns.Notify then
         ns.Notify.push({ module = GB.NOTIFY, key = "purge|" .. M, text = GB.warnText(info),
-            target = { page = "bank", tab = "guildbank", id = M }, ttl = 30 * GB.DAY })
+            target = { page = "guildbank", tab = "guildbank", id = M }, ttl = 30 * GB.DAY }) -- GF-063-A: its own page (was page "bank")
     end
     bump()
     return "warned"

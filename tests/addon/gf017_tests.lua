@@ -424,19 +424,23 @@ return function(T)
     -- 6. The view
     ---------------------------------------------------------------------------
 
+    -- GF-063-A: the view is the first view of the page 公會銀行 (was a view of 臨時黑箱).
     local function fakeView(ns)
-        local views = {}
-        ns.BankUI.addView = function(v) views[#views + 1] = v end
-        ns.GuildBankUI.register()
+        local views = { ns.GuildBankUI.pageView("guildbank") }
         local parent = CreateFrame("Frame", nil, UIParent)
         return views, parent
     end
 
-    test("GF-017 view: joins the page once; build once, draw many times without new frames", done(function()
+    test("GF-017 view: its own page once (GF-063-A); build once, draw many times without new frames", done(function()
         local ns = login({ lines = LINES })
         local views, parent = fakeView(ns)
-        eq(#views, 1, "registered once")
-        eq(views[1].key, "guildbank"); eq(views[1].text, "公會銀行"); eq(views[1].order, 40)
+        ok(views[1], "the view")
+        eq(views[1].key, "guildbank"); eq(views[1].text, "存款與紀錄")
+        local F = ns.Framework
+        local def = F.get("guildbank")
+        ok(def, "the page 公會銀行")
+        eq(F.entryOf(def), "logistics", "under 物資調度"); eq(F.pageTitle(def), "公會銀行", "its name")
+        eq(ns.BankUI.viewDef("guildbank"), nil, "no longer a view of 臨時黑箱")
         eq(ns.GuildBankUI.register(), false, "not twice")
         views[1].build(parent)
         local frames = #wow.state.frames

@@ -409,17 +409,17 @@ return function(T)
         ok(e.text:find("快滿 " .. GB.countText(GB.ARCHIVE_MAX), 1, true) and e.text:find(GB.monthText(M), 1, true)
             and e.text:find("會先變成每月合計", 1, true), "plain words: " .. e.text)
         ok(not e.text:find("下個月", 1, true) and not e.text:find("天", 1, true), "no days, no 下個月: " .. e.text)
-        eq(e.target.page, "bank"); eq(e.target.tab, "guildbank")
+        eq(e.target.page, "guildbank"); eq(e.target.tab, "guildbank") -- GF-063-A: the page 公會銀行 (was page "bank")
         eq(GB.monthlyCheck(), "already", "the same month: not again")
         local count = 0
         for _, x in ipairs(N.list()) do if x.module == GB.NOTIFY then count = count + 1 end end
         eq(count, 1, "one notice only")
         eq(GB.warning(), GB.warnText(info), "the page's sentence is the notice's")
-        -- A click opens 臨時黑箱 on 公會銀行.
-        ns.BankUI.setView("stock")
+        -- A click opens the page 公會銀行 on 存款與紀錄 (GF-063-A: was 臨時黑箱's tab).
+        ns.GuildBankUI.setView("guildthanks")
         eq(N.open(e), "focused", "opened")
-        eq(ns.Framework.current(), "bank", "the 臨時黑箱 page")
-        eq(ns.BankUI.controls.view, "guildbank", "on 公會銀行")
+        eq(ns.Framework.current(), "guildbank", "the 公會銀行 page")
+        eq(ns.GuildBankUI.currentView(), "guildbank", "on 存款與紀錄")
         -- The switch off: nothing shown, still only once a month.
         g.hist.warned = nil
         N.setEnabled(GB.NOTIFY, false)
@@ -483,13 +483,11 @@ return function(T)
     -- 7. Coverage and the 「可能有漏」 row
     ---------------------------------------------------------------------------
 
-    local function fakeView(ns)
-        local views = {}
-        ns.BankUI.addView = function(v) views[#views + 1] = v end
-        ns.GuildBankUI.register()
+    local function fakeView(ns) -- GF-063-A: the first view of the page 公會銀行
+        local view = ns.GuildBankUI.pageView("guildbank")
         local parent = CreateFrame("Frame", nil, UIParent)
-        views[1].build(parent)
-        return views[1], parent
+        view.build(parent)
+        return view, parent
     end
 
     test("gf018e GF-018-E 7 coverage: my reads, joined; a gap row between them; 部分紀錄 when lines are known inside; at most 50", done(function()
@@ -981,9 +979,9 @@ return function(T)
         GB.addCoverage(g, t0 - 3 * D, t0); GB.addCoverage(g, t0 - 20 * D, t0 - 10 * D)
         G.money = 99999999999
         visit()
-        ns.Framework.open("bank")
-        ns.BankUI.setView("guildbank")
-        local p = ns.Framework.panel("bank")
+        ns.Framework.open("guildbank") -- GF-063-A: its own page
+        ns.GuildBankUI.setView("guildbank")
+        local p = ns.Framework.panel("guildbank")
         p._gfTheme = ns.Theme.FONT.button
         return p, GB, g
     end

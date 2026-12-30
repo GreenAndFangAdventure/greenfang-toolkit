@@ -316,8 +316,10 @@ return function(T)
     test("GF-UI-P 6 公會銀行 starts under 庫存／申領…; 庫存, 申領 and 保管人 start there too", function()
         local ns = login()
         local B, GB = ns.BankUI, ns.GuildBankUI
-        ns.Framework.open("bank")
-        B.setView("guildbank")
+        -- GF-063-A: on its own page 公會銀行, under that page's tab row (as on 臨時黑箱 before).
+        ns.Framework.open("guildbank")
+        GB.setView("guildbank")
+        eq(ns.Framework.current(), "guildbank", "the page 公會銀行")
         local c = GB.c
         ok(c.built and c.root, "built in its own frame")
         local p = lastPoint(c.root)
@@ -402,7 +404,7 @@ return function(T)
         eq(xOf(c.stockBar), B.X + B.STOCK_W + W.SCROLL_GAP, "stock: right of its rows")
         eq(xOf(c.bar), B.X + B.ROW_W + W.SCROLL_GAP, "keepers: right of the rows")
         ok(xOf(c.bar) + W.SCROLL_W <= B.RIGHT_X, "keepers: before the right column")
-        B.setView("guildbank")
+        ns.Framework.open("guildbank") -- GF-063-A
         local g = ns.GuildBankUI.c
         ok(g.bar and g.bar.gfScrollBar, "公會銀行")
         eq(xOf(g.bar), g.rowW + W.SCROLL_GAP, "right of its rows")

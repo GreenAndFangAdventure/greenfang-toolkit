@@ -461,10 +461,21 @@ local function build(p)
     UI.controls = c
 end
 
+-- GF-063-A (D-038 補充①): views that moved to a page of their own: tab ->
+-- that page's id (公會銀行 and 感謝名單 are the page 公會銀行 now). An old
+-- notice (page "bank", tab "guildbank") or an old caller lands there.
+UI.MOVED = { guildbank = "guildbank", guildthanks = "guildbank" }
+function UI.openMoved(key)
+    local page = UI.MOVED[key]
+    local G = page and ns.GuildBankUI
+    if not (G and G.openView and ns.Framework.get(page)) then return false end
+    return G.openView(key)
+end
+
 -- Show one page (庫存 / 申領 / 保管人與分享設定 / an added one).
 function UI.setView(key)
     local def = UI.viewDef(key)
-    if not def then return false end
+    if not def then return UI.openMoved(key) end
     c.view = key
     if c.views then c.views.select(key) end
     if c.viewFrames then
@@ -1610,6 +1621,7 @@ if ns.Notify and ns.Notify.setFocus then
     ns.Notify.setFocus(UI.ID, function(_, target)
         local tab = type(target) == "table" and target.tab or nil
         if tab and UI.viewDef(tab) then UI.setView(tab); return true end
+        if tab and UI.MOVED[tab] then return UI.openMoved(tab) end -- GF-063-A: an old notice of 公會銀行／感謝名單
         return false
     end)
 end

@@ -123,7 +123,7 @@ H.TEXT = {
     supply_list = { "物品清單", "每一列寫出誰徵求、誰供應、臨時黑箱有幾個可申領、交易條件；點一列會在工具箱右邊開「細項」小視窗，列出每一位和「聯絡」，你自己的刊登可以在那裡修改、續期或結束；臨時黑箱那一列下面會寫出保管人寫的備註、可申領幾個、誰保管。" },
     supply_detail = { "誰有誰要", "選到的物品有哪些職工徵求或供應、在不在線；你自己的刊登可以在這裡修改、續期或結束。" },
     -- 物資調度｜臨時黑箱
-    bank_views = { "臨時黑箱分頁", "庫存看臨時黑箱裡有什麼；申領處理領取申請；保管人與分享設定管理誰保管；公會銀行看存款與進出。公會倉庫的物品也列在庫存裡。" },
+    bank_views = { "臨時黑箱分頁", "庫存看臨時黑箱裡有什麼（公會倉庫的物品也在裡面）；申領處理領取申請；保管人與分享設定管理誰保管。公會銀行的存款與進出在「物資調度」的「公會銀行」頁。" }, -- GF-063-A
     bank_search = { "搜尋", "打物品名，只列出符合的。" },
     bank_class = { "分類", "只看某一類物品。" },
     bank_holder = { "保管人", "只看某一位保管人身上的東西。" },
@@ -153,7 +153,7 @@ H.TEXT = {
     gb_warn = { "清除提醒", "明細快滿 " .. bankMax() .. "時，這裡和業務通知會提醒哪個月的明細會先變成每月合計（每月最多一次）；要留明細請先匯出。" },
 
     -- GF-049-A
-    gt_open = { "感謝名單", "打開捐款感謝名單：誰的公會捐款累積達到門檻。" },
+    gt_open = { "公會銀行分頁", "存款與紀錄看公會銀行的存款與進出；感謝名單看誰的公會捐款累積達到門檻。" }, -- GF-063-A (was the 感謝名單 button)
     gt_list = { "感謝名單", "只算存入公會銀行的金幣，依達成日期排，不寫實際金額。只認得名字，改名後會當成另一個人重新算。" },
     gt_me = { "不要列出我", "按了以後，會友的名單上也不會有你；同一個按鈕可以隨時改回。每個角色各按各的。" },
     gt_hide = { "隱藏、恢復", "只有會長看得到，用來拿掉算錯的一筆。會友那邊也會跟著不顯示，按「恢復」就會回來。" },
@@ -547,7 +547,13 @@ H.register("bank", {
     { key = "bank_officers", get = function() local c = bankC(); return { c.officerHead, c.officerAdd, c.officerRows } end },
     { key = "bank_scope", get = function() local c = bankC(); return { c.scopeHead, c.scopeLabel, c.scope } end },
     { key = "bank_share", get = function() return withLabel(bankC().share) end },
-    -- 公會銀行 (GuildBankUI's view)
+})
+
+-- GF-063-A (D-038 補充①): 公會銀行 is a page of its own (GuildBankUI.PAGE_ID);
+-- its words moved here from 臨時黑箱's list.
+H.register("guildbank", {
+    { key = "gt_open", get = function() return ns.GuildBankUI.pg.strip and ns.GuildBankUI.pg.strip.buttons end },
+    -- 存款與紀錄 (GuildBankUI's view)
     { key = "gb_money", get = function() local c = ns.GuildBankUI.c; return { c.moneyLabel, c.money } end },
     { key = "gb_sums", get = function() local c = ns.GuildBankUI.c; return { c.sum7, c.sum30 } end },
     { key = "gb_filter", get = function() return ns.GuildBankUI.c.filters end },
@@ -555,7 +561,6 @@ H.register("bank", {
     { key = "gb_list", get = function() local c = ns.GuildBankUI.c; return { c.heads, c.rows } end },
     { key = "gb_month", get = function() local c = ns.GuildBankUI.c; return { c.monthLabel, c.monthDrop } end }, -- GF-018-E
     { key = "gb_export", get = function() return ns.GuildBankUI.c.export end },
-    { key = "gt_open", get = function() return ns.GuildBankUI.c.thanks end }, -- GF-049-A
     { key = "gt_list", get = function() local c = ns.GuildThanksUI.c; return { c.heads, c.rows } end },
     { key = "gt_me", get = function() return ns.GuildThanksUI.c.me end },
     { key = "gt_hide", get = function() return ns.GuildThanksUI.c.hides end },
