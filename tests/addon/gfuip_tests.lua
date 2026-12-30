@@ -334,7 +334,7 @@ return function(T)
         ok(c.rowW + ns.Widgets.SCROLL_GAP + ns.Widgets.SCROLL_W <= c.w, "rows and the bar fit the width")
         ok(B.X + c.w <= B.VIEW_W, "inside the page")
         -- The other views: their first things are under the buttons too.
-        ok(B.Y.filters < stripBottom, "庫存's filters")
+        eq(B.Y.filters, nil, "GF-063-A: no 庫存 filters (調貨看板 has them)")
         ok(B.REQ_Y.todoHead < stripBottom, "申領's first heading")
         ok(B.Y.status < stripBottom and B.Y.listHead < stripBottom, "保管人's status and list")
     end)
@@ -392,16 +392,17 @@ return function(T)
         local ns = login()
         local W = ns.Widgets
         local function xOf(f) local p = lastPoint(f); return p and p[4] end
-        -- 臨時黑箱: 庫存, 保管人, 審核幹部, 申領 (two lists); 公會銀行.
+        -- 臨時黑箱: 保管人, 審核幹部, 申領 (two lists); 公會銀行. GF-063-A: the 庫存 list
+        -- is gone (調貨看板's list has its bar, below).
         ns.Framework.open("bank")
         local B = ns.BankUI
         local c = B.controls
-        local bars = { stock = c.stockBar, keepers = c.bar, officers = c.officerBar, todo = c.req.todo.bar, mine = c.req.mine.bar }
+        eq(c.stockBar, nil, "no 庫存 list")
+        local bars = { keepers = c.bar, officers = c.officerBar, todo = c.req.todo.bar, mine = c.req.mine.bar }
         for k, b in pairs(bars) do
             ok(b and b.gfScrollBar, k .. ": a bar")
             ok(xOf(b) + W.SCROLL_W <= B.VIEW_W, k .. ": inside the page")
         end
-        eq(xOf(c.stockBar), B.X + B.STOCK_W + W.SCROLL_GAP, "stock: right of its rows")
         eq(xOf(c.bar), B.X + B.ROW_W + W.SCROLL_GAP, "keepers: right of the rows")
         ok(xOf(c.bar) + W.SCROLL_W <= B.RIGHT_X, "keepers: before the right column")
         ns.Framework.open("guildbank") -- GF-063-A

@@ -3,6 +3,9 @@
 --   1 調貨看板 gets what 臨時黑箱's stock list had: 保管人 in 範圍's place
 --     while 種類 is 黑箱 (全部保管人／只看在線的／each custodian／公會倉庫),
 --     備註 on my own 黑箱 line of the 細項, why it is empty.
+--   2 公會銀行 (gold and 感謝名單) is 物資調度's third page.
+--   3 臨時黑箱 keeps 申領／保管人與分享設定／公會倉庫 (申領 first); its 庫存
+--     list is gone, 「到調貨看板」 and old callers open 調貨看板 (種類＝黑箱).
 -- Only the page and its words change: no record, message or saved key.
 -- Offline only (made-up names, GUIDs and item IDs); nothing checked in game.
 
@@ -379,5 +382,82 @@ return function(T)
         local ns2 = wow.loadAddon(ADDON_DIR)
         wow.fire("PLAYER_LOGIN"); wow.fire("PLAYER_ENTERING_WORLD"); wow.advance(5)
         eq(ns2.Framework.closedText(ns2.Framework.get("guildbank")), ns2.NO_GUILD_TEXT.guildBank, "no guild: the sentence")
+    end))
+
+    ---------------------------------------------------------------------------
+    -- 第三期：臨時黑箱拿掉庫存清單（存貨只在調貨看板）
+    ---------------------------------------------------------------------------
+
+    test("GF-063-A 3.1 臨時黑箱: 申領 first, then 保管人與分享設定 and 公會倉庫; no 庫存 page", done(function()
+        local ns = custodian(2)
+        ns.Framework.open("bank")
+        local UI, c = ns.BankUI, ns.BankUI.controls
+        eq(c.view, "requests", "申領 first")
+        local names, keys = {}, {}
+        for _, b in ipairs(c.views.buttons) do
+            if b:IsShown() then names[#names + 1] = b:GetText(); keys[#keys + 1] = b.key end
+        end
+        eq(table.concat(names, "|"), "申領|保管人與分享設定|公會倉庫", "three buttons")
+        eq(table.concat(keys, ","), "requests,setup,guildstock", "their keys")
+        eq(c.stockView, nil, "no stock view"); eq(c.stockRows, nil, "no stock rows")
+        eq(UI.drawStock, nil, "nothing draws a stock list"); eq(UI.setFilter, nil, "no stock filters")
+        eq(ns.GuildStockUI.c and ns.GuildStockUI.c.back, nil, "公會倉庫 has no 回庫存")
+        -- 公產範圍 and sharing stay on 保管人與分享設定.
+        UI.setView("setup")
+        ok(c.share:IsShown() and c.scope.bags[1]:IsShown(), "sharing and its scope there")
+    end))
+
+    test("GF-063-A 3.2 「到調貨看板」 and the old 庫存 tab open 調貨看板 with 種類＝黑箱", done(function()
+        local ns = custodian(2)
+        offerStock(ns, E, { [ITEM] = 3 })
+        ns.Framework.open("bank")
+        local UI, c = ns.BankUI, ns.BankUI.controls
+        ok(c.toBoard:IsShown() and c.boardHint:IsShown(), "the button and its line on 申領")
+        eq(c.boardHint:GetText(), UI.BOARD_HINT, "the line")
+        eq(wow.click(c.toBoard), "onclick", "pressed")
+        local S = ns.SupplyUI
+        eq(ns.Framework.current(), "supply", "調貨看板")
+        eq(S.state.tab, "guild", "公會看板")
+        eq(S.state.filter.kind, "stock", "種類＝黑箱")
+        ok(rowOf(S, ITEM), "the stock is there")
+        -- The old key.
+        ns.Framework.open("bank")
+        UI.setView("setup")
+        eq(UI.MOVED.stock, "supply", "庫存 moved")
+        ok(UI.setView("stock"), "an old caller")
+        eq(ns.Framework.current(), "supply", "調貨看板 again")
+        eq(S.state.filter.kind, "stock", "種類＝黑箱 again")
+        -- A notice for the 庫存 tab (no version sends one; an old one would).
+        ns.Framework.open("roster")
+        ns.Notify.go({ page = "bank", tab = "stock", id = "x" })
+        eq(ns.Framework.current(), "supply", "a notice for 庫存 lands on 調貨看板")
+        -- Back on 臨時黑箱: 申領, not a page that is gone.
+        ns.Framework.open("bank")
+        ok(c.view == "requests" or c.view == "setup", "a page that exists: " .. tostring(c.view))
+    end))
+
+    test("GF-063-A 3.3 the three themes: the 申領 line, the empty 我的申領 and 流程 say the theme's 黑箱 name", done(function()
+        local ns = login()
+        local UI = ns.BankUI
+        for id, short in pairs({ greenfang = "黑箱", hearth = "庫房", neutral = "倉庫" }) do
+            ns.Themes.choose(id)
+            ok(UI.BOARD_HINT:find("「" .. short .. "」", 1, true), id .. ": " .. UI.BOARD_HINT)
+            ok(UI.REQ_EMPTY.mine[2]:find("「" .. short .. "」", 1, true), id .. ": " .. UI.REQ_EMPTY.mine[2])
+            ok(ns.GuildStockUI.INTRO:find("種類選" .. short, 1, true), id .. ": " .. ns.GuildStockUI.INTRO)
+            ok(ns.Themes.tr(ns.Help.TEXT.bank_toboard[2]):find(ns.Themes.tr("臨時黑箱"), 1, true), id .. ": 說明 (臨時黑箱 in full, GF-UI-S)")
+        end
+        ns.Themes.choose("auto")
+    end))
+
+    test("GF-063-A 3.4 說明 and 流程 no longer send anybody to a 庫存 list", done(function()
+        local ns = login()
+        for k, v in pairs(ns.Help.TEXT) do
+            local all = table.concat(v, " ")
+            ok(not all:find("「庫存」", 1, true) and not all:find("庫存清單", 1, true) and not all:find("庫存分頁", 1, true), k .. ": " .. all)
+        end
+        local f = assert(io.open(ADDON_DIR .. "/FlowText.lua", "r"))
+        local src = f:read("*a"); f:close()
+        ok(src:find("會友在調貨看板選黑箱，按「申領」", 1, true), "流程: the board")
+        ok(not src:find("「庫存」", 1, true), "流程: no 「庫存」")
     end))
 end

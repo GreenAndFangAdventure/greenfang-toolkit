@@ -926,7 +926,7 @@ return function(T)
         eq(row.state:GetText(), "沒收到，等保管人再交付", "its words")
         local other = top.rows[2].req.id == 1 and top.rows[1] or top.rows[2]
         eq(other.state:GetText(), "已核准，等保管人交付")
-        eq(c.views.buttons[2]:GetText(), "申領（8）", "the badge: 8 to hand over")
+        eq(c.views.buttons[1]:GetText(), "申領（8）", "the badge: 8 to hand over (GF-063-A: the first tab)")
         -- Mine: delivered → 已收到 + 沒收到; withdrawn → 已退回 with 退回原因.
         local delivered, withdrawn
         for _, r in ipairs(bottom.rows) do
@@ -996,11 +996,12 @@ return function(T)
         -- SetWidth, so row.right (644 px in the game) is 1 px here and the
         -- count 「n」 seems to sit under the row's buttons; in the game it ends
         -- left of the 申請人 column. (2) the step line (保管人 sharing) has a
-        -- 540 px box, right-aligned: its box reaches 公會銀行, its words do not.
+        -- 540 px box, right-aligned: its box reaches the last tab (公會銀行 before
+        -- GF-063-A, 公會倉庫 now), its words do not (checked just below).
         local function known(list)
             local out = {}
             for _, x in ipairs(list) do
-                if not (x:find("^「%d+」 × Button") or (x:find("Button「公會銀行」", 1, true) and x:find("你正在分享", 1, true))) then
+                if not (x:find("^「%d+」 × Button") or ((x:find("Button「公會銀行」", 1, true) or x:find("Button「公會倉庫」", 1, true)) and x:find("你正在分享", 1, true))) then
                     out[#out + 1] = x
                 end
             end

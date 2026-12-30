@@ -1,11 +1,11 @@
 -- BankUI (GF-012 phase 1, spec v2.0 §8, design GF-012-A §6): 物資調度 →
--- 臨時黑箱. GF-012-C (owner 2026-11-28): two buttons at the top.
---   庫存 (the default): the whole page is the guild's stock (BankStock): one
---     row per item (icon, name, total, who has it, how long ago, 聯絡), as
---     many reused rows as the page holds, the wheel, and a filter row (name,
---     item class, custodian, online only; the result is kept until the data
---     or a filter changes). 聯絡 whispers at once when one custodian has it,
---     else a small menu of the custodians (online first, the most first).
+-- 臨時黑箱. GF-012-C (owner 2026-11-28): buttons at the top.
+-- GF-063-A (D-038: 存貨只在調貨看板看與申領): the 庫存 list is gone; 調貨看板
+--   (種類＝黑箱) has everything it had (保管人, 只看在線的, 備註, why empty).
+--   The page is 申領 (the default), 保管人與分享設定 and 公會倉庫 (GuildStockUI).
+--   What 調貨看板 uses stays here: 聯絡's menu (UI.contact), 申領's button and
+--   form (UI.askButton, UI.setAsk, UI.openRequest), the tooltip (UI.tipLines),
+--   the words of an empty stock (UI.STOCK_EMPTY) and of a note (UI.NOTE_*).
 --   保管人與分享設定: who is guild master, the custodian list (8 reused rows
 --     again) and its state, the guild master's buttons (指定 / 背包 / 銀行 /
 --     撤銷; everybody else sees them disabled, never lit), a custodian's own
@@ -32,22 +32,13 @@ UI.TOP = 40
 -- GF-012-D: the buttons at the top come from this list (order, then key);
 -- other files add pages with UI.addView. The three built-in ones are built
 -- with the page; an added one when it is first shown.
-UI.VIEWS = { { key = "stock", text = "庫存", order = 10 }, { key = "requests", text = "申領", order = 20 },
+UI.VIEWS = { { key = "requests", text = "申領", order = 20 }, -- GF-063-A: 庫存 (order 10) is gone; 申領 first
     { key = "setup", text = "保管人與分享設定", order = 30 } }
-UI.Y = { views = -UI.TOP, status = -UI.TOP - 44, listHead = -UI.TOP - 76, rows = -UI.TOP - 108, scopeHead = -UI.TOP - 76,
-    filters = -UI.TOP - 44, stockHead = -UI.TOP - 86, stockRows = -UI.TOP - 118 }
--- GF-012-C: the stock list fills the page: as many 44 px rows as fit above
--- the 「還有 N 項」 line at the bottom.
+UI.Y = { views = -UI.TOP, status = -UI.TOP - 44, listHead = -UI.TOP - 76, rows = -UI.TOP - 108, scopeHead = -UI.TOP - 76 }
 -- GF-UI-P: the rows leave a column on the right for the scroll bar (Widgets.scrollBar).
 UI.BAR_ROOM = ns.Widgets.SCROLL_W + ns.Widgets.SCROLL_GAP
-UI.STOCK_ROW_H, UI.STOCK_W = 44, 1060 - UI.BAR_ROOM
-UI.STOCK_MORE_H = 26
-UI.STOCK_ROWS = math.floor(((ns.Framework.PANEL_HEIGHT or 680) + UI.Y.stockRows - UI.STOCK_MORE_H - 8) / UI.STOCK_ROW_H)
-UI.STOCK_MORE = "還有 %d 項，用滑鼠滾輪往下看"
-UI.STOCK_COUNT = "共 %d 項"
--- Columns right of the item name (x from the row's right edge).
-UI.STOCK_COL = { who = 560, ago = 310, contact = 80, ask = 84 } -- GF-012-D: 申領 left of 聯絡
-UI.STOCK_HEADINGS = { "物品", "總數", "誰有", "多久前看到" }
+UI.STOCK_ROW_H, UI.STOCK_W = 44, 1060 - UI.BAR_ROOM -- (申領's rows are this wide)
+-- Why there is no stock (BankStock.rows' reason): 調貨看板 says it (SupplyUI.stockEmpty).
 UI.STOCK_EMPTY = {
     nobody = { "還沒有保管人", "會長指定保管人後，這裡會列出保管人分享的物品" },
     none = { "保管人還沒分享庫存", "保管人上線並開啟分享後就會出現" },
@@ -58,9 +49,6 @@ UI.STOCK_EMPTY = {
     search = { "找不到符合的物品", "換個名字試試" },
     filter = { "沒有符合篩選的物品", "換個分類、保管人，或取消「只看在線的保管人」" },
 }
-UI.SEARCH_DELAY = 0.15 -- owner: typing redraws at most this late
-UI.CLASS_ALL, UI.HOLDER_ALL = "全部分類", "全部保管人"
-UI.ONLINE_LABEL = "只看在線的保管人"
 UI.SHARE_LABEL = "同意分享庫存給公會" -- GF-001-D17 (was 分享庫存給公會)
 -- GF-UI-M (owner): the list scrolls with the wheel (8 pooled rows; up to 10
 -- active + 10 revoked); the same 「還有 N 位」 line as 調貨看板's detail.
@@ -79,11 +67,8 @@ UI.CONTACT_W = 260
 UI.CONTACT_BEST = "（建議）"
 UI.CONTACT_SELF = "（自己）"
 UI.AVAIL_TEXT = "可申領 " -- GF-012-D
--- GF-001-D18 (owner: 物品需要可以備註): 備註 on my own rows (left of 誰有, the
--- count moves left by UI.NOTE_ROOM), the note on the row's second line (cut
--- when long; the tooltip has the whole text), and a small bar in place of the
--- 「共 N 項」 line to write it (no new window).
-UI.NOTE_ROOM = 68
+-- GF-001-D18 (owner: 物品需要可以備註): the words of 備註 (GF-063-A: written
+-- from 調貨看板's 細項 now, SupplyUI.openStockNote).
 UI.NOTE_BUTTON = "備註"
 UI.NOTE_HINT = "最多 %d 字（%d/%d）"
 UI.NOTE_LETTERS = 120 -- the box takes this many, so a long text is told, not cut silently
@@ -318,72 +303,6 @@ function UI.guideAction(action)
     return false
 end
 
--- 庫存 (GF-012-C: the whole view): the filter row, the column header, the rows.
-local function buildStock(p)
-    local X, Y = UI.X, UI.Y
-    c.searchLabel = text(p, ns.FIELD_FONT, X, Y.filters - 6)
-    c.searchLabel:SetText("搜尋")
-    c.search = ns.Theme.editBox(p, 180, 30)
-    c.search:SetPoint("TOPLEFT", p, "TOPLEFT", X + 44, Y.filters)
-    if c.search.SetMaxLetters then c.search:SetMaxLetters(40) end
-    c.search:SetScript("OnTextChanged", function(self)
-        c.query = str(self:GetText())
-        ns.Recipes.soon("bank-stock-search", UI.SEARCH_DELAY, function()
-            if panel and panel:IsShown() then c.stockOffset = 0; UI.drawStock() end
-        end)
-    end)
-    c.search:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
-    c.classLabel = text(p, ns.FIELD_FONT, X + 244, Y.filters - 6)
-    c.classLabel:SetText("分類")
-    c.classDrop = W().dropdown(p, 160, function(v) UI.setFilter("class", v) end)
-    c.classDrop:SetPoint("TOPLEFT", p, "TOPLEFT", X + 288, Y.filters)
-    c.holderLabel = text(p, ns.FIELD_FONT, X + 468, Y.filters - 6)
-    c.holderLabel:SetText("保管人")
-    c.holderDrop = W().dropdown(p, 180, function(v) UI.setFilter("holder", v) end)
-    c.holderDrop:SetPoint("TOPLEFT", p, "TOPLEFT", X + 528, Y.filters)
-    c.online = ns.checkBox(p, UI.ONLINE_LABEL, X + 730, Y.filters, function(on) UI.setFilter("online", on) end)
-    -- GF-045-A: the 公會倉庫 page (GuildStockUI) opens from here: the row of
-    -- page buttons has no room left beside the step line.
-    c.vault = ns.Theme.button(p, "公會倉庫", 96, ns.BUTTON_H)
-    c.vault:SetPoint("TOPRIGHT", p, "TOPLEFT", X + 1060, Y.filters)
-    c.vault:SetScript("OnClick", function() UI.setView("guildstock") end)
-    c.filters = { class = "all", holder = "all", online = false }
-    c.classDrop.setItems({ { value = "all", text = UI.CLASS_ALL } }); c.classDrop.setValue("all")
-    c.holderDrop.setItems({ { value = "all", text = UI.HOLDER_ALL } }); c.holderDrop.setValue("all")
-    -- The column header (the same faint bar as 調貨所's lists).
-    c.stockHead = CreateFrame("Frame", nil, p)
-    c.stockHead:SetPoint("TOPLEFT", p, "TOPLEFT", X, Y.stockHead)
-    c.stockHead:SetSize(UI.STOCK_W, 28)
-    ns.Theme.headerBar(c.stockHead)
-    c.stockHead.cells = {}
-    local cols = { { x = 52, w = 300 }, { right = UI.STOCK_COL.who + 20 + UI.NOTE_ROOM, w = 80 },
-        { right = UI.STOCK_COL.who, w = 240 }, { right = UI.STOCK_COL.ago, w = 130 } }
-    for i, col in ipairs(cols) do
-        local fs = ns.freeText(c.stockHead:CreateFontString(nil, "ARTWORK", ns.FIELD_FONT))
-        if col.x then fs:SetPoint("LEFT", c.stockHead, "LEFT", col.x, 0); fs:SetJustifyH("LEFT")
-        elseif i == 2 then fs:SetPoint("RIGHT", c.stockHead, "RIGHT", -col.right, 0); fs:SetJustifyH("RIGHT")
-        else fs:SetPoint("LEFT", c.stockHead, "RIGHT", -col.right, 0); fs:SetJustifyH("LEFT") end
-        fs:SetWidth(col.w)
-        if fs.SetWordWrap then fs:SetWordWrap(false) end
-        fs:SetText(UI.STOCK_HEADINGS[i])
-        c.stockHead.cells[i] = fs
-    end
-    c.query, c.stockOffset = "", 0
-    c.stockRows = {}
-    for i = 1, UI.STOCK_ROWS do c.stockRows[i] = UI.stockRow(p, i) end
-    c.stockBar = UI.bar(p, X + UI.STOCK_W, Y.stockRows, UI.STOCK_ROWS * UI.STOCK_ROW_H, function(o)
-        c.stockOffset = o
-        UI.closeContact()
-        UI.drawStock()
-    end)
-    local bottom = UI.Y.stockRows - UI.STOCK_ROWS * UI.STOCK_ROW_H
-    c.stockCount = text(p, ns.LABEL_FONT, X + 4, bottom - 6, 200)
-    c.stockMore = text(p, ns.DISABLED_FONT, X + 220, bottom - 6, 500)
-    c.stock = W().statePanel(p, UI.STOCK_W, 140)
-    c.stock:SetPoint("TOPLEFT", p, "TOPLEFT", X, Y.stockRows - 20)
-    UI.buildNoteBar(p, bottom)
-end
-
 ---------------------------------------------------------------------------
 -- GF-012-D: the pages of 臨時黑箱 (data-driven buttons at the top).
 -- UI.addView({ key, text, build = function(parent), draw = function(), order })
@@ -442,10 +361,10 @@ local function build(p)
         v:SetAllPoints(p)
         return v
     end
-    c.stockView, c.setupView, c.requestsView = view(), view(), view()
-    c.viewFrames = { stock = c.stockView, setup = c.setupView, requests = c.requestsView }
-    c.built = { stock = true, setup = true, requests = true }
-    c.view = "stock"
+    c.setupView, c.requestsView = view(), view()
+    c.viewFrames = { setup = c.setupView, requests = c.requestsView }
+    c.built = { setup = true, requests = true }
+    c.view = "requests" -- GF-063-A: 申領 first (what is waiting for me)
     sortViews()
     makeStrip()
     -- GF-001-D17: the step line and its button take the tab row's right side
@@ -453,26 +372,25 @@ local function build(p)
     UI.buildGuide(p)
     c.role = text(c.setupView, ns.FIELD_FONT, UI.RIGHT_X, UI.Y.status, 360)
     buildSetup(c.setupView)
-    buildStock(c.stockView)
     UI.buildRequests(c.requestsView)
     c.setupView:Hide()
-    c.requestsView:Hide()
-    if p.HookScript then p:HookScript("OnHide", function() UI.closeContact(); UI.closeNote() end) end
+    if p.HookScript then p:HookScript("OnHide", function() UI.closeContact() end) end
     UI.controls = c
 end
 
 -- GF-063-A (D-038 補充①): views that moved to a page of their own: tab ->
 -- that page's id (公會銀行 and 感謝名單 are the page 公會銀行 now). An old
 -- notice (page "bank", tab "guildbank") or an old caller lands there.
-UI.MOVED = { guildbank = "guildbank", guildthanks = "guildbank" }
+UI.MOVED = { guildbank = "guildbank", guildthanks = "guildbank", stock = "supply" } -- GF-063-A ③: 庫存 is 調貨看板 (種類＝黑箱)
 function UI.openMoved(key)
+    if UI.MOVED[key] == "supply" then return UI.toBoard() end
     local page = UI.MOVED[key]
     local G = page and ns.GuildBankUI
     if not (G and G.openView and ns.Framework.get(page)) then return false end
     return G.openView(key)
 end
 
--- Show one page (庫存 / 申領 / 保管人與分享設定 / an added one).
+-- Show one page (申領 / 保管人與分享設定 / an added one: 公會倉庫).
 function UI.setView(key)
     local def = UI.viewDef(key)
     if not def then return UI.openMoved(key) end
@@ -491,7 +409,6 @@ function UI.setView(key)
         for k, f in pairs(c.viewFrames) do shown(f, k == key) end
     end
     UI.closeContact()
-    UI.closeNote()
     UI.refresh()
     if key == "setup" and K() then K().askIfNeeded() end
     return true
@@ -501,46 +418,6 @@ end
 function UI.refreshView(key)
     if panel and panel:IsShown() and c.view == key then UI.refresh(); return true end
     return false
-end
-
--- GF-012-B / C: one stock row (Widgets.itemRow): icon, name, total; on the
--- right who has it, how long ago, 聯絡. The tooltip: each custodian's count
--- in the bags and the bank.
-function UI.stockRow(p, i)
-    local r = W().itemRow(p, UI.STOCK_W, UI.STOCK_ROW_H)
-    r:SetPoint("TOPLEFT", p, "TOPLEFT", UI.X, UI.Y.stockRows - (i - 1) * UI.STOCK_ROW_H)
-    local function col(right, w)
-        local fs = ns.freeText(r:CreateFontString(nil, "ARTWORK", ns.LABEL_FONT))
-        fs:SetPoint("LEFT", r, "RIGHT", -right, 0)
-        fs:SetWidth(w); fs:SetJustifyH("LEFT")
-        if fs.SetWordWrap then fs:SetWordWrap(false) end
-        return fs
-    end
-    r.who = col(UI.STOCK_COL.who, 240)
-    r.ago = col(UI.STOCK_COL.ago, 130)
-    r.contact = ns.Theme.button(r, "聯絡", 72, ns.BUTTON_H)
-    r.contact:SetPoint("RIGHT", r, "RIGHT", -6, 0)
-    r.contact:SetScript("OnClick", function(self) if self.item then UI.contact(self, self.item) end end)
-    -- GF-012-D: 申領 next to 聯絡 (the small form; the custodian picked like 聯絡).
-    r.ask = UI.askButton(r) -- GF-009-17: the same button as on 調貨看板's 細項
-    r.ask:SetPoint("RIGHT", r, "RIGHT", -UI.STOCK_COL.ask, 0)
-    -- GF-001-D18: 備註 (only on rows where I am one of the custodians).
-    r.noteBtn = ns.Theme.button(r, UI.NOTE_BUTTON, UI.NOTE_ROOM - 8, ns.BUTTON_H)
-    r.noteBtn:SetPoint("RIGHT", r, "RIGHT", -(UI.STOCK_COL.who + 8), 0)
-    r.noteBtn:SetScript("OnClick", function(self) if self.item then UI.openNote(self.item) end end)
-    r.noteBtn:Hide()
-    r.setRightWidth(UI.STOCK_COL.who + 4 + UI.NOTE_ROOM)
-    r:SetScript("OnEnter", function(self)
-        W().itemTooltip(self, self.info)
-        if self.stockItem and GameTooltip then
-            for _, line in ipairs(UI.tipLines(self.stockItem)) do GameTooltip:AddLine(line, 1, 1, 1, true) end
-            GameTooltip:Show()
-        end
-    end)
-    if r.EnableMouseWheel then r:EnableMouseWheel(true) end
-    r:SetScript("OnMouseWheel", function(_, delta) UI.scrollStock(delta) end)
-    r:Hide()
-    return r
 end
 
 -- The tooltip lines of a stock row: one per custodian (背包 / 銀行 / when).
@@ -706,12 +583,10 @@ function UI.refresh()
     local Bk = B()
     local role = Bk.myRole()
     c.role:SetText("身分：" .. (Bk.ROLE_NAME[role] or "?"))
-    -- GF-012-C: the setup view is small (8 rows, nothing read from the game):
-    -- drawn every time; the stock list only while it is the view shown.
+    -- GF-012-C: the setup view is small (8 rows, nothing read from the game): drawn every time.
     UI.drawSetup()
     UI.drawGuide() -- GF-001-D17
-    if c.view == "stock" then UI.drawStock()
-    elseif c.view == "requests" then UI.drawRequests()
+    if c.view == "requests" then UI.drawRequests()
     else
         local def = UI.viewDef(c.view)
         if def and type(def.draw) == "function" then
@@ -808,102 +683,6 @@ function UI.drawSetup()
 end
 
 ---------------------------------------------------------------------------
--- GF-012-C: the stock view's filters
----------------------------------------------------------------------------
-
--- What BankStock.filter takes from the filter row now.
-function UI.filterOpts()
-    local f = c.filters or {}
-    return { q = c.query or "", class = f.class ~= "all" and f.class or nil,
-        holder = f.holder ~= "all" and f.holder or nil, online = f.online == true }
-end
-
-function UI.setFilter(key, value)
-    if not c.filters then return end
-    c.filters[key] = value
-    c.stockOffset = 0
-    UI.closeContact()
-    UI.drawStock()
-end
-
--- The two drop-downs follow what is in stock (only classes there are; every
--- custodian shown). A choice that is gone goes back to 全部.
-local function drawFilters()
-    local classes = { { value = "all", text = UI.CLASS_ALL } }
-    for _, o in ipairs(K().classOptions()) do classes[#classes + 1] = o end
-    local holders = { { value = "all", text = UI.HOLDER_ALL } }
-    for _, h in ipairs((K().holders())) do
-        holders[#holders + 1] = { value = h.a, text = h.name .. (h.own and UI.CONTACT_SELF or "") }
-    end
-    local GS = ns.GuildStock -- GF-045-A
-    if GS and GS.view().count > 0 then holders[#holders + 1] = { value = GS.HOLDER_ID, text = GS.NAME } end
-    for key, list in pairs({ class = classes, holder = holders }) do
-        local found = false
-        for _, o in ipairs(list) do if o.value == c.filters[key] then found = true end end
-        if not found then c.filters[key] = "all" end
-    end
-    c.classDrop.items = classes; c.classDrop.setValue(c.filters.class)
-    c.holderDrop.items = holders; c.holderDrop.setValue(c.filters.holder)
-    c.online.set(c.filters.online == true)
-end
-
--- Any filter besides the name box.
-local function narrowed()
-    local f = c.filters
-    return f.class ~= "all" or f.holder ~= "all" or f.online == true
-end
-
--- GF-012-B / C: the stock list (only this part is drawn on a search, a
--- filter or the wheel). Rows are reused; nothing is created here.
-function UI.drawStock()
-    if not panel then return end
-    local cur = B().current()
-    local all, why = K().rows()
-    drawFilters()
-    local opts = UI.filterOpts()
-    local rows = K().filter(opts)
-    c.stockList = rows
-    c.stockTotal = #rows
-    c.stockOffset = math.max(0, math.min(c.stockOffset or 0, #rows - UI.STOCK_ROWS))
-    if c.stockBar then c.stockBar.sync(c.stockOffset, #rows, UI.STOCK_ROWS) end
-    local rest = #rows - c.stockOffset - UI.STOCK_ROWS
-    c.stockMore:SetText(rest > 0 and string.format(UI.STOCK_MORE, rest) or "")
-    c.stockCount:SetText(#rows > 0 and string.format(UI.STOCK_COUNT, #rows) or "")
-    local mayNote = K().canNote() -- GF-001-D18 (once per draw)
-    for i, r in ipairs(c.stockRows) do
-        local item = rows[c.stockOffset + i]
-        if item then
-            r.stockItem = item
-            -- GF-012-D: 可申領 N (shared − reserved) under the name.
-            local vault, only = nil, false -- GF-045-A: nothing to 申領 of what is only in 公會倉庫
-            if ns.GuildStock then vault, only = ns.GuildStock.placeOf(item) end
-            local avail = R() and not only and R().itemAvailable(item) or nil
-            r.set(item.itemID, item.total, { stripe = c.stockOffset + i, sub = UI.subText(item, avail, vault) })
-            r.noteBtn.item = item
-            shown(r.noteBtn, mayNote and UI.isMine(item))
-            r.who:SetText(K().whoText(item))
-            r.ago:SetText(item.t and ns.Recipes.agoText(item.t) or "")
-            r.contact.item = item
-            local e = K().contactEntry(item)
-            setEnabled(r.contact, e ~= nil and ns.Supply.canContact(e))
-            UI.setAsk(r.ask, item) -- GF-009-17: one rule for here and 調貨看板
-        else
-            r.stockItem, r.contact.item, r.ask.item, r.noteBtn.item = nil, nil, nil, nil
-            r:Hide()
-        end
-    end
-    if #rows > 0 then
-        c.stock.set(nil)
-        shown(c.stockHead, true)
-    else
-        local key = cur.state ~= "ok" and "list" or (#all > 0 and (narrowed() and "filter" or "search")) or why
-        local t = UI.STOCK_EMPTY[key] or UI.STOCK_EMPTY.none
-        c.stock.set(key == "list" and "unknown" or "empty", t[1], t[2])
-        shown(c.stockHead, false)
-    end
-end
-
----------------------------------------------------------------------------
 -- GF-001-D18: 備註
 ---------------------------------------------------------------------------
 
@@ -921,97 +700,6 @@ end
 function UI.isMine(item)
     for _, p in ipairs(item and item.places or {}) do if p.h.own then return true end end
     return false
-end
-
--- The bar: 「備註：<物品>」 [box] 儲存 清除 取消 and the count / result.
-function UI.buildNoteBar(p, bottom)
-    local bar = CreateFrame("Frame", nil, p)
-    bar:SetPoint("TOPLEFT", p, "TOPLEFT", UI.X, bottom)
-    bar:SetSize(UI.STOCK_W, 34)
-    bar.label = text(bar, ns.FIELD_FONT, 4, -6, 196)
-    bar.box = ns.Theme.editBox(bar, 420, 30)
-    bar.box:SetPoint("TOPLEFT", bar, "TOPLEFT", 206, 0)
-    if bar.box.SetMaxLetters then bar.box:SetMaxLetters(UI.NOTE_LETTERS) end
-    bar.box:SetScript("OnTextChanged", function() UI.drawNoteHint() end)
-    bar.box:SetScript("OnEnterPressed", function() UI.saveNote() end)
-    bar.box:SetScript("OnEscapePressed", function() UI.closeNote() end)
-    local O = ns.OrdersUI
-    bar.save = O.textButton(bar, "儲存", function() UI.saveNote() end, 72)
-    bar.save:SetPoint("TOPLEFT", bar, "TOPLEFT", 640, -2)
-    bar.clear = O.textButton(bar, "清除", function() UI.clearNote() end, 72)
-    bar.clear:SetPoint("TOPLEFT", bar, "TOPLEFT", 720, -2)
-    bar.cancel = O.textButton(bar, "取消", function() UI.closeNote() end, 72)
-    bar.cancel:SetPoint("TOPLEFT", bar, "TOPLEFT", 800, -2)
-    bar.hint = text(bar, ns.DISABLED_FONT, 882, -6, UI.STOCK_W - 886)
-    bar:Hide()
-    c.noteBar = bar
-end
-
-local function hintColor(key)
-    local col = c.noteBar and W().COLOR[key]
-    if col then c.noteBar.hint:SetTextColor(col[1], col[2], col[3]) end
-end
-
--- The count under the box (red past the limit), or a message.
-function UI.drawNoteHint(msg)
-    local bar = c.noteBar
-    if not bar then return end
-    if msg then bar.hint:SetText(msg); hintColor("bad"); return end
-    local raw = str(bar.box:GetText())
-    local n, max = K().chars(K().cleanNote(raw) or raw), K().NOTE_MAX
-    bar.hint:SetText(string.format(UI.NOTE_HINT, max, n, max))
-    hintColor(n > max and "bad" or "muted")
-end
-
--- item: a stock row with a place of mine. Returns the bar or nil.
-function UI.openNote(item)
-    local bar = c.noteBar
-    if not bar or not item or not UI.isMine(item) or not K().canNote() then return nil end
-    UI.closeContact()
-    bar.itemID = item.itemID
-    bar.label:SetText("備註：" .. (ns.Supply.itemName(item.itemID) or ("物品 " .. item.itemID)))
-    bar.box:SetText(K().myNote(item.itemID))
-    shown(c.stockCount, false); shown(c.stockMore, false)
-    bar:Show()
-    UI.drawNoteHint()
-    if bar.box.SetFocus then bar.box:SetFocus() end
-    return bar
-end
-
-function UI.closeNote()
-    local bar = c.noteBar
-    if not bar or not bar:IsShown() then return end
-    if bar.box.ClearFocus then bar.box:ClearFocus() end
-    bar.itemID = nil
-    bar:Hide()
-    shown(c.stockCount, true); shown(c.stockMore, true)
-end
-
--- Returns BankStock.setNote's result; the bar closes when it was kept.
-function UI.saveNote(value)
-    local bar = c.noteBar
-    if not bar or not bar.itemID then return nil end
-    local r = K().setNote(bar.itemID, value or bar.box:GetText())
-    if r == "saved" or r == "cleared" or r == "same" then
-        UI.closeNote()
-        if panel and panel:IsShown() then UI.drawStock() end
-    elseif r == "too-long" then
-        UI.drawNoteHint(string.format(UI.NOTE_RESULT["too-long"], K().NOTE_MAX))
-    else
-        UI.drawNoteHint(UI.NOTE_RESULT[r] or tostring(r))
-    end
-    return r
-end
-function UI.clearNote() return UI.saveNote("") end
-
-function UI.scrollStock(delta)
-    local before = c.stockOffset or 0
-    local after = math.max(0, math.min((c.stockTotal or 0) - UI.STOCK_ROWS, before - (delta or 0)))
-    if after == before then return false end
-    c.stockOffset = after
-    UI.closeContact()
-    UI.drawStock()
-    return true
 end
 
 ---------------------------------------------------------------------------
@@ -1176,10 +864,15 @@ UI.REQ_BUTTON_W = 64
 UI.REQ_MORE = "還有 %d 筆，用滑鼠滾輪往下看"
 UI.REQ_EMPTY = {
     todo = { "沒有要你處理的申領", "有人向你申領、或等你核准時會出現在這裡" },
-    mine = { "你還沒有申領", "在「庫存」清單按「申領」就可以申請" },
+    mine = { "你還沒有申領", "在調貨看板（種類選「黑箱」）點一列，按「申領」就可以申請" }, -- GF-063-A (was 「庫存」清單)
     list = { "還沒有保管人名單", "等會長的名單傳到" },
 }
 UI.REQ_NOTE = "交付請自己交易或郵寄給對方，給了以後再按「已交付」；收到後請按「已收到」"
+-- GF-063-A: where the stock is now, and a button that goes there.
+UI.BOARD_HINT = "存貨和申領請到「調貨看板」，種類選「黑箱」"
+UI.BOARD_BUTTON = "到調貨看板"
+UI.BOARD_BUTTON_W = 120
+ns.Themes.register(UI.REQ_EMPTY); ns.Themes.register(UI, { "BOARD_HINT" }) -- GF-026-A3: the theme's 黑箱 name
 
 local function reqRow(p, y, i, list)
     local r = W().itemRow(p, UI.STOCK_W, UI.REQ_ROW_H)
@@ -1230,6 +923,24 @@ function UI.buildRequests(p)
     c.reqResult = text(p, ns.LABEL_FONT, X + 4, bottom - 8, 500)
     c.reqNote = text(p, ns.DISABLED_FONT, X + 4, bottom - 36, UI.STOCK_W)
     c.reqNote:SetText(UI.REQ_NOTE)
+    -- GF-063-A: on 我的申領's header line, at the right: where the stock is, and the button.
+    c.toBoard = ns.OrdersUI.textButton(p, UI.BOARD_BUTTON, function() UI.toBoard() end, UI.BOARD_BUTTON_W)
+    c.toBoard:SetPoint("TOPRIGHT", p, "TOPLEFT", X + UI.STOCK_W, Y.mineHead + 4)
+    c.boardHint = text(p, ns.DISABLED_FONT, X + 520, Y.mineHead, UI.STOCK_W - 520 - UI.BOARD_BUTTON_W - 10)
+    c.boardHint:SetJustifyH("RIGHT")
+    c.boardHint:SetText(UI.BOARD_HINT)
+    c.req.mine.more:SetWidth(360) -- (「還有 N 筆」 left of the hint)
+end
+
+-- GF-063-A: 調貨看板 with 種類＝黑箱 (every other filter off). Returns true when it opened.
+function UI.toBoard()
+    local F, S = ns.Framework, ns.SupplyUI
+    if not (F.get("supply") and S) then return false end
+    local shownDef = F.open("supply")
+    if not (shownDef and shownDef.id == "supply") then return false end
+    S.setTab("guild")
+    S.setKind("stock")
+    return true
 end
 
 local function whoText(v, list)

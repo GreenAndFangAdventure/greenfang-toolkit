@@ -165,8 +165,9 @@ return function(T)
             local pt = c[k]._points[1]
             ok(-pt[5] >= line + 8, k .. " below the sub-tab line with a gap (" .. -pt[5] .. " vs " .. line .. ")")
         end
-        local pt = c.stock._points[1]
-        ok(-pt[5] + c.stock._h <= F.PANEL_HEIGHT, "庫存 inside the page")
+        -- GF-063-A: no 庫存 list; 申領 (first) and its 「到調貨看板」 inside the page.
+        local pt = c.toBoard._points[1]
+        ok(-pt[5] >= line + 8 and -pt[5] + c.toBoard._h <= F.PANEL_HEIGHT, "到調貨看板 inside the page")
         -- Switch 臨時黑箱 -> 調貨所 -> 臨時黑箱.
         F.open("supply")
         ok(not p:IsShown(), "黑箱 page hidden")
