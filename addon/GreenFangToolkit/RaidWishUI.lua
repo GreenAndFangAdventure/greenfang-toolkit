@@ -11,6 +11,10 @@
 -- shown names in a selected box: Ctrl+C, no whispers in 1A). GF-060-A2: the
 -- windows drag; ＋ 加人 picks from the whole roster; 清除 reads 移出.
 -- Times are the server's (RaidWish.wallOf; 時間來源待探測確認).
+-- GF-060-A4 (owner, 0.16.74: 「時間好複雜，好難用／太多按鈕」): the hours are
+-- squares to click (one an hour, the same squares in 設定); the raids are
+-- the game's icons; a row's 設定 / 移出 are in its menu (a click on the row);
+-- the filters are one line (搜尋, 團本, 更多篩選). The look is Theme's.
 
 local _, ns = ...
 local str = ns.str
@@ -32,16 +36,19 @@ UI.BUTTON_TEXT = "團本意願"
 UI.CELL_W, UI.CELL_H = 17, 22 -- 48 half hours x 17 = 816: the grid fills the width
 UI.GRID_X = 60
 UI.Y = { tabs = -40, rank = -40, rankNote = -74,
-    list = -108, note = -144, -- 名單
+    list = -108, note = -142, -- 名單
     stat = -110, raids = -136, hours = -180, grid = -198, best = -360, goList = -400, -- 統計
-    mine = -108, intro = -138, editor = -196, share = -312 } -- 我的設定
+    mine = -108, intro = -136, editor = -170 } -- 我的設定 (分享 under the editor's right column)
 UI.GRID_Y = UI.Y.grid
-UI.LIST_Y = -208
+UI.LIST_Y = -196
 UI.PAGES = { { key = "list", text = "名單" }, { key = "stats", text = "統計" }, { key = "mine", text = "我的設定" } }
 UI.PAGE_OK = { list = true, stats = true, mine = true }
 UI.ALL_RAIDS = "全部團本"
-UI.COL = { name = 8, role = 190, self = 250, mgr = 540, buttons = 800 }
-UI.INTRO = "想去哪幾座團本、每週什麼時間可以（伺服器時間，所有團本共用）。有裝工具箱的人自己填；團本管理者可以幫沒裝的人設定，兩邊分開顯示。"
+UI.COL = { name = 8, role = 190, self = 250, mgr = 580 }
+UI.INTRO = "點圖示選想去的團本，點格子選每週可以的時間（所有團本共用），改了馬上存。"
+UI.MORE_FILTERS = "更多篩選"
+UI.FILTERS = { { "online", "只看在線" }, { "notool", "只看沒裝工具箱" }, { "mismatch", "只看不一致" } }
+UI.ROW_HINT = "按一下這一列：設定、移出"
 UI.STAT_HINT = "每座幾人想去。按一下團本：格子和名單只看那一座（按「全部」回來）；按「到名單看」直接去名單頁看這些人。"
 UI.ADD_TEXT = "＋ 加人"
 UI.ADD_NOTE = "加人：從公會名冊選人（沒裝工具箱的也可以）。移出：只清管理者設定，本人的意願不動，可以復原。"
@@ -98,138 +105,427 @@ function UI.buildRosterButton(page, x, y)
 end
 
 ---------------------------------------------------------------------------
--- Adding a slot: 星期 -> 開始 (hour) -> :00 / :30 -> 長度 (menus)
+-- GF-060-A4 (owner, 0.16.74: 「團本設定的時間好複雜，好難用／介面上太多按鈕」):
+-- the hours are a week of squares: 星期一 - 日 across, the hours down, one
+-- square an hour. A click turns a square on or off; holding the button and
+-- moving paints the same way. Quick fills: 平日晚上, 週末下午, 週末晚上 (a
+-- second press takes them off again), 全部清除 (asks first). 下午到半夜 by
+-- default (12:00 - 隔天 02:00: the night's last hours stay under the evening
+-- they belong to), 顯示全天 for the whole day.
+-- What is saved is unchanged: RW's half-hour slots { d, s, l }, at most
+-- RW.MAX_SLOTS after RW.normalize. An hour square is two half hours:
+--   * old half-hour data (19:30 - 20:00) shows as half a square and is kept
+--     as it is until that square is clicked; a click on a half square fills
+--     the whole hour (it adds 30 minutes, it never drops any);
+--   * more than RW.MAX_SLOTS runs: refused before saving (a quick fill as a
+--     whole, a drag back to where it started), and the line says why;
+--   * past midnight: the week is a ring (Saturday 23:00 - 隔天 01:00 is one run).
 ---------------------------------------------------------------------------
 
-UI.LENGTHS = { 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 16, 20, 24, 48 } -- half hours
-local function lengthText(l)
-    local h = l / 2
-    return (h % 1 == 0) and string.format("%d 小時", h) or string.format("%.1f 小時", h)
+UI.EVENING = { from = 12, to = 26 } -- hours: 12:00 to 02:00 the next day
+UI.FULL = { from = 0, to = 24 }
+UI.DAY_ORDER = { 1, 2, 3, 4, 5, 6, 0 } -- 星期一 first (RW.WEEKDAY: 0 = 日)
+UI.GRID = { labelW = 64, colW = 68, rowH = 28, rowHFull = 16, head = 22 }
+UI.QUICK = {
+    { key = "weeknight", text = "平日晚上", days = { 1, 2, 3, 4, 5 }, from = 20, to = 24, tip = "星期一到五 20:00～24:00" },
+    { key = "weekendday", text = "週末下午", days = { 6, 0 }, from = 13, to = 18, tip = "星期六、日 13:00～18:00" },
+    { key = "weekendnight", text = "週末晚上", days = { 6, 0 }, from = 20, to = 24, tip = "星期六、日 20:00～24:00" },
+}
+UI.GRID_NOTE = { many = "最多 %d 段（連在一起的格子算一段）：這次沒有存，先清掉一些再塗。",
+    half = "有 %d 格只有半小時（舊的設定），照原樣保留；點一下會補滿那一小時。",
+    hidden = "另外有 %d 小時在早上，按「顯示全天」看。" }
+-- Raid icons: the game's own files only (a list per raid: the first the client
+-- has). A raid with none of them (or a new raid) shows its short name instead.
+-- Not checked in the WoW Forever client yet.
+UI.RAID_ICON = {
+    o = { "Interface\\Icons\\INV_Misc_Head_Dragon_01" },
+    h = { "Interface\\Icons\\Spell_Nature_ProtectionformNature", "Interface\\Icons\\Spell_Nature_Tranquility" },
+    b = { "Interface\\Icons\\Ability_Racial_BearForm", "Interface\\Icons\\Spell_Nature_Sleep" },
+}
+UI.ICON = { size = 44, step = 58, rowH = 72 }
+
+-- The half hours (0 - 335) under the square of day d at hour hr (hr 24, 25 =
+-- 00, 01 of the next day).
+function UI.halves(d, hr)
+    local day = (d + math.floor(hr / 24)) % 7
+    local k = day * RW().DAY + (hr % 24) * 2
+    return k, k + 1
 end
--- onPick({ d, s, l }) once all four are chosen.
-function UI.slotMenu(owner, onPick)
-    local items = { { text = "星期幾（伺服器時間）", header = true } }
-    for _, d in ipairs({ 1, 2, 3, 4, 5, 6, 0 }) do
-        items[#items + 1] = { text = "星期" .. RW().WEEKDAY[d], fn = function()
-            local hours = { { text = "星期" .. RW().WEEKDAY[d] .. "：幾點開始", header = true } }
-            for h = 0, 23 do
-                hours[#hours + 1] = { text = string.format("%02d 點", h), fn = function()
-                    ns.showMenu(owner, {
-                        { text = string.format("%02d:00", h), fn = function() UI.lengthMenu(owner, d, h * 2, onPick) end },
-                        { text = string.format("%02d:30", h), fn = function() UI.lengthMenu(owner, d, h * 2 + 1, onPick) end },
-                    })
-                end }
-            end
-            ns.showMenu(owner, hours)
-        end }
-    end
-    ns.showMenu(owner, items)
-    return items
+function UI.cellsOf(slots)
+    return RW().cells(RW().normalize(slots or {}) or slots or {}) or {}
 end
-function UI.lengthMenu(owner, d, s, onPick)
-    local items = { { text = "星期" .. RW().WEEKDAY[d] .. " " .. RW().halfText(s) .. " 起，可以多久", header = true } }
-    for _, l in ipairs(UI.LENGTHS) do
-        items[#items + 1] = { text = lengthText(l) .. "（到 " .. RW().halfText(s + l) .. (s + l > RW().DAY and "，隔天" or "") .. "）",
-            fn = function() onPick({ d = d, s = s, l = l }) end }
-    end
-    ns.showMenu(owner, items)
-    return items
-end
--- 移除一段: a menu of the slots.
-function UI.removeMenu(owner, slots, onRemove)
-    if #slots == 0 then return nil end
-    local items = { { text = "移除哪一段", header = true } }
-    for i, sl in ipairs(slots) do
-        items[#items + 1] = { text = RW().slotText(sl), fn = function() onRemove(i) end }
-    end
-    ns.showMenu(owner, items)
-    return items
+function UI.slotsOf(cells)
+    local list = {}
+    for k in pairs(cells) do list[#list + 1] = { d = math.floor(k / RW().DAY), s = k % RW().DAY, l = 1 } end
+    return RW().normalize(list)
 end
 
+-- A raid's icon on a texture: true when one of the files worked.
+local function raidIcon(tex, code)
+    for _, file in ipairs(UI.RAID_ICON[code] or {}) do
+        local G = ns.GameIcons
+        if (not G or G.has(file)) and ns.Icons.set(tex, file) then
+            if tex.SetTexCoord and G then tex:SetTexCoord(G.ICON_CROP[1], G.ICON_CROP[2], G.ICON_CROP[3], G.ICON_CROP[4]) end
+            return true
+        end
+    end
+    return false
+end
+UI.raidIcon = raidIcon
+
 ---------------------------------------------------------------------------
--- An editor: the raids, (我不去團本), (職責), the hours. Used for 我的設定
--- (each change is saved at once) and in the 團本管理者's 設定 popup.
+-- An editor: the raids (icons), (我不去團本), (職責), the hours (squares).
+-- Used for 我的設定 (each change is saved at once) and in the 團本管理者's
+-- 設定 popup (saved with 儲存). opts: noGo, roles, onChange, say.
 ---------------------------------------------------------------------------
 
 local function buildEditor(parent, x, y, opts)
-    local e = { boxes = {}, state = { raids = "", slots = {}, roles = "" } }
-    e.raidLabel = text(parent, ns.FIELD_FONT, x, y - 6, 60)
-    e.raidLabel:SetText("想去")
-    local bx = x + 60
-    for _, r in ipairs(RW().raids()) do
-        local code = r.code
-        local b = ns.checkBox(parent, r.name, bx, y, function(on)
-            local set = e.state.raids:gsub(code, "")
-            if on then set = set .. code end
-            e.state.raids = RW().sortRaids(set)
-            if on then e.state.noGo = nil end
-            e.changed()
-        end)
-        b.code = code
-        e.boxes[#e.boxes + 1] = b
-        bx = bx + 28 + ns.labelWidth(r.name) + 24
+    local T = ns.Theme
+    local G = UI.GRID
+    local e = { boxes = {}, squares = {}, quick = {}, state = { raids = "", slots = {}, roles = "" }, cells = {}, full = false }
+    -- The hours, left.
+    e.timeLabel = T.sectionHeader(parent, "每週可以的時間（伺服器時間）", x, y, G.labelW + 7 * G.colW)
+    e.dayHeads = {}
+    for i, d in ipairs(UI.DAY_ORDER) do
+        local fs = text(parent, ns.FIELD_FONT, x + G.labelW + (i - 1) * G.colW, y - 32, G.colW)
+        fs:SetJustifyH("CENTER")
+        fs:SetText("星期" .. RW().WEEKDAY[d])
+        e.dayHeads[i] = fs
     end
+    e.grid = CreateFrame("Frame", nil, parent)
+    e.grid:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y - 54)
+    e.grid:SetSize(G.labelW + 7 * G.colW, 24 * G.rowHFull)
+    e.grid:SetScript("OnHide", function() e.endPaint() end)
+    e.hourLabels = {}
+    for row = 1, 24 do
+        local fs = text(e.grid, ns.DISABLED_FONT, 0, 0, G.labelW - 6)
+        e.hourLabels[row] = fs
+        e.squares[row] = {}
+        for i, d in ipairs(UI.DAY_ORDER) do
+            local sq = CreateFrame("Button", nil, e.grid)
+            sq.bg = sq:CreateTexture(nil, "BACKGROUND"); sq.bg:SetAllPoints()
+            sq.top = sq:CreateTexture(nil, "ARTWORK")
+            sq.top:SetPoint("TOPLEFT", sq, "TOPLEFT", 0, 0); sq.top:SetPoint("RIGHT", sq, "RIGHT", 0, 0)
+            sq.bottom = sq:CreateTexture(nil, "ARTWORK")
+            sq.bottom:SetPoint("BOTTOMLEFT", sq, "BOTTOMLEFT", 0, 0); sq.bottom:SetPoint("RIGHT", sq, "RIGHT", 0, 0)
+            T.color(sq.bg, i % 2 == 1 and T.C.rowA or T.C.rowB)
+            T.color(sq.top, T.C.selLine, 0.9); T.color(sq.bottom, T.C.selLine, 0.9)
+            sq.d, sq.row = d, row
+            if sq.RegisterForClicks then sq:RegisterForClicks("LeftButtonUp") end
+            sq:SetScript("OnMouseDown", function(self) e.startPaint(self) end)
+            sq:SetScript("OnMouseUp", function() e.endPaint() end)
+            sq:SetScript("OnEnter", function(self)
+                if e.paint then
+                    local down = rawget(_G, "IsMouseButtonDown")
+                    if type(down) == "function" and not down("LeftButton") then e.endPaint() else e.paintSquare(self) end
+                end
+                if not e.paint then UI.squareTip(e, self) end
+            end)
+            sq:SetScript("OnLeave", hideTip)
+            e.squares[row][i] = sq
+        end
+    end
+    e.note = text(parent, ns.DISABLED_FONT, x, y - 54 - 24 * G.rowHFull - 14, G.labelW + 7 * G.colW, true)
+    -- The raids, the role, the quick fills: right.
+    local rx = x + G.labelW + 7 * G.colW + 30
+    local rw = 350
+    e.raidLabel = T.sectionHeader(parent, "想去的團本（點圖示切換）", rx, y, rw)
+    local per = math.max(1, math.floor((rw + UI.ICON.step - UI.ICON.size) / UI.ICON.step))
+    local raids = RW().raids()
+    for i, r in ipairs(raids) do
+        local code = r.code
+        local b = CreateFrame("Button", nil, parent)
+        b:SetSize(UI.ICON.size, UI.ICON.size)
+        b:SetPoint("TOPLEFT", parent, "TOPLEFT", rx + ((i - 1) % per) * UI.ICON.step, y - 32 - math.floor((i - 1) / per) * UI.ICON.rowH)
+        b.bg = T.fill(b, T.C.input)
+        b.icon = b:CreateTexture(nil, "ARTWORK")
+        b.icon:SetPoint("TOPLEFT", b, "TOPLEFT", 3, -3); b.icon:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -3, 3)
+        b.hasIcon = raidIcon(b.icon, code)
+        -- No icon: the short name in the square (the words stand in).
+        b.word = ns.freeText(b:CreateFontString(nil, "OVERLAY", ns.LABEL_FONT))
+        b.word:SetPoint("CENTER", b, "CENTER", 0, 0)
+        b.word:SetText(b.hasIcon and "" or (r.short or r.name))
+        if b.hasIcon then b.word:Hide() else b.icon:Hide() end
+        b.ring = T.border(b, T.C.selLine, "OVERLAY", 0, 2)
+        b.name = text(parent, ns.DISABLED_FONT, 0, 0, UI.ICON.step)
+        b.name:ClearAllPoints(); b.name:SetPoint("TOP", b, "BOTTOM", 0, -2)
+        b.name:SetJustifyH("CENTER")
+        b.name:SetText(r.short or r.name)
+        b.code, b.raid = code, r
+        function b.set(on)
+            b.checked = on and true or false
+            b.ring.show(b.checked)
+            if b.icon.SetDesaturated then b.icon:SetDesaturated(not b.checked) end
+            local a = b.checked and 1 or 0.35
+            if b.icon.SetAlpha then b.icon:SetAlpha(a) end
+            if b.word.SetAlpha then b.word:SetAlpha(a) end
+            ns.setTextColor(b.name, b.checked and "white" or "disabled")
+        end
+        b:SetScript("OnClick", function() e.toggleRaid(code) end)
+        b:SetScript("OnEnter", function(self)
+            tip(self, { r.name, self.checked and "想去（點一下改成不去）" or "沒選（點一下改成想去）" })
+        end)
+        b:SetScript("OnLeave", hideTip)
+        b.set(false)
+        e.boxes[#e.boxes + 1] = b
+    end
+    local ny = y - 32 - math.max(1, math.ceil(#raids / per)) * UI.ICON.rowH
     if opts.noGo then
-        e.noGo = ns.checkBox(parent, "我不去團本", bx + 10, y, function(on)
+        e.noGo = ns.checkBox(parent, "我不去團本", rx, ny, function(on)
             e.state.noGo = on or nil
             e.changed()
         end)
+        ny = ny - 36
     end
-    local ry = y - 36
-    e.roleLabel = text(parent, ns.FIELD_FONT, x, ry - 6, 60)
+    e.roleLabel = text(parent, ns.FIELD_FONT, rx, ny - 6, 50)
     e.roleLabel:SetText("職責")
     if opts.roles then
         -- The manager's form: main role (or none) for people without 職責定位.
-        e.role = ns.choiceButton(parent, 140, x + 60, ry, function()
+        e.role = ns.choiceButton(parent, 140, rx + 50, ny, function()
             return { { value = "", text = "不指定" }, { value = "t", text = "坦" }, { value = "h", text = "補" }, { value = "d", text = "輸出" } }
         end, function(v) e.state.roles = v or ""; e.changed() end, "不指定")
     else
-        e.roleText = text(parent, ns.LABEL_FONT, x + 60, ry - 6, 420)
+        e.roleText = text(parent, ns.LABEL_FONT, rx + 50, ny - 6, rw - 50, true)
     end
-    local ty = ry - 36
-    e.timeLabel = text(parent, ns.FIELD_FONT, x, ty - 6, 150)
-    e.timeLabel:SetText("每週可以的時間")
-    e.slotsText = text(parent, ns.LABEL_FONT, x + 150, ty - 6, opts.slotsW or 460, true)
-    e.add = O().textButton(parent, "+ 加一段", function(self)
-        UI.slotMenu(self, function(sl)
-            local list = {}
-            for _, s in ipairs(e.state.slots) do list[#list + 1] = s end
-            list[#list + 1] = sl
-            local merged = RW().normalize(list)
-            if not merged then e.say("many"); return end
-            e.state.slots = merged
-            e.changed()
-        end)
-    end)
-    e.add:SetPoint("TOPLEFT", parent, "TOPLEFT", x + 150 + (opts.slotsW or 460) + 10, ty)
-    e.remove = O().textButton(parent, "移除一段", function(self)
-        UI.removeMenu(self, e.state.slots, function(i)
-            table.remove(e.state.slots, i)
-            e.changed()
-        end)
-    end)
-    e.remove:SetPoint("LEFT", e.add, "RIGHT", 8, 0)
-    function e.set(st)
-        e.state = { raids = st.raids or "", slots = st.slots or {}, noGo = st.noGo, roles = st.roles or "" }
+    local qy = ny - 64
+    e.quickLabel = T.sectionHeader(parent, "快速填時段", rx, qy, rw)
+    local bw = math.floor((rw - 10) / 2)
+    local spots = {}
+    for i, q in ipairs(UI.QUICK) do
+        local b = O().textButton(parent, q.text, function() e.pressQuick(q) end, bw)
+        spots[i] = b
+        b.q = q
+        b:SetScript("OnEnter", function(self) tip(self, { q.text, q.tip .. "（再按一次拿掉）" }) end)
+        b:SetScript("OnLeave", hideTip)
+        e.quick[#e.quick + 1] = b
+    end
+    e.clear = O().textButton(parent, "全部清除", function() e.pressClear() end, bw)
+    e.clear:SetScript("OnEnter", function(self) tip(self, { "全部清除", "清掉所有時段（包括沒顯示的），會先問你" }) end)
+    e.clear:SetScript("OnLeave", hideTip)
+    spots[#spots + 1] = e.clear
+    for i, b in ipairs(spots) do
+        b:SetPoint("TOPLEFT", parent, "TOPLEFT", rx + ((i - 1) % 2) * (bw + 10), qy - 32 - math.floor((i - 1) / 2) * 36)
+    end
+    e.fullButton = O().textButton(parent, "顯示全天", function() e.setFull(not e.full) end, bw)
+    e.fullButton:SetPoint("TOPLEFT", parent, "TOPLEFT", rx, qy - 32 - 2 * 36)
+    e.count = text(parent, ns.DISABLED_FONT, rx + bw + 10, qy - 32 - 2 * 36 - 6, bw)
+    e.bottomY = qy - 32 - 3 * 36 -- under the right column (mine: 分享)
+    e.rightX = rx
+
+    -- The squares shown: 下午到半夜 or the whole day.
+    function e.range() return e.full and UI.FULL or UI.EVENING end
+    function e.layout()
+        local r = e.range()
+        local n = r.to - r.from
+        local h = e.full and G.rowHFull or G.rowH
+        for row = 1, 24 do
+            local hr = r.from + row - 1
+            local lab = e.hourLabels[row]
+            if row <= n then
+                lab:ClearAllPoints(); lab:SetPoint("TOPLEFT", e.grid, "TOPLEFT", 0, -(row - 1) * h - (h - 14) / 2)
+                lab:SetText(hr >= 24 and string.format("隔天%02d", hr - 24) or string.format("%02d:00", hr))
+                lab:Show()
+            else
+                lab:Hide()
+            end
+            for i, sq in ipairs(e.squares[row]) do
+                if row <= n then
+                    sq:ClearAllPoints()
+                    sq:SetPoint("TOPLEFT", e.grid, "TOPLEFT", G.labelW + (i - 1) * G.colW, -(row - 1) * h)
+                    sq:SetSize(G.colW - 2, h - 2)
+                    sq.top:SetHeight((h - 2) / 2); sq.bottom:SetHeight((h - 2) / 2)
+                    sq.hr = hr
+                    sq:Show()
+                else
+                    sq.hr = nil
+                    sq:Hide()
+                end
+            end
+        end
+        e.fullButton:SetText(e.full and "只看下午到半夜" or "顯示全天")
+    end
+    function e.setFull(on)
+        e.full = on and true or false
+        e.layout()
         e.draw()
     end
+    -- Hours outside 下午到半夜 (02:00 - 12:00) with something set.
+    function e.hiddenHours()
+        local n = 0
+        for d = 0, 6 do
+            for hr = 2, 11 do
+                local a, b = UI.halves(d, hr)
+                if e.cells[a] or e.cells[b] then n = n + 1 end
+            end
+        end
+        return n
+    end
+
+    function e.set(st)
+        e.state = { raids = st.raids or "", slots = st.slots or {}, noGo = st.noGo, roles = st.roles or "" }
+        e.cells = UI.cellsOf(e.state.slots)
+        e.paint, e.warn = nil, nil
+        e.full = e.hiddenHours() > 0 -- something in the morning: open on the whole day
+        e.layout()
+        e.draw()
+    end
+    function e.toggleRaid(code)
+        local set = e.state.raids:gsub(code, "")
+        local on = not (not e.state.noGo and e.state.raids:find(code, 1, true))
+        if on then set = set .. code end
+        e.state.raids = RW().sortRaids(set)
+        if on then e.state.noGo = nil end
+        e.changed()
+    end
+    -- Try new cells: saved (true) or refused with the line why (false).
+    function e.try(cells)
+        local slots = UI.slotsOf(cells)
+        if not slots then
+            e.warn = string.format(UI.GRID_NOTE.many, RW().MAX_SLOTS)
+            e.say("many")
+            return false
+        end
+        e.cells, e.state.slots, e.warn = cells, slots, nil
+        return true
+    end
+    local function copyCells()
+        local out = {}
+        for k in pairs(e.cells) do out[k] = true end
+        return out
+    end
+    function e.squareOn(sq)
+        local a, b = UI.halves(sq.d, sq.hr)
+        return e.cells[a] and e.cells[b], (e.cells[a] or e.cells[b]) and not (e.cells[a] and e.cells[b])
+    end
+    -- A click or the start of a drag: the first square decides on or off.
+    function e.startPaint(sq)
+        if not sq.hr then return end
+        local full = e.squareOn(sq)
+        e.paint = { on = not full, before = copyCells(), slotsBefore = e.state.slots, done = {} }
+        e.paintSquare(sq)
+        if e.paint then e.grid:SetScript("OnUpdate", function() e.paintTick() end) end
+    end
+    -- While the button is held: the square under the cursor (in case the client
+    -- sends no OnEnter while a button is down), and the end when it is let go.
+    function e.paintTick()
+        if not e.paint then e.grid:SetScript("OnUpdate", nil); return end
+        local down = rawget(_G, "IsMouseButtonDown")
+        if type(down) == "function" and not down("LeftButton") then e.endPaint(); return end
+        local over = rawget(_G, "MouseIsOver")
+        if type(over) ~= "function" then return end
+        for row = 1, 24 do
+            for _, s in ipairs(e.squares[row]) do
+                if s.hr and e.paint and over(s) then e.paintSquare(s) end
+            end
+        end
+    end
+    function e.paintSquare(sq)
+        local p = e.paint
+        if not (p and sq.hr) then return end
+        local id = sq.d * 100 + sq.hr
+        if p.done[id] then return end
+        p.done[id] = true
+        local cells = copyCells()
+        local a, b = UI.halves(sq.d, sq.hr)
+        cells[a], cells[b] = p.on or nil, p.on or nil
+        if not e.try(cells) then
+            -- Too many runs: the whole drag goes back (nothing half saved).
+            e.cells, e.state.slots = p.before, p.slotsBefore
+            e.paint = nil
+            e.draw()
+            return
+        end
+        p.dirty = true
+        e.draw()
+    end
+    function e.endPaint()
+        local p = e.paint
+        e.paint = nil
+        e.grid:SetScript("OnUpdate", nil)
+        if p and p.dirty then e.changed() end
+    end
+    -- One square by hand (tests, and the same as a click).
+    function e.clickSquare(sq)
+        e.startPaint(sq)
+        e.endPaint()
+    end
+    function e.pressQuick(q)
+        local cells = copyCells()
+        local all = true
+        for _, d in ipairs(q.days) do
+            for hr = q.from, q.to - 1 do
+                local a, b = UI.halves(d, hr)
+                if not (cells[a] and cells[b]) then all = false end
+            end
+        end
+        for _, d in ipairs(q.days) do
+            for hr = q.from, q.to - 1 do
+                local a, b = UI.halves(d, hr)
+                cells[a], cells[b] = (not all) or nil, (not all) or nil
+            end
+        end
+        if e.try(cells) then e.changed() else e.draw() end
+    end
+    function e.pressClear()
+        if not next(e.cells) then return end
+        ns.Widgets.confirm("清掉全部的時段（包括沒顯示的）？", function()
+            e.cells, e.state.slots, e.warn = {}, {}, nil
+            e.changed()
+        end)
+    end
+
     function e.draw()
         for _, b in ipairs(e.boxes) do b.set(not e.state.noGo and e.state.raids:find(b.code, 1, true) ~= nil) end
         if e.noGo then e.noGo.set(e.state.noGo) end
         if e.role then e.role.value = e.state.roles:sub(1, 1); e.role.refreshText() end
-        local parts = {}
-        for _, sl in ipairs(e.state.slots) do parts[#parts + 1] = RW().slotText(sl) end
-        e.slotsText:SetText(#parts > 0 and table.concat(parts, "、") or "（還沒填）")
-        if #e.state.slots > 0 then e.remove:Enable() else e.remove:Disable() end
+        local halfN = 0
+        for row = 1, 24 do
+            for _, sq in ipairs(e.squares[row]) do
+                if sq.hr then
+                    local a, b = UI.halves(sq.d, sq.hr)
+                    if e.cells[a] then sq.top:Show() else sq.top:Hide() end
+                    if e.cells[b] then sq.bottom:Show() else sq.bottom:Hide() end
+                    if (e.cells[a] or e.cells[b]) and not (e.cells[a] and e.cells[b]) then halfN = halfN + 1 end
+                end
+            end
+        end
+        local lines = {}
+        if e.warn then lines[#lines + 1] = e.warn end
+        if halfN > 0 then lines[#lines + 1] = string.format(UI.GRID_NOTE.half, halfN) end
+        local hidden = not e.full and e.hiddenHours() or 0
+        if hidden > 0 then lines[#lines + 1] = string.format(UI.GRID_NOTE.hidden, hidden) end
+        e.note:SetText(table.concat(lines, "\n"))
+        ns.setTextColor(e.note, e.warn and "warn" or "disabled")
+        e.count:SetText(string.format("%d 段（最多 %d 段）", #e.state.slots, RW().MAX_SLOTS))
+        e.clear:SetEnabled(next(e.cells) ~= nil)
     end
     function e.changed()
         e.draw()
         if opts.onChange then opts.onChange(e.state) end
     end
     function e.say(r) if opts.say then opts.say(r) end end
+    e.layout()
     return e
 end
 UI.buildEditor = buildEditor
+
+-- A square's tooltip: the day and hour, on / half / off.
+function UI.squareTip(e, sq)
+    if not sq.hr then return nil end
+    local hr = sq.hr % 24
+    local day = (sq.d + math.floor(sq.hr / 24)) % 7
+    local head = "星期" .. RW().WEEKDAY[sq.d] .. (sq.hr >= 24 and ("（隔天星期" .. RW().WEEKDAY[day] .. "）") or "")
+        .. string.format(" %02d:00～%02d:00", hr, (hr + 1) % 24 == 0 and 24 or hr + 1)
+    local a, b = UI.halves(sq.d, sq.hr)
+    local line
+    if e.cells[a] and e.cells[b] then line = "可以（點一下拿掉）"
+    elseif e.cells[a] then line = string.format("只有 %02d:00～%02d:30（點一下補滿這一小時）", hr, hr)
+    elseif e.cells[b] then line = string.format("只有 %02d:30～%02d:00（點一下補滿這一小時）", hr, (hr + 1) % 24 == 0 and 24 or hr + 1)
+    else line = "不行（點一下改成可以；按住拖過可以連塗）" end
+    local lines = { head, line }
+    tip(sq, lines)
+    return lines
+end
 
 ---------------------------------------------------------------------------
 -- The window
@@ -279,10 +575,12 @@ local function drawRank()
     end
 end
 
+-- GF-060-A4: the brass of Theme (the chosen-row line), deeper = more people.
 local function cellColor(tex, n, max, mine)
     if not tex.SetColorTexture then return end
-    if n <= 0 then tex:SetColorTexture(0.3, 0.3, 0.3, 0.25)
-    else tex:SetColorTexture(0.25, 0.75, 0.3, 0.25 + 0.75 * (n / math.max(1, max))) end
+    local C = ns.Theme.C
+    if n <= 0 then tex:SetColorTexture(C.rowB[1], C.rowB[2], C.rowB[3], 0.9)
+    else tex:SetColorTexture(C.selLine[1], C.selLine[2], C.selLine[3], 0.25 + 0.75 * (n / math.max(1, max))) end
 end
 
 -- GF-060-A3 (owner, 0.16.72: 「要有分頁，因為名單的數量可能會很多」): three
@@ -301,6 +599,7 @@ end
 
 local function buildList(f, X, Y)
     local p = newPage(f, "list")
+    -- GF-060-A4: one line of filters: 搜尋, 團本, 更多篩選 (the three 只看 in its menu).
     local sl = text(p, ns.FIELD_FONT, X, Y.list - 6, 50)
     sl:SetText("搜尋")
     c.listHead = sl
@@ -311,12 +610,19 @@ local function buildList(f, X, Y)
     if c.search.SetMaxLetters then c.search:SetMaxLetters(24) end
     c.search:SetScript("OnTextChanged", function(self) UI.opts.query = str(self:GetText()); c.offset = 0; UI.draw() end)
     c.search:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
-    local fx = X + 240
-    for _, k in ipairs({ { "online", "只看在線" }, { "notool", "只看沒裝工具箱" }, { "mismatch", "只看不一致" } }) do
-        local key = k[1]
-        c[key] = ns.checkBox(p, k[2], fx, Y.list, function(on) UI.opts[key] = on; c.offset = 0; UI.draw() end)
-        fx = fx + 28 + ns.labelWidth(k[2]) + 24
-    end
+    -- GF-060-A3: the raid filter on this page too (the same one 統計's buttons set).
+    local rl = text(p, ns.FIELD_FONT, X + 240, Y.list - 6, 50)
+    rl:SetText("團本")
+    c.listRaidLabel = rl
+    c.listRaid = ns.choiceButton(p, 200, X + 290, Y.list, function()
+        local out = { { value = nil, text = UI.ALL_RAIDS } }
+        for _, r in ipairs(RW().raids()) do out[#out + 1] = { value = r.code, text = r.name } end
+        return out
+    end, function(v) UI.setRaid(v) end, UI.ALL_RAIDS)
+    c.moreFilters = O().textButton(p, UI.MORE_FILTERS .. "（3）", function(self) UI.filterMenu(self) end, 150)
+    c.moreFilters:SetPoint("TOPLEFT", p, "TOPLEFT", X + 500, Y.list)
+    c.moreFilters:SetScript("OnEnter", function(self) tip(self, { UI.MORE_FILTERS, "只看在線、只看沒裝工具箱、只看不一致" }) end)
+    c.moreFilters:SetScript("OnLeave", hideTip)
     -- ＋ 加人 (GF-060-A2): pick anyone from the guild roster; grey for a member.
     c.add = O().textButton(p, UI.ADD_TEXT, function() UI.openPick() end, 100)
     c.add:SetPoint("TOPRIGHT", p, "TOPRIGHT", -20, Y.list)
@@ -324,28 +630,25 @@ local function buildList(f, X, Y)
         tip(self, Rk().isManager() and { "加人", "從公會名冊選一個人，幫他設定團本意願（管理者設定）" } or { "加人", UI.ADD_NOTE_NO })
     end)
     c.add:SetScript("OnLeave", hideTip)
-    -- GF-060-A3: the raid filter on this page too (the same one 統計's buttons set).
-    local rl = text(p, ns.FIELD_FONT, X, Y.note - 6, 50)
-    rl:SetText("團本")
-    c.listRaid = ns.choiceButton(p, 230, X + 50, Y.note, function()
-        local out = { { value = nil, text = UI.ALL_RAIDS } }
-        for _, r in ipairs(RW().raids()) do out[#out + 1] = { value = r.code, text = r.name } end
-        return out
-    end, function(v) UI.setRaid(v) end, UI.ALL_RAIDS)
-    c.addNote = text(p, ns.DISABLED_FONT, X + 300, Y.note - 6, UI.W - X - 320)
-    if c.addNote.SetJustifyH then c.addNote:SetJustifyH("RIGHT") end
+    c.addNote = text(p, ns.DISABLED_FONT, X, Y.note - 6, UI.W - 2 * X)
+    -- The column heads on Theme's header bar (as 公會名冊).
+    local W = ns.Widgets
+    local rowW = UI.W - 40 - W.SCROLL_W - W.SCROLL_GAP
+    c.headBar = CreateFrame("Frame", nil, p)
+    c.headBar:SetPoint("TOPLEFT", p, "TOPLEFT", X, UI.LIST_Y + 26)
+    c.headBar:SetSize(rowW, 24)
+    ns.Theme.headerBar(c.headBar)
     c.heads = {}
-    local HEAD = { { "會友", UI.COL.name, 170 }, { "職責", UI.COL.role, 60 }, { "本人意願", UI.COL.self, 280 },
-        { "管理者設定", UI.COL.mgr, 250 } }
+    local HEAD = { { "會友", UI.COL.name, 170 }, { "職責", UI.COL.role, 60 }, { "本人意願", UI.COL.self, 320 },
+        { "管理者設定", UI.COL.mgr, rowW - UI.COL.mgr - 8 } }
     for i, h in ipairs(HEAD) do
         c.heads[i] = text(p, ns.FIELD_FONT, X + h[2], UI.LIST_Y + 22, h[3])
         c.heads[i]:SetText(h[1])
     end
-    local W = ns.Widgets
-    local rowW = UI.W - 40 - W.SCROLL_W - W.SCROLL_GAP
     c.offset = 0
     for i = 1, UI.ROWS do
-        local r = CreateFrame("Frame", nil, p)
+        -- GF-060-A4: 設定 / 移出 in the row's menu (a click, left or right).
+        local r = CreateFrame("Button", nil, p)
         r:SetSize(rowW, UI.ROW_H)
         r:SetPoint("TOPLEFT", p, "TOPLEFT", X, UI.LIST_Y - (i - 1) * UI.ROW_H)
         r.bg = r:CreateTexture(nil, "BACKGROUND"); r.bg:SetAllPoints()
@@ -358,25 +661,14 @@ local function buildList(f, X, Y)
         r.name = col(UI.COL.name, UI.COL.role - UI.COL.name - 8)
         r.role = col(UI.COL.role, UI.COL.self - UI.COL.role - 8)
         r.self = col(UI.COL.self, UI.COL.mgr - UI.COL.self - 8)
-        r.mgr = col(UI.COL.mgr, UI.COL.buttons - UI.COL.mgr - 8)
-        r.set = ns.Theme.button(r, "設定", 56, ns.BUTTON_H - 4)
-        r.set:SetPoint("LEFT", r, "LEFT", UI.COL.buttons, 0)
-        r.set:SetScript("OnClick", function() if r.entry then UI.openEdit(r.entry.a) end end)
-        r.set:SetScript("OnEnter", function(self) tip(self, { "設定", Rk().isManager() and UI.SET_TIP or UI.ADD_NOTE_NO }) end)
-        r.set:SetScript("OnLeave", hideTip)
-        r.clr = ns.Theme.button(r, "移出", 56, ns.BUTTON_H - 4)
-        r.clr:SetPoint("LEFT", r, "LEFT", UI.COL.buttons + 62, 0)
-        r.clr:SetScript("OnClick", function() if r.entry then UI.pressClear(r.entry.a) end end)
-        r.clr:SetScript("OnEnter", function(self)
-            local why = not Rk().isManager() and UI.ADD_NOTE_NO or (r.entry and r.entry.L.mgr and UI.REMOVE_TIP or UI.REMOVE_NONE)
-            tip(self, { "移出", why })
-        end)
-        r.clr:SetScript("OnLeave", hideTip)
-        r:EnableMouse(true)
+        r.mgr = col(UI.COL.mgr, rowW - UI.COL.mgr - 8)
+        if r.RegisterForClicks then r:RegisterForClicks("LeftButtonUp", "RightButtonUp") end
+        r:SetScript("OnClick", function(self) UI.rowMenu(self) end)
         r:SetScript("OnEnter", function(self) UI.rowTip(self) end)
         r:SetScript("OnLeave", hideTip)
         if r.EnableMouseWheel then r:EnableMouseWheel(true) end
         r:SetScript("OnMouseWheel", function(_, delta) UI.scroll(delta) end)
+        if ns.menuHover then ns.menuHover(r) end -- the menus' hover light (hooked after the scripts)
         c.rows[i] = r
     end
     c.bar = W.scrollBar(p, UI.ROWS * UI.ROW_H, function(o) c.offset = o; UI.drawRows() end)
@@ -387,6 +679,60 @@ local function buildList(f, X, Y)
     c.undo:SetPoint("BOTTOMLEFT", p, "BOTTOMLEFT", X, 12)
     c.copy = O().textButton(p, "複製名單", function() UI.openCopy() end, 110)
     c.copy:SetPoint("BOTTOMLEFT", p, "BOTTOMLEFT", X + 90, 12)
+end
+
+-- 更多篩選: the three 只看 (each says 開 / 關; a pick turns it over), 全部關掉.
+function UI.filterOn()
+    local n = 0
+    for _, k in ipairs(UI.FILTERS) do if UI.opts[k[1]] then n = n + 1 end end
+    return n
+end
+function UI.setFilter(key, on)
+    UI.opts[key] = on and true or false
+    c.offset = 0
+    UI.draw()
+end
+function UI.filterMenu(owner)
+    local items = { { text = UI.MORE_FILTERS, header = true } }
+    for _, k in ipairs(UI.FILTERS) do
+        local key = k[1]
+        items[#items + 1] = { key = key, text = k[2] .. "：" .. (UI.opts[key] and "開" or "關"),
+            fn = function() UI.setFilter(key, not UI.opts[key]) end }
+    end
+    if UI.filterOn() > 0 then
+        items[#items + 1] = { key = "off", text = "全部關掉", fn = function()
+            for _, k in ipairs(UI.FILTERS) do UI.opts[k[1]] = false end
+            c.offset = 0; UI.draw()
+        end }
+    end
+    ns.showMenu(owner, items)
+    return items
+end
+
+-- A row's menu: 設定 / 移出 for a 團本管理者; for anyone else the same lines
+-- grey, saying why. My own row: go to 我的設定.
+function UI.rowMenu(r)
+    local e = r and r.entry
+    if not e then return nil end
+    local name = RW().nameOf(e.a)
+    if name == "?" then name = ns.shortName(e.m.name) end
+    local items = { { text = name, header = true } }
+    if e.a == ns.Share.selfAuthor() then
+        items[#items + 1] = { key = "mine", text = "這是你：到「我的設定」改", fn = function() UI.showPage("mine") end }
+    elseif not Rk().isManager() then
+        items[#items + 1] = { key = "set", text = "設定（只有團本管理者可以）", disabled = true }
+        items[#items + 1] = { key = "remove", text = "移出（只有團本管理者可以）", disabled = true }
+        items[#items + 1] = { key = "why", text = "會長在右上角選誰是團本管理者", disabled = true }
+    else
+        items[#items + 1] = { key = "set", text = "設定（管理者設定；本人的意願不動）", fn = function() UI.openEdit(e.a) end }
+        if e.L.mgr then
+            items[#items + 1] = { key = "remove", text = "移出（清掉管理者設定，可以復原）", fn = function() UI.pressClear(e.a) end }
+        else
+            items[#items + 1] = { key = "remove", text = "移出（沒有管理者設定可以清）", disabled = true }
+        end
+    end
+    ns.showMenu(r, items)
+    return items
 end
 
 local function buildStats(f, X, Y)
@@ -446,15 +792,17 @@ local function buildMine(f, X, Y)
     c.mineHead:SetText("我的設定")
     c.intro = text(p, ns.DISABLED_FONT, X, Y.intro, UI.W - 40, true)
     if c.intro.SetSpacing then c.intro:SetSpacing(3) end
-    c.editor = buildEditor(p, X, Y.editor, { noGo = true, slotsW = 520,
+    c.editor = buildEditor(p, X, Y.editor, { noGo = true,
         onChange = function(st) say(RW().setMine(st)); UI.draw() end, say = say })
     -- GF-064-A (D-038 ③): 分享給公會 is on 職工檔案 → 個人設定 (the same
     -- RaidWish.setShare); here its state and 「個人設定」. 清除我的設定 clears the wish itself: it stays.
-    c.clear = O().textButton(p, "清除我的設定", function() say(RW().clearMine(), "已清除"); UI.draw() end)
-    c.clear:SetPoint("TOPLEFT", p, "TOPLEFT", X + 200, Y.share)
+    -- GF-060-A4: under the editor's right column.
+    local rx, by = c.editor.rightX, c.editor.bottomY
+    c.clear = O().textButton(p, "清除我的設定", function() say(RW().clearMine(), "已清除"); UI.draw() end, 170)
+    c.clear:SetPoint("TOPLEFT", p, "TOPLEFT", rx, by - 40)
     if ns.SettingsUI then
         c.share = ns.SettingsUI.hint(p, function() return ns.SettingsUI.stateText("分享給公會", RW().sharing()) end, "share", f)
-        c.share.text:SetPoint("TOPLEFT", p, "TOPLEFT", X, Y.share - 6)
+        c.share.text:SetPoint("TOPLEFT", p, "TOPLEFT", rx, by - 6)
         c.share.button:SetPoint("LEFT", c.clear, "RIGHT", 10, 0)
     end
 end
@@ -591,6 +939,7 @@ function UI.rowTip(r)
     if e.alt then lines[#lines + 1] = "跟 " .. RW().nameOf(e.alt.a) .. " 是同一人（主分身），只算一次" end
     if e.stale then lines[#lines + 1] = string.format("%d 天以上沒上線：不算進人數", RW().STALE_DAYS) end
     if L.selfState == "notool" then lines[#lines + 1] = "沒裝工具箱" end
+    lines[#lines + 1] = e.a == ns.Share.selfAuthor() and "按一下：到「我的設定」改" or UI.ROW_HINT
     tip(r, lines)
     return lines
 end
@@ -603,7 +952,6 @@ end
 function UI.drawRows()
     local list = c.list or {}
     c.offset = math.max(0, math.min(c.offset or 0, #list - UI.ROWS))
-    local manager = Rk().isManager()
     for i, r in ipairs(c.rows) do
         local e = list[c.offset + i]
         r.entry = e
@@ -618,15 +966,6 @@ function UI.drawRows()
             ns.setTextColor(r.self, e.L.self and "white" or "disabled")
             r.mgr:SetText(RW().mgrText(e.L) .. (e.L.mismatch and "（不一致）" or ""))
             ns.setTextColor(r.mgr, e.L.mgr and (e.L.mismatch and "warn" or "white") or "disabled")
-            -- GF-060-A2: 設定 / 移出 on every row but my own (我的設定 is up top);
-            -- grey for a member who is not 團本管理者, 移出 grey with nothing to take out.
-            if e.a ~= ns.Share.selfAuthor() then
-                r.set:Show(); r.clr:Show()
-                r.set:SetEnabled(manager)
-                r.clr:SetEnabled(manager and e.L.mgr ~= nil)
-            else
-                r.set:Hide(); r.clr:Hide()
-            end
             r:Show()
         else
             r:Hide()
@@ -681,14 +1020,17 @@ function UI.draw()
     c.add:SetEnabled(manager)
     c.addNote:SetText(manager and UI.ADD_NOTE or UI.ADD_NOTE_NO)
     ns.setTextColor(c.addNote, manager and "disabled" or "warn")
+    local nf = UI.filterOn()
+    c.moreFilters:SetText(nf > 0 and string.format("%s（%d）", UI.MORE_FILTERS, nf) or UI.MORE_FILTERS)
+    ns.Theme.setSelected(c.moreFilters, nf > 0)
     -- 名單
     c.list = v.rows
-    c.online.set(UI.opts.online); c.notool.set(UI.opts.notool); c.mismatch.set(UI.opts.mismatch)
     if #RW().undoList() > 0 then c.undo:Enable() else c.undo:Disable() end
     if not v.ready then c.none:SetText(UI.NO_ROSTER); c.none:Show()
     elseif #v.rows == 0 then c.none:SetText(UI.NONE); c.none:Show()
     else c.none:Hide() end
     for _, h in ipairs(c.heads) do if #v.rows > 0 then h:Show() else h:Hide() end end
+    if #v.rows > 0 then c.headBar:Show() else c.headBar:Hide() end
     UI.drawRows()
 end
 
@@ -699,13 +1041,14 @@ end
 local edit = {}
 UI.edit = edit
 local function buildEdit()
-    local f = ns.popupWindow(UI.EDIT_NAME, 860, 260)
+    -- GF-060-A4: the same squares and icons as 我的設定 (saved with 儲存).
+    local f = ns.popupWindow(UI.EDIT_NAME, UI.W, 640)
     f:SetPoint("CENTER", 0, 0)
     movable(f)
     if f.TitleText then f.TitleText:SetText("團本意願：管理者設定") end
-    edit.who = text(f, ns.FIELD_FONT, 20, -44, 820, true)
-    edit.editor = buildEditor(f, 20, -76, { roles = true, slotsW = 440, say = function(r) edit.note:SetText(UI.RESULT[r] or r) end })
-    edit.note = text(f, ns.LABEL_FONT, 20, -196, 500)
+    edit.who = text(f, ns.FIELD_FONT, 20, -44, UI.W - 40, true)
+    edit.editor = buildEditor(f, 20, -90, { roles = true, say = function(r) edit.note:SetText(UI.RESULT[r] or r) end })
+    edit.note = text(f, ns.LABEL_FONT, edit.editor.rightX, edit.editor.bottomY - 6, 350, true)
     edit.save = O().textButton(f, "儲存", function() UI.saveEdit() end, 96)
     edit.save:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -126, 16)
     edit.cancel = O().textButton(f, "取消", function() f:Hide() end, 96)
@@ -913,17 +1256,17 @@ if ns.Help then
     H.TEXT.roster_raidwish = { "團本意願", "每個人想去哪幾座團本、每週什麼時間可以，每座幾人、哪個時段最多人。有裝工具箱的人自己填，團本管理者可以幫沒裝的人設定。" }
     H.TEXT.adv_raidwish = { "我的團本意願", "打開「團本意願」，設定你想去的團本和每週可以的時間（伺服器時間）。" }
     H.TEXT.rw_rank = { "團本管理者", "會長選誰是團本管理者（預設跟龍火護符「誰可以標記別人」一樣，也可以只有會長或某個階級以上），隨時可以改回來。團本管理者可以幫別人設定團本意願，也可以在別人開的團本單上加人。" }
-    H.TEXT.rw_mine = { "我的設定", "勾想去的團本、加每週可以的時段（可以跨午夜，所有團本共用一份），改了馬上存。勾「我不去團本」大家會看到你不去；要不要分享給公會，按「個人設定」去改。" }
+    H.TEXT.rw_mine = { "我的設定", "點團本圖示（亮的是想去），點格子選每週可以的時間，按住拖過可以連塗，「平日晚上」這些按鈕一次填好，改了馬上存。勾「我不去團本」大家會看到你不去；要不要分享給公會，按「個人設定」去改。" }
     H.TEXT.rw_stats = { "統計", "每座幾人想去：算本人的意願，本人沒填才算管理者的設定，分身只算一次，30 天沒上線的不算。！是本人和管理者設定不一致的人數，格子越深人越多（滑過看是誰），按「到名單看」直接到名單頁看這些人。" }
-    H.TEXT.rw_list = { "名單", "本人意願和管理者設定分開兩欄，誰都不蓋過誰，不一致標！；團本管理者可以按「＋ 加人」從公會名冊選人、按每一列的「設定」「移出」（只動管理者那一欄），「復原」收回這次登入最後 50 筆。「複製名單」把現在列的名字放進框裡，按 Ctrl+C 複製。" }
+    H.TEXT.rw_list = { "名單", "本人意願和管理者設定分開兩欄，不一致標！，「更多篩選」裡有只看在線、只看沒裝工具箱、只看不一致；團本管理者按「＋ 加人」從公會名冊選人，按一下某一列可以「設定」「移出」（只動管理者那一欄），「復原」收回這次登入最後 50 筆。「複製名單」把現在列的名字放進框裡，按 Ctrl+C 複製。" }
     H.TEXT.rw_tabs = { "分頁", "「名單」看大家的意願，團本管理者在這裡加人、移出；「統計」看每座幾人和一週的格子；「我的設定」填自己的。這次登入會記得你上次停在哪一頁，沒填過的人先看到「我的設定」。" }
     H.POPUP[UI.WINDOW_NAME] = "raidwish"
     H.register("raidwish", {
         { key = "rw_tabs", get = function() return c.tabs and c.tabs.buttons end },
         { key = "rw_rank", get = function() return c.rankLabel and { c.rankLabel, c.rankChoice:IsShown() and c.rankChoice or c.rankLine, c.rankNote } end },
-        { key = "rw_mine", get = function() return c.editor and { c.mineHead, c.editor.boxes, c.share and c.share.text, c.share and c.share.button, c.clear } end },
+        { key = "rw_mine", get = function() return c.editor and { c.mineHead, c.editor.boxes, c.editor.grid, c.editor.quick, c.share and c.share.text, c.share and c.share.button, c.clear } end },
         { key = "rw_stats", get = function() return c.statHead and { c.statHead, c.allRaids, c.raidButtons, c.best } end },
-        { key = "rw_list", get = function() return c.listHead and { c.listHead, c.add, c.heads, c.rows, c.undo, c.copy } end },
+        { key = "rw_list", get = function() return c.listHead and { c.listHead, c.moreFilters, c.add, c.heads, c.rows, c.undo, c.copy } end },
     })
     H.register("roster", { { key = "roster_raidwish", get = function() return ns.UI.raidWishButton end } })
     H.register("adventure", { { key = "adv_raidwish", get = function()

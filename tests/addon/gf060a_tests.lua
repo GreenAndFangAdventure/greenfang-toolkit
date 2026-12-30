@@ -95,6 +95,29 @@ return function(T)
         Adv.ledger:offer(B, "T", ns.Share.serverNow(), ns.Share.hash(v), v)
         Adv.refresh()
     end
+    -- GF-060-A4: the hour squares (a press = down then up; a drag = down, enter, up)
+    -- and a row's menu.
+    local function square(e, d, hr)
+        for _, r in ipairs(e.squares) do for _, s in ipairs(r) do if s.d == d and s.hr == hr then return s end end end
+    end
+    local function press(sq)
+        assert(sq, "the square")
+        sq:GetScript("OnMouseDown")(sq, "LeftButton")
+        sq:GetScript("OnMouseUp")(sq, "LeftButton")
+    end
+    local function drag(list)
+        list[1]:GetScript("OnMouseDown")(list[1], "LeftButton")
+        for i = 2, #list do list[i]:GetScript("OnEnter")(list[i]) end
+        list[#list]:GetScript("OnMouseUp")(list[#list], "LeftButton")
+    end
+    local function menuItem(items, key)
+        for _, it in ipairs(items or {}) do if it.key == key then return it end end
+    end
+    local function rowPick(UI, r, key)
+        local it = menuItem(UI.rowMenu(r), key)
+        assert(it and it.fn and not it.disabled, "the menu's " .. key)
+        it.fn()
+    end
     local function names(list)
         local out = {}
         for _, p in ipairs(list) do out[#out + 1] = p.name end
@@ -365,20 +388,16 @@ return function(T)
         local f = UI.window()
         ok(f and f:IsShown(), "open")
         local c = UI.c
-        -- Tick 地深, add Wednesday 20:30 for 4.5 hours (the menus pick through UI.slotMenu).
+        -- Click 地深's icon, then Wednesday 20:00 - 隔天 01:00 (five squares, a drag).
         wow.click(c.editor.boxes[1])
         eq(RW.mine().raids, "b", "saved at once")
-        local realMenu = UI.slotMenu
-        UI.slotMenu = function(_, onPick) onPick({ d = 3, s = 41, l = 9 }) end
-        wow.click(c.editor.add)
-        UI.slotMenu = realMenu
-        eq(RW.ownSelfValue(), "1;b;31509", "the slot")
-        ok(c.editor.slotsText:GetText():find("三 20:30～01:00（隔天）", 1, true), "shown")
-        local items = UI.lengthMenu(c.editor.add, 3, 46, function() end)
-        ok(items[2].text:find("到 00:00", 1, true) or items[2].text:find("隔天", 1, true), "lengths say where they end: " .. items[2].text)
+        local e9 = c.editor
+        drag({ square(e9, 3, 20), square(e9, 3, 21), square(e9, 3, 22), square(e9, 3, 23), square(e9, 3, 24) })
+        eq(RW.ownSelfValue(), "1;b;3140a", "the slot: Wednesday 20:00 for 5 hours")
+        eq(UI.squareTip(e9, square(e9, 3, 24))[2], "可以（點一下拿掉）", "隔天 00 is on")
         -- 我不去團本.
         wow.click(c.editor.noGo)
-        eq(RW.ownSelfValue(), "1;;31509", "不去")
+        eq(RW.ownSelfValue(), "1;;3140a", "不去")
         wow.click(c.editor.boxes[2])
         eq(RW.mine().noGo, nil, "ticking a raid undoes 不去")
         -- The list: me; F without the toolkit after a 設定.
@@ -387,21 +406,18 @@ return function(T)
         local fr
         for _, r in ipairs(c.rows) do if r.entry and r.entry.a == F then fr = r end end
         ok(fr, "F listed (只看沒裝工具箱)")
-        ok(fr.set:IsShown(), "設定 for a 團本管理者")
-        wow.click(fr.set)
+        rowPick(UI, fr, "set")
         local e = UI.edit
         ok(e.win:IsShown(), "the 設定 popup")
         wow.click(e.editor.boxes[3])
         e.editor.role.choose("h")
-        UI.slotMenu = function(_, onPick) onPick({ d = 6, s = 40, l = 8 }) end
-        wow.click(e.editor.add)
-        UI.slotMenu = realMenu
+        drag({ square(e.editor, 6, 20), square(e.editor, 6, 21), square(e.editor, 6, 22), square(e.editor, 6, 23) })
         eq(UI.saveEdit(), "ok", "儲存")
         local l = L(ns, F)
         eq(l.mgr.raids .. "/" .. l.mgr.roles, "o/h", "F's setting")
         ok(fr.mgr:GetText():find("奧妮", 1, true), "shown in the 管理者設定 column: " .. fr.mgr:GetText())
         ok(c.undo._enabled ~= false, "復原 on")
-        wow.click(fr.clr)
+        rowPick(UI, fr, "remove")
         eq(L(ns, F).mgr, nil, "清除")
         wow.click(c.undo)
         ok(L(ns, F).mgr ~= nil, "復原")
@@ -456,9 +472,7 @@ return function(T)
         local fr
         for _, r in ipairs(c.rows) do if r.entry and r.entry.a == F then fr = r end end
         ok(fr, "F listed")
-        eq(fr.clr:GetText(), "移出", "移出")
-        ok(fr.clr._enabled ~= false, "移出 on")
-        wow.click(fr.clr)
+        rowPick(UI, fr, "remove")
         eq(L(ns, F).mgr, nil, "移出")
         ok(c.result:GetText():find("已移出", 1, true), "said: " .. c.result:GetText())
         wow.click(c.undo)
@@ -468,12 +482,20 @@ return function(T)
         UI.draw()
         local cr
         for _, r in ipairs(c.rows) do if r.entry and r.entry.a == C then cr = r end end
-        ok(cr and cr.set._enabled ~= false and cr.clr._enabled == false, "C: 設定 on, 移出 grey (nothing of the manager's)")
-        -- My own row: no 設定 / 移出 (我的設定 has its own page).
+        local cm = UI.rowMenu(cr)
+        ok(menuItem(cm, "set").fn and not menuItem(cm, "set").disabled, "C: 設定 on")
+        ok(menuItem(cm, "remove").disabled, "移出 grey (nothing of the manager's)")
+        -- My own row: no 設定 / 移出, a line to 我的設定.
         UI.showPage("mine")
         wow.click(c.editor.boxes[1])
         UI.showPage("list")
-        for _, r in ipairs(c.rows) do if r.entry and r.entry.a == A then ok(not r.set:IsShown() and not r.clr:IsShown(), "not on my row") end end
+        local mine
+        for _, r in ipairs(c.rows) do if r.entry and r.entry.a == A then mine = r end end
+        local mm = UI.rowMenu(mine)
+        ok(not menuItem(mm, "set") and not menuItem(mm, "remove"), "not on my row")
+        menuItem(mm, "mine").fn()
+        eq(UI.page, "mine", "my row's menu goes to 我的設定")
+        UI.showPage("list")
         -- The copy popup drags too.
         UI.openCopy()
         ok(UI.copyState.win:GetScript("OnDragStart"), "複製名單 drags")
@@ -494,8 +516,16 @@ return function(T)
         eq(c.result:GetText(), UI.RESULT["no-authority"], "said why")
         local cr
         for _, r in ipairs(c.rows) do if r.entry and r.entry.a == C then cr = r end end
-        ok(cr and cr.set:IsShown() and cr.set._enabled == false and cr.clr._enabled == false, "設定 / 移出 shown grey")
-        eq(wow.click(cr.set), "ignored", "a grey 設定 does nothing")
+        local items = UI.rowMenu(cr)
+        ok(menuItem(items, "set").disabled and menuItem(items, "remove").disabled, "設定 / 移出 shown grey")
+        ok(menuItem(items, "set").text:find("只有團本管理者", 1, true), "saying why: " .. menuItem(items, "set").text)
+        ok(menuItem(items, "why").text:find("右上角", 1, true), "and who picks")
+        local menu = _G[ns.Framework.MENU_NAME]
+        ok(menu and menu:IsShown(), "the menu shows")
+        local greyOff = true
+        for _, b in ipairs(menu.items) do if b:IsShown() and b:GetText():find("設定（", 1, true) and b._enabled ~= false then greyOff = false end end
+        ok(greyOff, "a grey 設定 cannot be pressed")
+        menu:Hide()
     end)
 
     test("GF-060-A2 3 the layout: the hour ruler 0-24 clear of the raid buttons, the grid fills the width, 全部, nothing overlaps; a small screen scales", function()
@@ -514,10 +544,17 @@ return function(T)
         -- The header on every page; each page below it (GF-060-A3).
         ok(Y.rankNote <= Y.rank - BH, "目前包含 under the rank choice")
         ok(Y.list <= Y.rankNote - 30 and Y.stat <= Y.rankNote - 30 and Y.mine <= Y.rankNote - 30, "the pages under the header")
-        ok(Y.intro <= Y.mine - 26 and Y.editor <= Y.intro - 2 * 18 - 16, "我的設定: head, intro, editor")
-        ok(Y.share <= Y.editor - 3 * 36 + 4, "the editor, then 分享")
+        ok(Y.intro <= Y.mine - 26 and Y.editor <= Y.intro - 30, "我的設定: head, intro (one line), editor")
+        -- GF-060-A4: the squares left, the icons / quick fills / 分享 right, all above the bottom buttons.
+        local e, G = c.editor, UI.GRID
+        local gridBottom = Y.editor - 54 - 24 * G.rowHFull
+        ok(gridBottom >= -(UI.H - 12 - BH - 50), "the whole day fits: " .. gridBottom)
+        ok(Y.editor - 54 - (UI.EVENING.to - UI.EVENING.from) * G.rowH >= -(UI.H - 12 - BH - 50), "下午到半夜 fits")
+        ok(e.rightX >= 20 + G.labelW + 7 * G.colW + 10 and e.rightX + 350 <= UI.W - 20, "the right column beside the squares")
+        ok(e.bottomY - 40 - BH >= -(UI.H - 12 - BH - 4), "清除我的設定 above the bottom buttons")
         ok(Y.best <= UI.GRID_Y - 7 * UI.CELL_H - 4 and Y.goList <= Y.best - 36, "統計: the grid, the best hours, 到名單看")
-        ok(Y.note <= Y.list - BH and UI.LIST_Y + 22 <= Y.note - BH, "名單: the filters, 團本 and the note, the heads")
+        ok(Y.note <= Y.list - BH and UI.LIST_Y + 26 <= Y.note - 20, "名單: one line of filters, the note, the heads")
+        ok(20 + 500 + 150 <= UI.W - 20 - 100 - 8, "搜尋, 團本, 更多篩選 clear of ＋ 加人")
         ok(UI.ROWS >= 15, "15 rows or more: " .. UI.ROWS)
         ok(UI.LIST_Y - UI.ROWS * UI.ROW_H - 20 >= -(UI.H - 12 - BH), "the rows above the bottom buttons")
         ok(UI.H <= 720, "not taller than before")
@@ -618,6 +655,231 @@ return function(T)
         ok(c.goList:GetText():find("全部", 1, true), "到名單看全部")
         -- The help page knows the tabs.
         ok(ns.Help.TEXT.rw_tabs, "rw_tabs")
+    end)
+
+    ---------------------------------------------------------------------------
+    -- GF-060-A4 (owner, 0.16.74: 「時間好複雜，好難用／介面上太多按鈕」)
+    ---------------------------------------------------------------------------
+
+    test("GF-060-A4 1 the hour squares: a click, a drag, 下午到半夜 / 顯示全天, past midnight, the quick fills, 全部清除", function()
+        local ns = login({ leader = true })
+        local RW, UI = ns.RaidWish, ns.RaidWishUI
+        UI.open("mine")
+        local c = UI.c
+        local e = c.editor
+        eq(e.add, nil, "no 加一段"); eq(e.remove, nil, "no 移除一段"); eq(UI.slotMenu, nil, "no four menus")
+        -- 下午到半夜 by default: 12:00 to 隔天 02:00, 14 rows of 7 days.
+        ok(not e.full, "下午到半夜")
+        local shown = 0
+        for _, r in ipairs(e.squares) do if r[1]:IsShown() then shown = shown + 1 end end
+        eq(shown, UI.EVENING.to - UI.EVENING.from, "14 rows")
+        eq(e.hourLabels[1]:GetText(), "12:00", "from 12:00")
+        eq(e.hourLabels[13]:GetText(), "隔天00", "the night under its evening")
+        eq(e.dayHeads[1]:GetText() .. e.dayHeads[7]:GetText(), "星期一星期日", "Monday first")
+        -- A click on, a click off.
+        press(square(e, 1, 20))
+        eq(#RW.mine().slots, 1, "saved at once")
+        local s = RW.mine().slots[1]
+        eq(s.d .. "/" .. s.s .. "/" .. s.l, "1/40/2", "Monday 20:00 for an hour")
+        press(square(e, 1, 20))
+        eq(#RW.mine().slots, 0, "off again")
+        -- A drag paints; started on an empty square it paints on, on a full one off.
+        drag({ square(e, 1, 20), square(e, 1, 21), square(e, 1, 22) })
+        s = RW.mine().slots[1]
+        eq(#RW.mine().slots .. ":" .. s.s .. "/" .. s.l, "1:40/6", "one run of three hours")
+        drag({ square(e, 1, 21), square(e, 1, 22) })
+        s = RW.mine().slots[1]
+        eq(#RW.mine().slots .. ":" .. s.s .. "/" .. s.l, "1:40/2", "dragging from a full square takes off")
+        -- Past midnight: Saturday 23:00 and 隔天 00:00 are one run on the week's ring.
+        press(square(e, 6, 23)); press(square(e, 6, 24))
+        local sat
+        for _, x in ipairs(RW.mine().slots) do if x.d == 6 then sat = x end end
+        ok(sat and sat.s == 46 and sat.l == 4, "Saturday 23:00 for two hours, one slot")
+        -- 顯示全天: the same half hours under Sunday 00:00.
+        wow.click(e.fullButton)
+        ok(e.full, "全天")
+        eq(e.fullButton:GetText(), "只看下午到半夜", "the button says how back")
+        eq(e.hourLabels[1]:GetText(), "00:00", "from 00:00")
+        ok(square(e, 0, 0).top:IsShown() and square(e, 0, 0).bottom:IsShown(), "Sunday 00:00 on (the same run)")
+        -- Something in the morning: 下午到半夜 says so; opening again shows the whole day.
+        press(square(e, 1, 9))
+        wow.click(e.fullButton)
+        ok(e.note:GetText():find("另外有 1 小時在早上", 1, true), "the hidden hour: " .. e.note:GetText())
+        e.set(RW.mine())
+        ok(e.full, "opens on the whole day with morning hours")
+        press(square(e, 1, 9))
+        -- Quick fills: on, and a second press takes them off.
+        local before = #RW.mine().slots
+        wow.click(e.quick[1])
+        local nights = 0
+        for _, x in ipairs(RW.mine().slots) do if x.d >= 1 and x.d <= 5 and x.s <= 40 and x.s + x.l >= 48 then nights = nights + 1 end end
+        eq(nights, 5, "平日晚上: Monday to Friday 20:00 - 24:00")
+        wow.click(e.quick[1])
+        local left = 0
+        for _, x in ipairs(RW.mine().slots) do if x.d >= 1 and x.d <= 5 and x.s >= 40 and x.s < 48 then left = left + 1 end end
+        eq(left, 0, "pressed again: taken off")
+        eq(e.quick[2]:GetText() .. e.quick[3]:GetText(), "週末下午週末晚上", "the other two")
+        ok(before >= 1, "Saturday night kept")
+        -- Held down with no OnEnter from the client: the square under the cursor
+        -- each frame, the end (and the save) when the button is let go.
+        local target = square(e, 2, 20)
+        IsMouseButtonDown = function() return true end
+        MouseIsOver = function(f) return f == target end
+        local first = square(e, 2, 21)
+        first:GetScript("OnMouseDown")(first, "LeftButton")
+        e.paintTick()
+        IsMouseButtonDown = function() return false end
+        e.paintTick()
+        IsMouseButtonDown, MouseIsOver = nil, nil
+        eq(e.paint, nil, "let go: the drag ends")
+        local tue
+        for _, x in ipairs(RW.mine().slots) do if x.d == 2 then tue = x end end
+        ok(tue and tue.s == 40 and tue.l == 4, "Tuesday 20:00 - 22:00 saved")
+        -- 全部清除 asks first; 取消 keeps everything.
+        wow.click(e.clear)
+        local cf = ns.Widgets.confirmFrame()
+        ok(cf and cf:IsShown(), "asks first")
+        wow.click(cf.no)
+        ok(#RW.mine().slots > 0, "取消: kept")
+        wow.click(e.clear)
+        wow.click(ns.Widgets.confirmFrame().yes)
+        eq(#RW.mine().slots, 0, "確定: cleared")
+        eq(e.clear._enabled, false, "nothing to clear")
+    end)
+
+    test("GF-060-A4 2 old half-hour data shown as half squares, kept until touched; more than 14 runs refused before saving", function()
+        local ns = login({ leader = true })
+        local RW, UI = ns.RaidWish, ns.RaidWishUI
+        -- Tuesday 19:30 - 21:00 (saved before the squares).
+        eq(RW.setMine({ raids = "b", slots = { { d = 2, s = 39, l = 3 } } }), "ok", "old data")
+        UI.open("mine")
+        local e = UI.c.editor
+        local sq = square(e, 2, 19)
+        ok(not sq.top:IsShown() and sq.bottom:IsShown(), "19:00 - 20:00: only its second half")
+        ok(square(e, 2, 20).top:IsShown() and square(e, 2, 20).bottom:IsShown(), "20:00 - 21:00 whole")
+        ok(e.note:GetText():find("有 1 格只有半小時", 1, true), "the line says so: " .. e.note:GetText())
+        eq(UI.squareTip(e, sq)[2], "只有 19:30～20:00（點一下補滿這一小時）", "the tooltip")
+        -- Another square: the half hour stays as it is.
+        press(square(e, 4, 20))
+        local tue
+        for _, x in ipairs(RW.mine().slots) do if x.d == 2 then tue = x end end
+        eq(tue.s .. "/" .. tue.l, "39/3", "19:30 kept")
+        -- A click on the half square fills the hour (never drops the half hour).
+        press(sq)
+        for _, x in ipairs(RW.mine().slots) do if x.d == 2 then tue = x end end
+        eq(tue.s .. "/" .. tue.l, "38/4", "19:00 - 21:00")
+        -- 14 runs (two a day, 13:00 and 16:00): a 15th is refused, nothing saved.
+        local list = {}
+        for d = 0, 6 do list[#list + 1] = { d = d, s = 26, l = 2 }; list[#list + 1] = { d = d, s = 32, l = 2 } end
+        eq(RW.setMine({ raids = "b", slots = list }), "ok", "14 runs")
+        e.set(RW.mine())
+        local want = RW.ownSelfValue()
+        press(square(e, 1, 20))
+        eq(RW.ownSelfValue(), want, "a 15th run: not saved")
+        eq(#e.state.slots, RW.MAX_SLOTS, "the editor too")
+        ok(e.note:GetText():find("最多 14 段", 1, true), "the line says why: " .. e.note:GetText())
+        ok(not square(e, 1, 20).top:IsShown(), "the square stays off")
+        -- A drag that would go past 14 goes back as a whole (nothing half saved).
+        drag({ square(e, 1, 17), square(e, 1, 18), square(e, 1, 20) })
+        eq(RW.ownSelfValue(), want, "the drag: nothing saved")
+        ok(not square(e, 1, 17).top:IsShown(), "17:00 back off")
+        -- Touching runs merge: no new run, allowed.
+        press(square(e, 1, 17))
+        ok(RW.ownSelfValue() ~= want, "Monday 16:00 - 18:00 is still one run")
+        eq(#RW.mine().slots, 14, "14")
+        -- A quick fill past 14 is refused as a whole.
+        local now = RW.ownSelfValue()
+        wow.click(e.quick[1])
+        eq(RW.ownSelfValue(), now, "平日晚上 refused, nothing saved")
+        ok(e.note:GetText():find("最多 14 段", 1, true), "said why")
+    end)
+
+    test("GF-060-A4 3 the raids as the game's icons (lit = want), words when none; the manager's form has the same squares", function()
+        local ns = login({ leader = true })
+        local RW, UI = ns.RaidWish, ns.RaidWishUI
+        -- 地深 with none of its files: its name stands in.
+        local miss = {}
+        for _, f in ipairs(UI.RAID_ICON.b) do miss[f] = true end
+        wow.state.missingFiles = miss
+        ns.GameIcons.reset()
+        UI.open("mine")
+        wow.state.missingFiles = nil
+        local e = UI.c.editor
+        local byCode = {}
+        for _, b in ipairs(e.boxes) do byCode[b.code] = b end
+        ok(byCode.o.hasIcon and byCode.o.icon:IsShown() and not byCode.o.word:IsShown(), "奧妮: the icon")
+        ok(byCode.h.hasIcon, "海加爾: the icon")
+        ok(not byCode.b.hasIcon and byCode.b.word:IsShown() and byCode.b.word:GetText() == "地深", "地深: the words")
+        -- Lit = want; a click turns it over; the tooltip gives the name.
+        ok(not byCode.o.checked, "off")
+        wow.click(byCode.o)
+        ok(byCode.o.checked and RW.mine().raids == "o", "on, saved")
+        local lines = {}
+        local GT = GameTooltip
+        local old = GT.AddLine
+        GT.AddLine = function(_, l) lines[#lines + 1] = l end
+        byCode.o:GetScript("OnEnter")(byCode.o)
+        GT.AddLine = old
+        eq(lines[1], "奧妮克希亞的巢穴", "the raid's name")
+        ok(lines[2]:find("想去", 1, true), lines[2] or "")
+        -- 我不去團本 darkens them all.
+        wow.click(e.noGo)
+        ok(not byCode.o.checked, "不去: none lit")
+        wow.click(byCode.h)
+        eq(RW.mine().noGo, nil, "a raid undoes 不去")
+        -- A raid with no icon in the list (a new raid): its words.
+        eq(UI.RAID_ICON.zz, nil, "nothing for an unknown raid")
+        -- The manager's form: the same squares, nothing saved before 儲存.
+        UI.showPage("list")
+        UI.opts.notool = true; UI.draw()
+        local fr
+        for _, r in ipairs(UI.c.rows) do if r.entry and r.entry.a == F then fr = r end end
+        rowPick(UI, fr, "set")
+        local ed = UI.edit.editor
+        ok(#ed.squares == 24 and #ed.quick == 3 and #ed.boxes == #e.boxes, "the same squares, quick fills, icons")
+        wow.click(ed.boxes[1])
+        press(square(ed, 5, 21))
+        eq(L(ns, F).mgr, nil, "not saved before 儲存")
+        eq(UI.saveEdit(), "ok", "儲存")
+        eq(L(ns, F).mgr.slots[1].d .. "/" .. L(ns, F).mgr.slots[1].s, "5/42", "Friday 21:00")
+    end)
+
+    test("GF-060-A4 4 名單: one line of filters (更多篩選), a row's menu; the look is Theme's", function()
+        local ns = login({ leader = true })
+        local RW, UI = ns.RaidWish, ns.RaidWishUI
+        offer(ns, C, "RW", "1;h;")
+        UI.open("list")
+        local c = UI.c
+        eq(c.online, nil, "no 只看 boxes on the page")
+        eq(c.moreFilters:GetText(), "更多篩選", "更多篩選")
+        local items = UI.filterMenu(c.moreFilters)
+        eq(#items, 4, "the head and three")
+        eq(menuItem(items, "online").text, "只看在線：關", "says 關")
+        eq(menuItem(items, "off"), nil, "nothing to turn off")
+        menuItem(items, "online").fn()
+        eq(UI.opts.online, true, "只看在線 on")
+        eq(c.moreFilters:GetText(), "更多篩選（1）", "the button counts")
+        ok(c.moreFilters.gfSelected, "lit")
+        items = UI.filterMenu(c.moreFilters)
+        eq(menuItem(items, "online").text, "只看在線：開", "says 開")
+        menuItem(items, "mismatch").fn()
+        eq(c.moreFilters:GetText(), "更多篩選（2）", "two")
+        menuItem(UI.filterMenu(c.moreFilters), "off").fn()
+        ok(not UI.opts.online and not UI.opts.mismatch, "全部關掉")
+        eq(c.moreFilters:GetText(), "更多篩選", "back")
+        -- A row: its menu by a click (left or right); the tooltip says so.
+        local cr
+        for _, r in ipairs(c.rows) do if r.entry and r.entry.a == C then cr = r end end
+        ok(cr._clicks and #cr._clicks == 2, "left and right clicks")
+        wow.click(cr, "RightButton")
+        local menu = _G[ns.Framework.MENU_NAME]
+        ok(menu and menu:IsShown(), "the menu")
+        menu:Hide()
+        local lines = UI.rowTip(cr)
+        eq(lines[#lines], UI.ROW_HINT, "the tooltip says a click opens it")
+        -- Theme: the heads on a header bar, section headers on 我的設定, the brass squares.
+        ok(c.headBar.gfHeadFill and c.headBar:IsShown(), "the header bar")
+        ok(c.editor.timeLabel.line and c.editor.raidLabel.line and c.editor.quickLabel.line, "section headers")
     end)
 
     test("GF-060-A 10 manager adds on someone else's raid ticket: counted, （某某加的）, the leader's 移出 wins, lapsed when demoted", function()
