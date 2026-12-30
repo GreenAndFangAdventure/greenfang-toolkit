@@ -239,7 +239,7 @@ local function say(r, done)
 end
 UI.say = say
 
--- The rank choice (團本管理者), top right; the same place as 龍火護符's 誰可以標記別人.
+-- The rank choice (團本管理者), top right (龍火護符's 誰可以標記別人 is in the roster menu since GF-061-A).
 local function buildRank(f)
     local x, y = 470, UI.Y.rank
     c.rankLabel = text(f, ns.FIELD_FONT, x, y - 6, 100)

@@ -21,8 +21,13 @@ ProfileUI.ROLE_ICON = 32
 ProfileUI.ROLE_STEP = 108          -- icon + 4 + a 2-3 character name + gap
 -- GF-010-D: 主分身 under 天賦; 我的業務 and 個人需求 move down 38 px.
 -- GF-006-K: 推薦 under 主分身; 我的業務 moves down 38 px and shows 6 rows (+N for more).
-ProfileUI.Y = { head = -40, main = -76, can = -120, share = -162, talent = -200, alt = -238, rec = -276, bizHead = -320, biz = -352, needs = -594 }
-ProfileUI.BIZ_ROWS, ProfileUI.BIZ_ROW = 6, 36
+-- GF-061-A (D-038 「個人要設定的資訊集中到個人頁面」): 龍火護符 under 推薦
+-- (the answer, 有 / 沒有 for myself when the toolkit cannot read it, and
+-- 分享給公會: Attune.setShare, the same setting the 龍火護符 window had);
+-- 我的業務 moves down 38 px and shows 5 rows (+N for more), 個人需求 stays.
+ProfileUI.Y = { head = -40, main = -76, can = -120, share = -162, talent = -200, alt = -238, rec = -276, amulet = -314,
+    bizHead = -358, biz = -390, needs = -594 }
+ProfileUI.BIZ_ROWS, ProfileUI.BIZ_ROW = 5, 36
 ProfileUI.CARD_NAME = "GreenFangToolkit_ProfileCard"
 ProfileUI.CARD_W, ProfileUI.CARD_H = 460, 340 -- GF-011-B: +40 for 天賦
 ProfileUI.GAME = { t = "role_t", h = "role_h", d = "role_d" }
@@ -190,6 +195,7 @@ function ProfileUI.build(p)
         if ns.Recommend then ns.Recommend.openWindow() end
     end, 96)
     controls.recOpen:SetPoint("TOPLEFT", p, "TOPLEFT", X + 350, Y.rec)
+    ProfileUI.buildAmulet(p)
     controls.bizHead = header(p, "我的業務", X, Y.bizHead)
     controls.rows = {}
     for i = 1, ProfileUI.BIZ_ROWS do controls.rows[i] = bizRow(p, i) end
@@ -206,6 +212,64 @@ function ProfileUI.build(p)
     end)
     controls.needsButton:SetPoint("TOPLEFT", p, "TOPLEFT", X + 100, Y.needs + 4)
     ProfileUI.controls = controls
+end
+
+---------------------------------------------------------------------------
+-- GF-061-A: 龍火護符 on my own page
+---------------------------------------------------------------------------
+ProfileUI.AMULET_LABEL = "龍火護符"
+ProfileUI.AMULET_SHARE = "分享給公會"
+ProfileUI.AMULET_MARK = { y = "有", n = "沒有" }
+ProfileUI.AMULET_MARK_W = { y = 48, n = 60 }
+
+local function myAuthor() return ns.Share and ns.Share.selfAuthor() or nil end
+
+-- Mark myself (only offered while my own toolkit has no answer: it wins).
+function ProfileUI.markSelf(s)
+    local At, U = ns.Attune, ns.UI
+    local a = myAuthor()
+    if not (At and a) then return "bad" end
+    local r = At.mark(a, s)
+    if U and U.amuletSay then
+        U.amuletSay(r == "ok" and string.format("已把自己標成「%s」", ProfileUI.AMULET_MARK[s]) or (U.AMULET_RESULT[r] or tostring(r)))
+    end
+    ProfileUI.refreshAmulet()
+    return r
+end
+
+function ProfileUI.buildAmulet(p)
+    if not ns.Attune then return end
+    local X, Y = ProfileUI.X, ProfileUI.Y
+    controls.amuletLabel = fieldLabel(p, ProfileUI.AMULET_LABEL, X, Y.amulet - 6)
+    controls.amuletText = ns.freeText(p:CreateFontString(nil, "ARTWORK", ns.LABEL_FONT))
+    controls.amuletText:SetPoint("TOPLEFT", p, "TOPLEFT", X + 90, Y.amulet - 6)
+    if controls.amuletText.SetWidth then controls.amuletText:SetWidth(110) end
+    if controls.amuletText.SetWordWrap then controls.amuletText:SetWordWrap(false) end
+    controls.amuletMarks = {}
+    local bx = X + 200
+    for _, s in ipairs({ "y", "n" }) do
+        local b = ns.OrdersUI.textButton(p, ProfileUI.AMULET_MARK[s], function() ProfileUI.markSelf(s) end, ProfileUI.AMULET_MARK_W[s])
+        b:SetPoint("TOPLEFT", p, "TOPLEFT", bx, Y.amulet)
+        controls.amuletMarks[s] = b
+        bx = bx + ProfileUI.AMULET_MARK_W[s] + 6
+    end
+    controls.amuletShare = ns.checkBox(p, ProfileUI.AMULET_SHARE, X + 320, Y.amulet, function(on)
+        ns.Attune.setShare(on)
+        ProfileUI.refreshAmulet()
+    end)
+    ns.Attune.onChange(function() if panel and ns.isVisible(panel) then ProfileUI.refreshAmulet() end end)
+end
+
+function ProfileUI.refreshAmulet()
+    local At = ns.Attune
+    if not (At and controls.amuletText) then return end
+    local a = myAuthor()
+    local st = a and At.stateOf(a) or { state = "unknown" }
+    controls.amuletText:SetText(ns.UI and ns.UI.amuletWord and ns.UI.amuletWord(st) or At.SHOWN_TEXT[At.shownOf(st.state)])
+    -- My own toolkit's answer wins over any mark: no buttons then.
+    local may = a ~= nil and st.src ~= "auto"
+    for _, b in pairs(controls.amuletMarks) do if may then b:Show() else b:Hide() end end
+    controls.amuletShare.set(At.sharing())
 end
 
 -- GF-010-C: anything to clear (a main role or a role in 可支援)?
@@ -245,6 +309,7 @@ function ProfileUI.refresh()
     ProfileUI.refreshOwnTalents()
     ProfileUI.refreshAlts()
     ProfileUI.refreshRecommend()
+    ProfileUI.refreshAmulet()
     -- 我的業務
     local items = Pr.myBusiness()
     for i, row in ipairs(controls.rows) do

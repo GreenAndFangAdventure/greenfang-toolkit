@@ -1,9 +1,10 @@
 -- GF-055-A: 名冊直接看、直接標龍火護符 (owner 2026-12-27 「我想要在職工清單介面
 -- 就可看出龍火護符與設定比較方便」). On the roster, added only:
---   1. 任務做完但身上沒有: the same icon in 等級, faded; 沒有／還不知道 none.
---   2. The member card: a 龍火護符 line for everyone, with where it is from.
---   3. The member menu: 龍火護符 (有／沒有／清除／復原), by Attune's own rule.
---   4. 誰可以標記別人 for the guild master: the window, with that choice open.
+--   1. (GF-061-A) 任務做完但身上沒有 is 沒有 on the roster: no icon; 有 only.
+--   2. The member card: a 龍火護符 line for everyone (有／沒有／還沒標), with where it is from.
+--   3. The member menu: 龍火護符 (有／沒有／清除／復原), by Attune's own rule;
+--      (GF-061-A) who may not mark sees it greyed with the reason.
+--   4. 誰可以標記別人 for the guild master: (GF-061-A) its choices as a second menu.
 --   5. Every item before them stays where it was.
 -- Offline only (made-up names, ranks and GUIDs); nothing checked in game.
 
@@ -73,25 +74,23 @@ return function(T)
         return n
     end
 
-    test("GF-055-A 1 任務做完: the same icon, faded; 有 bright; 沒有／還不知道 none; the level still fits; reuse resets it", done(function()
+    test("GF-055-A 1 (GF-061-A) 有 only: bright; 任務做完, 沒有, 還沒標: none; the level still fits; reuse resets it", done(function()
         local ns = login()
         offer(ns, B, "AT", "1;o=h"); offer(ns, C, "AT", "1;o=q"); offer(ns, D, "AT", "1;o=n") -- E: not known
         local UI = openPage(ns)
         local rb, rc, rd, re = rowOf(UI, B), rowOf(UI, C), rowOf(UI, D), rowOf(UI, E)
         ok(rb.atIcon:IsShown() and rb.atIcon._desaturated == false and rb.atIcon._alpha == 1, "有: bright")
-        ok(rc.atIcon:IsShown(), "任務做完: shown")
-        eq(rc.atIcon._desaturated, true, "grey")
-        eq(rc.atIcon._alpha, UI.AMULET_FADED, "half seen")
-        eq(rc.atIcon._texture, ICON, "the game's own icon, the same as 有")
-        ok(not rd.atIcon:IsShown() and not re.atIcon:IsShown(), "沒有、還不知道: none")
+        eq(rb.atIcon._texture, ICON, "the game's own icon")
+        ok(not rc.atIcon:IsShown(), "任務做完但身上沒有 is 沒有: none")
+        ok(not rd.atIcon:IsShown() and not re.atIcon:IsShown(), "沒有、還沒標: none")
         local lv = UI.columns[UI.CELL.level]
-        ok(rc.cell.level._fixedWidth + UI.AMULET_ICON <= lv.w, "the level and the icon side by side (GF-053-A width)")
+        ok(rb.cell.level._fixedWidth + UI.AMULET_ICON <= lv.w, "the level and the icon side by side (GF-053-A width)")
         eq(rc.cell.level:GetText(), tostring(rc.member.level), "the level is still there")
-        eq(rd.cell.level._fixedWidth, rd.levelW, "no icon: the whole cell")
-        -- The tooltip of the faded icon says its answer.
-        UI.showRowTooltip(rc, rc.atSlot)
+        eq(rc.cell.level._fixedWidth, rc.levelW, "no icon: the whole cell")
+        -- The tooltip of the icon says its answer.
+        UI.showRowTooltip(rb, rb.atSlot)
         local l1 = GameTooltip._lines[1]
-        eq(type(l1) == "table" and (l1.text or l1[1]) or l1, "龍火護符：任務做完但身上沒有", "its tooltip")
+        eq(type(l1) == "table" and (l1.text or l1[1]) or l1, "龍火護符：有", "its tooltip")
         -- 丙 gets it: bright now; 乙 loses it: nothing.
         offer(ns, C, "AT", "1;o=h", T0() + 1); offer(ns, B, "AT", "1;o=n", T0() + 1)
         wow.advance(0.5)
@@ -99,16 +98,16 @@ return function(T)
         rc, rb = rowOf(UI, C), rowOf(UI, B)
         ok(rc.atIcon:IsShown() and rc.atIcon._desaturated == false and rc.atIcon._alpha == 1, "丙 now 有: bright")
         ok(not rb.atIcon:IsShown(), "乙 now 沒有: none")
-        -- Sorting the other way: the row frames change members, no faded icon is left.
+        -- Sorting the other way: the row frames change members, no icon is left over.
         UI.sortKey, UI.sortAscending = "name", false
         UI.refresh(true)
         for _, r in ipairs(UI.rows()) do
             if r:IsShown() and r.member then
                 local st = ns.Attune.stateOf(ns.Share.authorOf(r.member.guid)).state
-                eq(r.atIcon:IsShown(), st == "have" or st == "quest", r.member.name .. ": shown by its own answer")
-                if r.atIcon:IsShown() then eq(r.atIcon._desaturated, st == "quest", r.member.name .. ": faded only on 任務做完") end
+                eq(r.atIcon:IsShown(), st == "have", r.member.name .. ": shown by its own answer")
             end
         end
+        eq(UI.AMULET_FADED, nil, "no faded look any more")
     end))
 
     test("GF-055-A 2 the member card has a 龍火護符 line for every member, with where it is from; it fits", done(function()
@@ -129,8 +128,11 @@ return function(T)
         local tc = card(C)
         ok(tc:find("龍火護符：沒有　" .. ns.Attune.nameOf(A) .. "標記", 1, true), "丙: 沒有, marked by me: " .. tc)
         local te = card(E)
-        ok(te:find("龍火護符：還不知道", 1, true), "戊: 還不知道")
-        ok(not te:find("還不知道　", 1, true), "no source when nothing is known")
+        ok(te:find("龍火護符：還沒標", 1, true), "戊: 還沒標")
+        ok(not te:find("還沒標　", 1, true), "no source when nothing is known")
+        offer(ns, D, "AT", "1;o=q")
+        UI.refresh(false)
+        ok(card(D):find("龍火護符：沒有　本人工具箱回報", 1, true), "丁 (任務做完但身上沒有): 沒有 on the card")
         eq(UI.amuletCardText(nil), "", "no member: nothing")
         eq(UI.amuletCardText({ name = "x" }), "", "no GUID: nothing")
     end))
@@ -144,7 +146,16 @@ return function(T)
         eq(find(mine, "amulet").text, "龍火護符", "its words")
         ok(not find(mine, "amuletrank"), "not the guild master: no 誰可以標記別人")
         local other = UI.memberMenuItems(memberOf(ns, C))
-        ok(not find(other, "amulet") and not find(other, "amuletrank"), "someone else: neither (no authority, not shown)")
+        ok(not find(other, "amulet") and not find(other, "amuletrank"), "someone else: neither may be used")
+        -- GF-061-A: seen, greyed, with the reason.
+        local off = find(other, "amulet-off")
+        ok(off and off.disabled == true and off.fn == nil, "someone else: 龍火護符 greyed")
+        ok(off.text:find(UI.AMULET_RESULT["no-authority"], 1, true), "with the reason: " .. off.text)
+        local pop = ns.showMenu(nil, other)
+        local last = pop.items[#other]
+        eq(last.off, true, "drawn greyed")
+        eq(last._scripts.OnClick, nil, "not clickable")
+        ns.closeMenus()
         -- The items before it are what the menu was without GF-055-A.
         local before = {}
         for _, it in ipairs(ns.GuildAdmin.menuItems(memberOf(ns, A))) do before[#before + 1] = it.text end
@@ -153,7 +164,8 @@ return function(T)
         eq(table.concat(now, ","), table.concat(before, ","), "the same items in the same order before 龍火護符")
         -- The second menu.
         local sub = UI.amuletSubItems(memberOf(ns, A))
-        ok(sub[1].header and sub[1].text:find("：還不知道", 1, true), "a header: the answer now: " .. sub[1].text)
+        ok(sub[1].header and sub[1].text:find("：還沒標", 1, true), "a header: the answer now: " .. sub[1].text)
+        ok(find(sub, "amulet-undo").disabled, "復原 greyed: nothing to take back yet")
         eq(keys(sub), "amulet-y,amulet-n,amulet-c,amulet-undo", "有、沒有、清除、復原")
         eq(sub[2].text .. sub[3].text .. sub[4].text .. sub[5].text, "有沒有清除復原", "their words")
         eq(#UI.amuletSubItems(memberOf(ns, C)), 0, "nothing for someone else")
@@ -173,8 +185,9 @@ return function(T)
         find(UI.amuletSubItems(memberOf(ns, A)), "amulet-undo").fn()
         eq(ns.Attune.stateOf(A).state, "unknown", "復原: back")
         ok(UI.amuletSaid:find("已復原", 1, true), "said so")
-        find(UI.amuletSubItems(memberOf(ns, A)), "amulet-undo").fn()
-        eq(UI.amuletSaid, ns.AttuneUI.RESULT.none, "nothing more to take back")
+        ok(find(UI.amuletSubItems(memberOf(ns, A)), "amulet-undo").disabled, "復原 greyed again")
+        UI.amuletUndo()
+        eq(UI.amuletSaid, UI.AMULET_RESULT.none, "nothing more to take back")
         -- Asked for someone else anyway (an old menu): refused, nothing marked.
         eq(UI.amuletMark(memberOf(ns, C), "y"), "no-authority", "refused")
         eq(ns.Attune.stateOf(C).state, "unknown", "nothing marked")
@@ -216,21 +229,20 @@ return function(T)
         ok(sub[2].header, "as a line, not a button")
         eq(UI.amuletMark(memberOf(ns, C), "n"), "ok", "a mark is still kept (as the window would)")
         eq(ns.Attune.stateOf(C).src, "auto", "but the toolkit's answer wins")
-        -- 誰可以標記別人
+        -- 誰可以標記別人 (GF-061-A): its choices as a second menu, no window.
         find(items, "amuletrank").fn()
-        local w = ns.AttuneUI.window()
-        ok(w and w:IsShown(), "the 龍火護符 window")
-        local ch = ns.AttuneRank.ui.choice
-        ok(ch:IsShown() and ch.menu:IsShown(), "with 誰可以標記別人 open")
+        eq(ns.AttuneUI, nil, "no 龍火護符 window")
+        local pop = ns.showMenu(nil, ns.AttuneRank.menuItems())
         local n = 0
-        for _, it in ipairs(ch.menu.items) do if it:IsShown() then n = n + 1 end end
+        for _, it in ipairs(pop.items) do if it:IsShown() and not it.header then n = n + 1 end end
         eq(n, #ns.AttuneRank.options(), "its picks")
-        eq(UI.openAmuletRank(), ch, "again: still open, not closed by a second press")
-        ok(ch.menu:IsShown(), "open")
-        ch.choose(2)
+        ok(UI.openAmuletRank(), "again: opens")
+        local pick
+        for _, it in ipairs(ns.AttuneRank.menuItems()) do if it.key == "atrank-2" then pick = it end end
+        pick.fn()
         eq(ns.AttuneRank.rule().floor, 2, "a pick works as in the window")
-        ch.choose(nil)
-        eq(ns.AttuneRank.rule().state, "default", "and back")
+        eq(ns.AttuneRank.choose(nil), "ok", "and back")
+        eq(ns.AttuneRank.rule().state, "default", "the default")
     end))
 
     test("GF-055-A 6 the menu fits its words; 說明 of the list at most two sentences; no new saved field", done(function()
@@ -247,7 +259,8 @@ return function(T)
         local help = ns.Help.TEXT.roster_list[2]
         local _, n = help:gsub("。", "")
         ok(n <= 2, "two sentences at most: " .. n)
-        ok(help:find("淡的", 1, true), "says the faded icon")
+        ok(not help:find("淡的", 1, true), "no faded icon any more (GF-061-A)")
+        ok(help:find("個人頁面", 1, true), "says where to share one's own")
         -- Only the roster: no field of its own.
         local before = {}
         for k in pairs(ns.db.attune) do before[#before + 1] = k end

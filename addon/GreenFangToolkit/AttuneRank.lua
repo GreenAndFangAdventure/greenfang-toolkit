@@ -376,66 +376,46 @@ ns.Share.onUpdate(function(a)
 end)
 
 ---------------------------------------------------------------------------
--- In the 龍火護符 window (AttuneUI.build / draw call these)
+-- GF-061-A (owner D-038 「都在名冊那邊進行」): the 龍火護符 window is gone;
+-- the guild master picks from the roster's right-click menu (UI.lua:
+-- 誰可以標記別人 opens R.menuItems as a second menu). Everybody else sees
+-- the setting in force in R.summary (the help words, the diag line).
 ---------------------------------------------------------------------------
 
-R.UI_X, R.UI_Y = 400, -102
-R.LABEL_W, R.CHOICE_W, R.NOTE_W = 106, 190, 176
-local ui = {}
-R.ui = ui
+R.CURRENT = "（目前）"
+R.lastResult = nil -- the last pick's R.RESULT key (tests)
 
-function R.build(f)
-    local x = R.UI_X
-    ui.label = ns.freeText(f:CreateFontString(nil, "ARTWORK", ns.FIELD_FONT))
-    ui.label:SetPoint("TOPLEFT", f, "TOPLEFT", x, R.UI_Y - 6)
-    ui.label:SetWidth(R.LABEL_W); ui.label:SetJustifyH("LEFT")
-    ui.label:SetText(R.LABEL)
-    -- The guild master's pick.
-    ui.choice = ns.choiceButton(f, R.CHOICE_W, x + R.LABEL_W, R.UI_Y, R.options, function(v)
-        local r = R.choose(v)
-        ui.lastResult = r
-        if ns.AttuneUI and ns.AttuneUI.c and ns.AttuneUI.c.result then
-            ns.AttuneUI.c.result:SetText(R.RESULT[r] or tostring(r))
-        end
-        if ns.AttuneUI then ns.AttuneUI.draw() end
-    end, R.DEFAULT_TEXT, function(v)
-        local s = R.rule().setting
-        if v ~= nil and s and s.rank == v then return R.textFor(s) end
-        return nil
-    end)
-    -- Everybody else: one line, the setting in force.
-    ui.line = ns.freeText(f:CreateFontString(nil, "ARTWORK", ns.LABEL_FONT))
-    ui.line:SetPoint("TOPLEFT", f, "TOPLEFT", x + R.LABEL_W, R.UI_Y - 6)
-    ui.line:SetWidth(R.CHOICE_W); ui.line:SetJustifyH("LEFT")
-    if ui.line.SetWordWrap then ui.line:SetWordWrap(false) end
-    ui.note = ns.freeText(f:CreateFontString(nil, "ARTWORK", ns.DISABLED_FONT))
-    ui.note:SetPoint("TOPLEFT", f, "TOPLEFT", x + R.LABEL_W + R.CHOICE_W + 8, R.UI_Y - 6)
-    ui.note:SetWidth(R.NOTE_W); ui.note:SetJustifyH("LEFT")
-    if ui.note.SetWordWrap then ui.note:SetWordWrap(false) end
+-- The setting in force, in words, with 「（階級順序變了）」 when it moved / is gone.
+function R.summary()
+    local r = R.rule()
+    local t = R.textFor(r.setting)
+    if r.state == "moved" or r.state == "missing" then t = t .. "（" .. R.STATE_TEXT[r.state] .. "）" end
+    return t
 end
 
-function R.draw()
-    if not ui.choice then return end
+-- The second menu: a gold line (the setting, how many characters it takes
+-- in; 請重新選 when the ranks changed), then every choice; the one in force
+-- says （目前）. Only for who may change it (Bank.canManage); else {}.
+-- done(result key) after a pick (the roster says it in the chat frame).
+function R.menuItems(done)
+    if not B().canManage() then return {} end
     local r = R.rule()
     local s = r.setting
-    local n = R.count()
-    if B().canManage() then
-        ui.choice.value = s and s.rank or nil
-        ui.choice.refreshText()
-        ui.choice:Show(); ui.line:Hide()
-    else
-        ui.choice:Hide()
-        local t = R.textFor(s)
-        if r.state == "moved" or r.state == "missing" then t = t .. "（" .. R.STATE_TEXT[r.state] .. "）" end
-        ui.line:SetText(t); ui.line:Show()
+    local head = R.LABEL .. "：" .. R.textFor(s) .. string.format("，目前包含 %d 個角色", R.count())
+    local items = { { text = head, header = true } }
+    if r.state == "moved" or r.state == "missing" then items[#items + 1] = { text = R.CHANGED, header = true } end
+    local cur = s and s.rank or nil
+    for _, o in ipairs(R.options()) do
+        local v = o.value
+        local text = o.text
+        if v == cur and not (r.state == "moved" or r.state == "missing") then text = text .. R.CURRENT end
+        items[#items + 1] = { text = text, key = "atrank-" .. tostring(v or "default"), fn = function()
+            local res = R.choose(v)
+            R.lastResult = res
+            if done then done(res) end
+        end }
     end
-    if B().canManage() and (r.state == "moved" or r.state == "missing") then
-        ui.note:SetText(R.CHANGED)
-        ns.setTextColor(ui.note, "warn")
-    else
-        ui.note:SetText(string.format("目前包含 %d 個角色", n))
-        ns.setTextColor(ui.note, "disabled")
-    end
+    return items
 end
 
 -- 同步與診斷: one line, no names (of people or ranks).
@@ -449,15 +429,4 @@ function R.diagText()
     At().stateOf(nil) -- the merge (and its 不採用 count) is up to date
     return string.format("誰可以標記別人：%s｜%s｜包含 %d 個角色｜不採用的標記 %d｜改過 %d 次、格式不合 %d",
         what, state, R.count(), At().stats.ignored or 0, stats.chosen, stats.rejected)
-end
-
--- 說明 (Help loads before this file; several register calls add up).
-if ns.Help then
-    ns.Help.TEXT.at_rank = { "誰可以標記別人", "會長選一個公會階級，那個階級以上的人都能標記別人；預設只有會長和審核幹部，隨時可以改回來。其他人在這裡看到目前的設定和包含幾個角色。" }
-    ns.Help.register("attune", {
-        { key = "at_rank", get = function()
-            if not ui.label then return nil end
-            return { ui.label, ui.choice:IsShown() and ui.choice or ui.line, ui.note }
-        end },
-    })
 end

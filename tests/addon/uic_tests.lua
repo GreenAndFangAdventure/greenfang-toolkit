@@ -71,7 +71,7 @@ return function(T)
         end
         local keys = {}
         for _, it in ipairs(ns.UI.memberMenuItems(rowFor(ns, C).member)) do keys[#keys + 1] = it.key or (it.header and "header") or "?" end
-        eq(table.concat(keys, ","), "header,whisper,group,inspect,demote,publicNote,officerNote,remove", "the menu has the officer tools")
+        eq(table.concat(keys, ","), "header,whisper,group,inspect,demote,publicNote,officerNote,remove,amulet-off", "the menu has the officer tools (GF-061-A: 龍火護符 greyed)")
     end)
 
     test("GF-UI-C 3 the right-click menu: the current rank first, 升階 / 降階 name where they lead", function()

@@ -212,7 +212,8 @@ return function(T)
         offer(ns, B, "ATM", marks(ns, { { a = D, g = "o", s = "c", t = T0() - 5 } }), T0() + 1)
         local sd = st(ns, D)
         eq(sd.state .. "/" .. sd.src, "unknown/cleared", "cleared: passed on like any mark")
-        ok(ns.AttuneUI.sourceText(sd):find("清除了標記", 1, true), "said so")
+        ok(ns.UI.amuletSourceText(sd):find("清除了標記", 1, true), "said so")
+        eq(ns.UI.amuletWord(sd), "還沒標", "on the roster: 還沒標 (GF-061-A)")
     end))
 
     test("GF-052-B 7 the guild master marks, clears and takes back; the record goes out; a member who left keeps the mark for later", done(function()
@@ -250,44 +251,46 @@ return function(T)
         eq(At.mark(C, "x"), "bad", "only y / n / c")
     end))
 
-    test("GF-052-B 8 the window: 60s by default, every level, state, name and online filters; one click marks, no confirmation", done(function()
+    test("GF-052-B 8 (GF-061-A) on the roster: 有／沒有／還沒標 by the filter, every level, name and online with it; the menu marks, no confirmation", done(function()
         local ns = login({ leader = true, bags = 1 })
         ns.Framework.open("roster")
         ns.UI.refresh(true)
-        local UI = ns.AttuneUI
-        press(ns.UI.attuneButton)
-        ok(UI.window():IsShown(), "it opens from the roster page")
-        local v = UI.lastView
+        local UI = ns.UI
+        eq(ns.AttuneUI, nil, "no 龍火護符 window")
+        local function tick(k) UI.amuletChecks[k]._scripts.OnClick(UI.amuletChecks[k]) end
+        local function count() return UI.countText:GetText() end
+        local function memberOf(a) for _, m in ipairs(ns.Roster.current().members) do if m.guid == "Player-" .. a then return m end end end
+        -- The diag line still counts the 60s (乙, 戊, 己), 沒有 with 任務做完 in it.
+        local v = ns.Attune.view({})
         eq(v.counts.total, 3, "60s only: 乙, 戊, 己")
-        ok(UI.c.scope:GetText():find("只算 60 級", 1, true), "said so")
-        press(UI.c.allLevels)
-        eq(UI.lastView.counts.total, 6, "every level")
-        eq(UI.lastView.counts.have, 1, "me (my bags)")
-        local row
-        for _, r in ipairs(UI.c.rows) do if r.entry and r.entry.a == C then row = r end end
-        ok(row and row.buttons.y:IsShown(), "C's row can be marked")
-        local mine
-        for _, r in ipairs(UI.c.rows) do if r.entry and r.entry.a == A then mine = r end end
-        ok(mine and not mine.buttons.y:IsShown(), "no buttons where the member's own toolkit answers")
-        press(row.buttons.y)
+        ok(ns.Attune.diagText():find("（60 級）", 1, true), "said so")
+        -- The roster: every level, no 60 limit of its own.
+        tick("have")
+        eq(count(), "1/6", "有: me (my bags)")
+        local found = false
+        for _, it in ipairs(UI.memberMenuItems(memberOf(C))) do if it.key == "amulet" then found = true end end
+        ok(found, "丙 can be marked")
+        local mine = UI.amuletSubItems(memberOf(A))
+        eq(mine[2].text, UI.AMULET_AUTO, "no 有／沒有 where the member's own toolkit answers")
+        for _, it in ipairs(UI.amuletSubItems(memberOf(C))) do if it.key == "amulet-y" then it.fn() end end
         eq(wow.popup(), nil, "no confirmation")
-        eq(UI.lastView.counts.have, 2, "counted at once")
-        ok(UI.c.result:GetText():find("標成「有」", 1, true), "said")
-        press(UI.c.counts.have)
-        eq(#UI.lastView.rows, 2, "only 有")
-        press(UI.c.counts.have)
-        eq(#UI.lastView.rows, 6, "again: everyone")
-        UI.c.search:SetText("丙"); UI.c.search._scripts.OnTextChanged(UI.c.search)
-        eq(#UI.lastView.rows, 1, "a name")
-        UI.c.search:SetText(""); UI.c.search._scripts.OnTextChanged(UI.c.search)
-        press(UI.c.online)
-        local on = 0
-        for _, m in ipairs(wow.state.roster) do if m.online then on = on + 1 end end
-        eq(#UI.lastView.rows, on, "online only")
-        press(UI.c.undo)
-        eq(UI.lastView.counts.have, 1, "復原")
-        wow.pressEscape()
-        ok(not UI.window():IsShown(), "ESC closes it")
+        wow.advance(0.5) -- Attune.onChange is coalesced (0.2 s), then the list follows
+        eq(count(), "2/6", "counted at once")
+        ok(UI.amuletSaid:find("標成「有」", 1, true), "said")
+        tick("have"); tick("unknown")
+        eq(count(), "4/6", "還沒標: the rest")
+        tick("unknown")
+        -- With the name search and 在線.
+        tick("have")
+        UI.searchBox:SetText("丙"); UI.searchBox._scripts.OnTextChanged(UI.searchBox); wow.advance(1)
+        eq(count(), "1/6", "a name")
+        UI.searchBox:SetText(""); UI.searchBox._scripts.OnTextChanged(UI.searchBox); wow.advance(1)
+        UI.onlineCheck._scripts.OnClick(UI.onlineCheck)
+        eq(count(), "1/6", "online only: me (丙 is offline)")
+        UI.onlineCheck._scripts.OnClick(UI.onlineCheck)
+        UI.amuletUndo()
+        wow.advance(0.5)
+        eq(count(), "1/6", "復原")
     end))
 
     test("GF-052-B 9 not sharing: my answer is withdrawn, still shown to me; on again: back", done(function()
@@ -359,7 +362,7 @@ return function(T)
 
     test("GF-052-B 12 help words: two sentences at most", done(function()
         local ns = login()
-        for _, k in ipairs({ "roster_attune", "at_counts", "at_list", "at_mark", "at_share" }) do
+        for _, k in ipairs({ "roster_list", "roster_more", "prof_amulet" }) do
             local x = ns.Help.TEXT[k]
             ok(x and x[1] ~= "" and x[2] ~= "", k)
             local _, n = x[2]:gsub("。", "")

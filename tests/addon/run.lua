@@ -5346,6 +5346,7 @@ assert(loadfile(ROOT .. "/tests/addon/gf056a_tests.lua"))()({ test = test, eq = 
 assert(loadfile(ROOT .. "/tests/addon/gf057a_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow, shareLogin = shareLogin }) -- GF-057-A: 配方正確性
 assert(loadfile(ROOT .. "/tests/addon/gf059a_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow, ADDON_DIR = ADDON_DIR }) -- GF-059-A: 沒連網站的公會不看到網站、GF Sync 字樣
 assert(loadfile(ROOT .. "/tests/addon/gf060a_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow, ADDON_DIR = ADDON_DIR }) -- GF-060-A: 團本意願 1A
+assert(loadfile(ROOT .. "/tests/addon/gf061a_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow, ADDON_DIR = ADDON_DIR }) -- GF-061-A: 龍火護符併進名冊
 
 -- GF-043-A: every test starts from the globals as they are here. A test that
 -- sets a global (WorldMapFrame, a named frame, a stub API) no longer leaves it

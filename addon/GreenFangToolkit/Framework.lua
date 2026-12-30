@@ -1264,7 +1264,8 @@ function ns.checkBox(parent, text, x, y, onChange)
 end
 
 -- A small menu at the cursor (GF-001-D20: right-click on a recipe).
--- items = { { text = "...", fn = function() end }, ... }. Opaque, above the
+-- items = { { text = "...", fn = function() end }, ... }; header = true: a gold
+-- line, disabled = true: a grey one (neither clickable). Opaque, above the
 -- toolkit window; a pick or Esc closes it.
 F.MENU_NAME = "GreenFangToolkit_Menu"
 local popup
@@ -1301,10 +1302,12 @@ function ns.showMenu(owner, items)
         ns.leftText(b)
         -- GF-UI-C: a header line (e.g. the member's current rank): gold, not clickable.
         b.header = item.header == true
-        if b.SetDisabledFontObject then pcall(b.SetDisabledFontObject, b, ns.FIELD_FONT) end
-        if b.SetEnabled then b:SetEnabled(not b.header) end
+        -- GF-061-A: a greyed item (seen, not clickable; its words say why).
+        b.off = item.disabled == true and not b.header
+        if b.SetDisabledFontObject then pcall(b.SetDisabledFontObject, b, b.off and ns.DISABLED_FONT or ns.FIELD_FONT) end
+        if b.SetEnabled then b:SetEnabled(not (b.header or b.off)) end
         local fn = item.fn
-        if b.header then b:SetScript("OnClick", nil)
+        if b.header or b.off then b:SetScript("OnClick", nil)
         else b:SetScript("OnClick", function() closeMenu(); fn() end) end
         b:Show()
     end
