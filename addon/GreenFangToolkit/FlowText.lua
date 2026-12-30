@@ -145,6 +145,7 @@ function T.open(key, owner)
     local f = cards[key]
     if not f then
         f = ns.Widgets.stepCard(T.CARD_NAME[key], T.TITLE[key])
+        ns.Widgets.draggable(f) -- GF-067-A: drag it; next to its button again when opened again
         f.gfFlowKey = key
         cards[key] = f
     end

@@ -182,7 +182,7 @@ end
 local function build()
     local f = ns.popupWindow(UI.WINDOW_NAME, UI.W, UI.H)
     f:SetPoint("CENTER", 0, 20)
-    if ns.RaidWishUI and ns.RaidWishUI.movable then ns.RaidWishUI.movable(f) else f:EnableMouse(true) end
+    ns.Widgets.draggable(f) -- GF-067-A (was RaidWishUI.movable): back in place when opened again
     ns.exclusivePopup(f)
     if f.TitleText then f.TitleText:SetText(UI.BUTTON_TEXT) end
     local W = ns.Widgets

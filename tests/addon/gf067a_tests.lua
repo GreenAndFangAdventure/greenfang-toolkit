@@ -214,4 +214,74 @@ return function(T)
         for _, b in ipairs(SU.controls.themeButtons) do ok(b._points[1][4] >= SU.RIGHT_X, "外觀 on the right") end
         ns.Themes.reloadNeeded = false
     end)
+
+    ---------------------------------------------------------------------------
+    -- 2 and 3. 可拖曳 (ns.Widgets.draggable), one behaviour for every window
+    ---------------------------------------------------------------------------
+
+    -- The mock has no GetPoint: read back what SetPoint recorded, the way the
+    -- client answers (SetPoint("CENTER", 0, 40) is CENTER, UIParent, CENTER, 0, 40).
+    local function point(p)
+        if type(p[2]) == "number" or p[2] == nil then return p[1], UIParent, p[1], p[2] or 0, p[3] or 0 end
+        return p[1], p[2], p[3] or p[1], p[4] or 0, p[5] or 0
+    end
+    local function withPoints(f)
+        f.GetNumPoints = function(self) return #(self._points or {}) end
+        f.GetPoint = function(self, i) return point(self._points[i]) end
+        return f
+    end
+    local function where(f)
+        local a, _, _, x, y = point((f._points or {})[#(f._points or {})] or {})
+        return tostring(a) .. " " .. tostring(x) .. " " .. tostring(y)
+    end
+    local function drag(f, x, y)
+        f._scripts.OnDragStart(f)
+        f._points = { { "TOPLEFT", UIParent, "BOTTOMLEFT", x, y } }
+        f._scripts.OnDragStop(f)
+    end
+    local function readFile(name)
+        local fh = assert(io.open(ADDON_DIR .. "/" .. name, "rb"))
+        local s = fh:read("*a"); fh:close()
+        return s
+    end
+
+    test("GF-067-A 2 the small windows GF-066-A left can be dragged", function()
+        local ns = login()
+        local F = ns.Framework
+        local function dragOK(f, what) ok(f and f.gfDraggable, what .. " draggable") end
+        F.open("supply")
+        local U = ns.SupplyUI
+        dragOK(U.detailPop, "調貨細節")
+        dragOK(U.openCard("auto", U.itemsButton), "集料項目 card")
+        U.openForm()
+        dragOK(U.form(), "調貨表單")
+        U.closeForm(true)
+        dragOK(ns.FlowText.open("supply"), "流程卡")
+        ns.FlowText.closeAll()
+        local m = ns.Roster.current().members[1]
+        dragOK(ns.ProfileUI.openCard(m), "個人名片卡")
+        ns.ProfileUI.card:Hide()
+        F.open("roster")
+        dragOK(ns.NotifyUI.open(), "通知清單")
+        ns.NotifyUI.list():Hide()
+        ns.LevelStats.open()
+        dragOK(ns.LevelStats.window(), "等級統計")
+        ns.LevelStats.window():Hide()
+        ns.KeyItemsUI.open()
+        dragOK(_G[ns.KeyItemsUI.WINDOW_NAME], "重要道具")
+        _G[ns.KeyItemsUI.WINDOW_NAME]:Hide()
+        F.open("bank")
+        ns.BankUI.openPicker("")
+        dragOK(_G[ns.BankUI.PICKER_NAME], "倉管挑選")
+        if _G[ns.BankUI.PICKER_NAME] then _G[ns.BankUI.PICKER_NAME]:Hide() end
+        -- 倉庫申請, 拒絕的理由, 調貨備註: built from a stock row / a request; the source says it.
+        local bank = readFile("BankUI.lua")
+        for _, name in ipairs({ "UI.FORM_NAME", "UI.REASON_NAME" }) do
+            local at = bank:find("ns.popupWindow(" .. name, 1, true)
+            ok(at and bank:sub(at, at + 400):find("ns.Widgets.draggable(f)", 1, true), name .. ": draggable after it is made")
+        end
+        local sup = readFile("SupplyUI.lua")
+        local at = sup:find("ns.popupWindow(UI.STOCK_NOTE_NAME", 1, true)
+        ok(at and sup:sub(at, at + 300):find("W.draggable(f)", 1, true), "調貨備註 draggable")
+    end)
 end

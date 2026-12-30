@@ -522,6 +522,7 @@ function UI.openPicker(q, mode)
         local f = ns.popupWindow(UI.PICKER_NAME, 640, 540)
         f:SetPoint("CENTER", 0, 60)
         f:EnableMouse(true)
+        ns.Widgets.draggable(f) -- GF-067-A: drag it; back in place when opened again
         ns.exclusivePopup(f)
         if f.TitleText then f.TitleText:SetText("指定保管人：選職工") end
         O.fieldLabel(f, "搜尋", O.FIELD_X, -46)
@@ -1175,6 +1176,7 @@ local function buildForm()
     local f = ns.popupWindow(UI.FORM_NAME, UI.FORM_W, UI.FORM_H)
     f:SetPoint("CENTER", 0, 60)
     f:EnableMouse(true)
+    ns.Widgets.draggable(f) -- GF-067-A: drag it; back in place when opened again
     ns.exclusivePopup(f)
     if f.TitleText then f.TitleText:SetText(ns.Themes.tr("申領臨時黑箱物品")) end
     local names = { "物品", "保管人", "數量", "用途", "備註" }
@@ -1284,6 +1286,7 @@ function UI.openReason(v, mode)
         f = ns.popupWindow(UI.REASON_NAME, 520, 236)
         f:SetPoint("CENTER", 0, 80)
         f:EnableMouse(true)
+        ns.Widgets.draggable(f) -- GF-067-A: drag it; back in place when opened again
         ns.exclusivePopup(f)
         if f.TitleText then f.TitleText:SetText("拒絕申領") end
         f.what = ns.freeText(f:CreateFontString(nil, "ARTWORK", ns.LABEL_FONT))

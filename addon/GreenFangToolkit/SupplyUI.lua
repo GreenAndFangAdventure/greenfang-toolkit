@@ -1743,6 +1743,7 @@ local function buildStockNote()
     f.icon = f:CreateTexture(nil, "ARTWORK"); f.icon:SetSize(ns.ROW_ICON, ns.ROW_ICON)
     f.icon:SetPoint("TOPLEFT", f, "TOPLEFT", O.FIELD_X, -44)
     f.item = label(f, "", ns.LABEL_FONT)
+    W.draggable(f) -- GF-067-A: drag it; back in place when opened again
     f.item:SetPoint("TOPLEFT", f, "TOPLEFT", O.FIELD_X + ns.ROW_ICON + 8, -50)
     f.item:SetWidth(UI.STOCK_NOTE_W - O.FIELD_X * 2 - ns.ROW_ICON - 8)
     f.box = Th.editBox(f, UI.STOCK_NOTE_W - O.FIELD_X * 2, 30)
@@ -2265,6 +2266,7 @@ function UI.openCard(key, owner)
     UI.drawCard(key)
     f:ClearAllPoints()
     if owner then f:SetPoint("TOPRIGHT", owner, "BOTTOMRIGHT", 0, -4) else f:SetPoint("CENTER", UIParent, "CENTER", 0, 40) end
+        W.draggable(f) -- GF-067-A: drag it; next to its button again when opened again
     f:Show()
     return f
 end
@@ -2414,6 +2416,7 @@ local function build(p)
         state.detailOffset = o
         UI.drawDetail()
     end)
+    W.draggable(dp) -- GF-067-A: drag it; next to the row again when another row is opened
     UI.detailPoint(UI.detailBar, UI.DETAIL_X + UI.DETAIL_W + UI.BAR_GAP, UI.DETAIL_TOP)
     UI.detailBar:Hide()
     detail.icon = dp:CreateTexture(nil, "ARTWORK")
@@ -2787,6 +2790,7 @@ local function buildForm()
     end
     row("方向")
     f.dirs = Th.tabStrip(f, { { key = "need", text = "徵求" }, { key = "offer", text = "供應" } }, 104, y,
+    W.draggable(f) -- GF-067-A: drag it; back in place when opened again
         function(key) formState.direction = key; UI.formRecheck() end)
     y = y - 50
     row("物品")
