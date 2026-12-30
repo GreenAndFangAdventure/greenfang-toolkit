@@ -252,9 +252,10 @@ return function(T)
         eq(At.stateOf(A).state, "unknown", "taken back")
         ok(c.result:GetText():find("已復原", 1, true), c.result:GetText())
         -- 搜尋 and 只看在線.
-        c.search:SetText("戊")
+        local function search(t) c.search:SetText(t); c.search._scripts.OnTextChanged(c.search) end
+        search("戊")
         eq(shownNames(KI), "測試戊", "search")
-        c.search:SetText("")
+        search("")
         wow.click(c.online)
         ok(not shownNames(KI):find("測試丁", 1, true), "丁 is offline: gone")
         eq(#KI.lastView.rows, 4, "the others")

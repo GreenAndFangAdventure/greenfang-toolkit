@@ -182,7 +182,7 @@ return function(T)
         -- says the new answer), no scroll change either.
         UI.clearFilters()
         UI.filters.classes = { MAGE = true, HUNTER = true }; UI.refresh(true) -- 丙, 丁 (not the amulet filter)
-        ok(UI.amuletCardText(rowOf(UI, C).member):find("：沒有", 1, true), "丙 沒有 (任務做完)")
+        ok(UI.amuletCardText(rowOf(UI, C).member):find("：還沒標", 1, true), "丙 not known yet")
         local redraws = UI.attuneRedraws
         offer(ns, C, "1;o=h")
         wow.advance(0.5)
@@ -305,7 +305,7 @@ return function(T)
         UI.refresh(false); UI.refresh(false)
         eq(ns.Attune.rosterLookups, after, "then the cache again")
         local d = UI.amuletDiagText()
-        ok(d:find("名冊篩選：有", 1, true), d)
+        ok(d:find("名冊篩選：龍火護符 有", 1, true), d) -- GF-065-A: per key item
         ok(not d:find("成員", 1, true), "no names")
     end))
 
