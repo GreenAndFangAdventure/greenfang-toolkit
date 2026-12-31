@@ -160,16 +160,42 @@ def pick_version(versions, interface):
     return pick, gtype, "no CurseForge game version %s (%s); using %s" % (wanted, gtype, pick.get("name"))
 
 
-def game_version_id(token, interface):
+def version_key(name):
+    """'1.60.10' -> (1, 60, 10), so versions compare as numbers, not as text."""
+    return tuple(int(x) for x in re.findall(r"\d+", str(name)))
+
+
+def pick_versions(versions, interface):
+    """(every CurseForge game version to tag, game type, warning or None).
+
+    The packager's pick for the TOC's Interface, plus every newer version of
+    the same game type (Forever 1.60.1 -> 1.60.1, 1.60.2, ...): a file tagged
+    with one patch only can be missed by players on the next one.
+    """
+    pick, gtype, warning = pick_version(versions, interface)
+    floor = version_key(pick.get("name"))
+    type_id = CF_GAME_TYPE[gtype]
+    out = [v for v in versions if v.get("gameVersionTypeID") == type_id
+           and version_key(v.get("name")) >= floor]
+    out.sort(key=lambda v: version_key(v.get("name")))
+    return out, gtype, warning
+
+
+def game_version_ids(token, interface):
     req = urllib.request.Request(CF_SITE + "/api/game/wow/versions", headers={"x-api-token": token})
     status, body = http(req)
     if status != 200:
         fail("could not read CurseForge game versions (HTTP %s); is CF_API_TOKEN valid?" % status)
-    pick, gtype, warning = pick_version(json.loads(body), interface)
+    versions = json.loads(body)
+    picks, gtype, warning = pick_versions(versions, interface)
     if warning:
         print("WARNING: " + warning)
-    print("game version: %s %s (id %s)" % (gtype, pick.get("name"), pick.get("id")))
-    return pick["id"], "%s %s" % (gtype, pick.get("name"))
+    every = sorted((v for v in versions if v.get("gameVersionTypeID") == CF_GAME_TYPE[gtype]),
+                   key=lambda v: version_key(v.get("name")))
+    print("CurseForge %s versions: %s" % (gtype, ", ".join(str(v.get("name")) for v in every)))
+    names = ", ".join(str(v.get("name")) for v in picks)
+    print("game versions: %s %s (ids %s)" % (gtype, names, ", ".join(str(v.get("id")) for v in picks)))
+    return [v["id"] for v in picks], "%s %s" % (gtype, names)
 
 
 def multipart(fields, file_field, file_name, file_bytes):
@@ -193,10 +219,10 @@ def upload(args):
     if not token:
         fail("CF_API_TOKEN is not set (repo secret, made by the owner on CurseForge)")
     info = check(args.zip, args.sums, args.tag, need_project_id=True)
-    gid, gname = game_version_id(token, info["interface"])
+    gids, gname = game_version_ids(token, info["interface"])
     metadata = {
         "displayName": args.tag,
-        "gameVersions": [gid],
+        "gameVersions": gids,
         "releaseType": args.release_type,
         "changelog": info["changelog"],
         "changelogType": "markdown",
