@@ -4,7 +4,7 @@
 
 local wow = {}
 
-local TOC_FILES = { "Config.lua", "Core.lua", "Themes.lua", "Theme.lua", "Data.lua", "Icons.lua", "GameIcons.lua", "Professions.lua", "Roster.lua", "Sync.lua", "Comm.lua", "Share.lua", "Profile.lua", "Ledger.lua", "Orders.lua", "Prices.lua", "Delivery.lua", "WebOrders.lua", "AdventureData.lua", "Adventure.lua",
+local TOC_FILES = { "Config.lua", "Core.lua", "Themes.lua", "Theme.lua", "Locale.lua", "Locale_enUS_core.lua", "Locale_enUS_roster.lua", "Locale_enUS_orders.lua", "Locale_enUS_supply.lua", "Locale_enUS_adventure.lua", "Locale_enUS_help.lua", "Data.lua", "Icons.lua", "GameIcons.lua", "Professions.lua", "Roster.lua", "Sync.lua", "Comm.lua", "Share.lua", "Profile.lua", "Ledger.lua", "Orders.lua", "Prices.lua", "Delivery.lua", "WebOrders.lua", "AdventureData.lua", "Adventure.lua",
     "Export.lua", "Framework.lua", "UI.lua", "Character.lua", "ProfileUI.lua", "Recipes.lua", "Diag.lua", "GuildAdmin.lua", "NativeLFG.lua", "OrdersUI.lua", "Widgets.lua", "AdventureUI.lua", "SleepingBagData.lua", "SleepingBag.lua", "SupplyRules.lua", "Supply.lua", "SupplyListings.lua", "SupplyUI.lua", "Probe.lua", "Init.lua" }
 TOC_FILES[#TOC_FILES + 1] = "Events.lua" -- GF-013 (appended, like the TOC)
 TOC_FILES[#TOC_FILES + 1] = "Notify.lua" -- GF-014 (appended, like the TOC)
@@ -360,6 +360,7 @@ function wow.reset(opts)
         printed = {},
         combat = false,
         inGuild = opts.inGuild ~= false,
+        locale = opts.locale,   -- GF-070-A: the client's GetLocale() (nil: zhTW)
         player = opts.player or wow.defaultPlayer(),
         roster = opts.roster or wow.defaultRoster(),
         missingRow = nil,       -- index of a row GetGuildRosterInfo pretends not to have
@@ -601,7 +602,7 @@ function wow.installGlobals()
         if f:sub(1, 1) == "!" then return os.date(f, t) end
         return os.date("!" .. f, t + 8 * 3600)
     end
-    GetLocale = function() return "zhTW" end
+    GetLocale = function() return (state and state.locale) or "zhTW" end -- GF-070-A: wow.reset({ locale = "enUS" })
     GetBuildInfo = function() return "1.16.1", "99999", "Nov 1 2026", 16001 end
     UIParent = newObject("Frame", "UIParent")
     Minimap = newObject("Minimap", "Minimap")

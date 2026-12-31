@@ -27,6 +27,9 @@ ns.DEFAULT_MINIMAP_ANGLE = 215
 ns.PREFIX = "|cffcfb77e[爐邊的綠皮箱]|r "
 
 function ns.say(s) print((ns.Themes and ns.Themes.prefix() or ns.PREFIX) .. s) end
+-- GF-070-A: marks a text for the English files (Locale.lua has the rest;
+-- here so the files loading before Locale.lua can mark theirs too).
+function ns.N_(s) return s end
 
 -- Forever (16001) uses the Mainline API, where some values can be "secret"
 -- (issecretvalue). A secret cannot be compared or stored, so treat it as missing.
@@ -403,6 +406,7 @@ local function makeFont(name, base, size)
     if path and f.SetFont then pcall(f.SetFont, f, path, size, flags or "") end
     return name
 end
+ns.makeFont = makeFont -- GF-070-A: Locale.fit's smaller fonts (English only)
 ns.LABEL_FONT = makeFont("GreenFangToolkitText16", "GameFontHighlight", 16) or "GameFontHighlightLarge"
 ns.FIELD_FONT = makeFont("GreenFangToolkitField16", "GameFontNormal", 16) or "GameFontNormalLarge"
 ns.DISABLED_FONT = makeFont("GreenFangToolkitDisabled16", "GameFontDisable", 16) or "GameFontDisableLarge"
@@ -662,16 +666,16 @@ end
 -- decided: to open a page without a guild, take it out of this table (the
 -- page itself must then work without a guild store; plan §6 (b)).
 ns.NO_GUILD_TEXT = {
-    roster = "這個角色沒有加入公會。職工名冊列的是公會成員，加入公會後就會出現。",
-    recipes = "這個角色沒有加入公會。工匠配方列的是公會成員的配方，加入公會後就會出現。",
+    roster = ns.N_("這個角色沒有加入公會。職工名冊列的是公會成員，加入公會後就會出現。"),
+    recipes = ns.N_("這個角色沒有加入公會。工匠配方列的是公會成員的配方，加入公會後就會出現。"),
     -- Owner (LOG #695, D-024): without a guild these three pages will show
     -- 外包業務 (orders / tickets / listings from outside the guild) once it
     -- exists; then open its tab here instead of closing the page.
-    orders = "沒有公會時，這裡之後會顯示「外包業務」：公會外的人開的委託、冒險和調貨。這部分還在做，加入公會就能先用公會內的製作委託。",
-    adventure = "沒有公會時，這裡之後會顯示「外包業務」：公會外的人開的委託、冒險和調貨。這部分還在做，加入公會就能先用公會內的冒險單。",
-    supply = "沒有公會時，這裡之後會顯示「外包業務」：公會外的人開的委託、冒險和調貨。這部分還在做，加入公會就能先用公會內的調貨看板。",
-    bank = "這個角色沒有加入公會。臨時黑箱是公會成員之間互相寄放的，加入公會後就能用。",
-    guildBank = "這個角色沒有加入公會，沒有公會銀行。",
+    orders = ns.N_("沒有公會時，這裡之後會顯示「外包業務」：公會外的人開的委託、冒險和調貨。這部分還在做，加入公會就能先用公會內的製作委託。"),
+    adventure = ns.N_("沒有公會時，這裡之後會顯示「外包業務」：公會外的人開的委託、冒險和調貨。這部分還在做，加入公會就能先用公會內的冒險單。"),
+    supply = ns.N_("沒有公會時，這裡之後會顯示「外包業務」：公會外的人開的委託、冒險和調貨。這部分還在做，加入公會就能先用公會內的調貨看板。"),
+    bank = ns.N_("這個角色沒有加入公會。臨時黑箱是公會成員之間互相寄放的，加入公會後就能用。"),
+    guildBank = ns.N_("這個角色沒有加入公會，沒有公會銀行。"),
 }
 -- The sentence for a page closed to this character, or nil (open).
 -- (GF-026-A3: Themes.lua puts the theme's feature names in; registered there.)

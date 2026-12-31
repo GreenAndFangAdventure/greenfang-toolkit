@@ -1,6 +1,10 @@
 ## Interface: 16001
-## Title: 爐邊的綠皮箱
-## Notes: 公會工具箱｜公會名冊、製作委託、調貨所、臨時倉庫、睡袋路線
+## Title: Hearthside GreenBox
+## Notes: Guild toolkit: guild roster, crafting orders, supply exchange, shared stash and sleeping bag routes
+## Title-zhTW: 爐邊的綠皮箱
+## Notes-zhTW: 公會工具箱｜公會名冊、製作委託、調貨所、臨時倉庫、睡袋路線
+## Title-zhCN: 爐邊的綠皮箱
+## Notes-zhCN: 公會工具箱｜公會名冊、製作委託、調貨所、臨時倉庫、睡袋路線
 ## Author: GreenAndFangAdventure
 ## Version: 0.16.75
 ## IconTexture: Interface\Icons\INV_Misc_Wrench_01
@@ -14,6 +18,13 @@ Config.lua
 Core.lua
 Themes.lua
 Theme.lua
+Locale.lua
+Locale_enUS_core.lua
+Locale_enUS_roster.lua
+Locale_enUS_orders.lua
+Locale_enUS_supply.lua
+Locale_enUS_adventure.lua
+Locale_enUS_help.lua
 Data.lua
 Icons.lua
 GameIcons.lua

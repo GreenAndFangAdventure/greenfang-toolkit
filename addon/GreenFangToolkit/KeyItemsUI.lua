@@ -21,6 +21,7 @@
 
 local _, ns = ...
 local str = ns.str
+local L, Lf, N_ = ns.L, ns.Lf, ns.N_ -- GF-070-A: the toolkit's language
 
 local UI = {}
 ns.KeyItemsUI = UI
@@ -33,27 +34,33 @@ UI.Y = { item = -40, intro = -78, counts = -104, scope = -140, rank = -140, sear
 UI.LIST_Y = -220
 UI.COL = { name = 8, level = 220, state = 280, src = 400, marks = 640 }
 UI.MARK_W = 60
-UI.BUTTON_TEXT = "重要道具"
-UI.ITEM_LABEL = "道具"
-UI.INTRO = "誰有%s（%s）。有裝工具箱的人自動回報，其他人由有權限的人標記；每個人也能標自己。"
-UI.INTRO_NO_RAID = "誰有%s。有裝工具箱的人自動回報，其他人由有權限的人標記；每個人也能標自己。"
-UI.NO_ROSTER = "名冊還沒載入，先到公會名冊按「更新」。"
-UI.NONE = "沒有符合的會友。"
+UI.BUTTON_TEXT = N_("重要道具")
+UI.ITEM_LABEL = N_("道具")
+UI.INTRO = N_("誰有%s（%s）。有裝工具箱的人自動回報，其他人由有權限的人標記；每個人也能標自己。")
+UI.INTRO_NO_RAID = N_("誰有%s。有裝工具箱的人自動回報，其他人由有權限的人標記；每個人也能標自己。")
+UI.NO_ROSTER = N_("名冊還沒載入，先到公會名冊按「更新」。")
+UI.NONE = N_("沒有符合的會友。")
 -- GF-067-A (as 配方 / 冒險業務): the list empty because of 有／沒有／還沒標, 搜尋
 -- or 只看在線: say so, and 「清除篩選」 (全部等級 and the chosen 道具 stay).
-UI.NONE_FILTERED = "目前的篩選沒有符合的會友"
-UI.CLEAR = "清除篩選"
-UI.MORE = "還有 %d 位，用滑鼠滾輪往下看"
-UI.ALL_LEVELS = "全部等級"
-UI.ONLINE = "只看在線"
-UI.SELF_HINT = "分享自己的狀態：到個人頁面設定"
-UI.RANK_LABEL = "誰可以標記別人："
-UI.RANK_BUTTON = "誰可以標記別人"
-UI.WHY_NOT = "灰色按鈕：只有會長、審核幹部和會長選的階級以上可以標記別人；你可以標自己。"
-UI.WHY_AUTO = "灰色按鈕：本人工具箱回報的，不能手動改。"
-UI.MARK_TIP_NO = "只有會長、審核幹部和會長選的階級以上可以標記別人"
-UI.MARK_TIP_AUTO = "本人工具箱回報，不能手動改"
-UI.HEADS = { "會友", "等級", "狀態", "從哪裡知道", "標記" }
+UI.NONE_FILTERED = N_("目前的篩選沒有符合的會友")
+UI.CLEAR = N_("清除篩選")
+UI.MORE = N_("還有 %d 位，用滑鼠滾輪往下看")
+UI.ALL_LEVELS = N_("全部等級")
+UI.ONLINE = N_("只看在線")
+UI.SELF_HINT = N_("分享自己的狀態：到個人頁面設定")
+UI.RANK_LABEL = N_("誰可以標記別人：")
+UI.RANK_BUTTON = N_("誰可以標記別人")
+UI.WHY_NOT = N_("灰色按鈕：只有會長、審核幹部和會長選的階級以上可以標記別人；你可以標自己。")
+UI.WHY_AUTO = N_("灰色按鈕：本人工具箱回報的，不能手動改。")
+UI.MARK_TIP_NO = N_("只有會長、審核幹部和會長選的階級以上可以標記別人")
+UI.MARK_TIP_AUTO = N_("本人工具箱回報，不能手動改")
+UI.HEADS = { N_("會友"), N_("等級"), N_("狀態"), N_("從哪裡知道"), N_("標記") }
+
+-- GF-070-A: in English (nothing changes in Chinese).
+ns.Locale.register(UI, { "BUTTON_TEXT", "ITEM_LABEL", "INTRO", "INTRO_NO_RAID", "NO_ROSTER", "NONE", "NONE_FILTERED",
+    "CLEAR", "MORE", "ALL_LEVELS", "ONLINE", "SELF_HINT", "RANK_LABEL", "RANK_BUTTON", "WHY_NOT", "WHY_AUTO",
+    "MARK_TIP_NO", "MARK_TIP_AUTO" })
+ns.Locale.register(UI.HEADS)
 
 local c = { rows = {}, counts = {}, offset = 0 }
 UI.c = c
@@ -150,7 +157,7 @@ function UI.itemMenuItems()
     local cur = UI.gate()
     for _, g in ipairs(At().GATES) do
         local code = g.code
-        items[#items + 1] = { text = g.name .. (g == cur and "（目前）" or ""), key = "keyitem-" .. code,
+        items[#items + 1] = { text = L(g.name) .. (g == cur and L("（目前）") or ""), key = "keyitem-" .. code,
             fn = function() UI.choose(code) end }
     end
     return items
@@ -194,13 +201,13 @@ local function build()
     -- 道具 [item ▼]
     c.itemLabel = text(f, ns.FIELD_FONT, X, Y.item - 6, 50)
     c.itemLabel:SetText(UI.ITEM_LABEL)
-    c.item = O().textButton(f, "龍火護符 ▼", function(self) ns.showMenu(self, UI.itemMenuItems()) end, 180)
+    c.item = O().textButton(f, L("龍火護符") .. " ▼", function(self) ns.showMenu(self, UI.itemMenuItems()) end, 180)
     c.item:SetPoint("TOPLEFT", f, "TOPLEFT", X + 50, Y.item)
     c.intro = text(f, ns.DISABLED_FONT, X, Y.intro, UI.W - 40)
     -- The counts: a click shows only those, again: everyone.
     local x = X
     for _, k in ipairs(At().SHOWN_ORDER) do
-        local b = O().textButton(f, At().SHOWN_TEXT[k] .. " 9999", function() UI.toggleState(k) end)
+        local b = O().textButton(f, L(At().SHOWN_TEXT[k]) .. " 9999", function() UI.toggleState(k) end)
         b:SetPoint("TOPLEFT", f, "TOPLEFT", x, Y.counts)
         b.state = k
         c.counts[k] = b
@@ -213,7 +220,7 @@ local function build()
     c.rank = O().textButton(f, UI.RANK_BUTTON, function() UI.openRank() end, 140)
     c.rank:SetPoint("TOPRIGHT", f, "TOPRIGHT", -20, Y.rank + 8)
     local sl = text(f, ns.FIELD_FONT, X, Y.search - 6, 50)
-    sl:SetText("搜尋")
+    sl:SetText(L("搜尋"))
     c.search = ns.Theme.editBox(f)
     c.search:SetSize(160, ns.BUTTON_H)
     c.search:SetPoint("TOPLEFT", f, "TOPLEFT", X + 50, Y.search)
@@ -279,7 +286,7 @@ local function build()
     c.hint = text(f, ns.DISABLED_FONT, 0, 0, 260)
     c.hint:ClearAllPoints(); c.hint:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", X + 470, 22)
     c.hint:SetText(UI.SELF_HINT)
-    c.close = O().textButton(f, "關閉", function() f:Hide() end, 96)
+    c.close = O().textButton(f, N_("關閉"), function() f:Hide() end, 96)
     c.close:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -20, 16)
     f:Hide()
     c.win = f
@@ -325,7 +332,7 @@ function UI.drawRows()
             r.name:SetText(nm ~= "?" and nm or ns.shortName(e.m.name))
             ns.setTextColor(r.name, e.m.online and "white" or "disabled")
             r.level:SetText(tostring(tonumber(e.m.level) or "?"))
-            r.state:SetText(A.SHOWN_TEXT[e.shown])
+            r.state:SetText(L(A.SHOWN_TEXT[e.shown]))
             ns.setTextColor(r.state, SHOWN_COLOR[e.shown])
             r.src:SetText(ns.UI.amuletSourceText(e.st))
             -- Seen by everybody; grey where I may not (the tooltip and the line below say why).
@@ -341,7 +348,7 @@ function UI.drawRows()
         end
     end
     local rest = #list - c.offset - UI.ROWS
-    c.more:SetText(rest > 0 and string.format(UI.MORE, rest) or "")
+    c.more:SetText(rest > 0 and Lf(UI.MORE, rest) or "")
     c.bar.sync(c.offset, #list, UI.ROWS)
 end
 
@@ -365,23 +372,26 @@ function UI.draw()
     if not (f and f:IsShown()) then return end
     local A = At()
     local g = UI.gate()
-    c.item:SetText(g.name .. " ▼")
-    local name = A.itemName(g)
-    c.intro:SetText(g.raid and string.format(UI.INTRO, name, g.raid) or string.format(UI.INTRO_NO_RAID, name))
+    c.item:SetText(L(g.name) .. " ▼")
+    local name = L(A.itemName(g))
+    c.intro:SetText(g.raid and Lf(UI.INTRO, name, L(g.raid)) or Lf(UI.INTRO_NO_RAID, name))
+    ns.Locale.fit(c.intro, UI.W - 40)
     local v = UI.view()
     UI.lastView = v
     c.list = v.rows
     for _, k in ipairs(A.SHOWN_ORDER) do
         local b = c.counts[k]
-        b:SetText(A.SHOWN_TEXT[k] .. " " .. v.counts[k])
+        b:SetText(L(A.SHOWN_TEXT[k]) .. " " .. v.counts[k])
         ns.Theme.setSelected(b, UI.opts.state == k)
     end
     c.allLevels.set(UI.opts.allLevels)
     c.online.set(UI.opts.online)
-    c.scope:SetText(UI.opts.allLevels and string.format("全部等級共 %d 人", v.counts.total)
-        or string.format("只算 %d 級，共 %d 人（勾「全部等級」看每個人）", ns.MAX_LEVEL or 60, v.counts.total))
+    c.scope:SetText(UI.opts.allLevels and Lf("全部等級共 %d 人", v.counts.total)
+        or Lf("只算 %d 級，共 %d 人（勾「全部等級」看每個人）", ns.MAX_LEVEL or 60, v.counts.total))
+    ns.Locale.fit(c.scope, 400)
     local R = ns.AttuneRank
-    c.rankText:SetText(R and (UI.RANK_LABEL .. R.summary()) or "")
+    c.rankText:SetText(R and (UI.RANK_LABEL .. L(R.summary())) or "")
+    ns.Locale.fit(c.rankText, 280)
     if R and ns.Bank and ns.Bank.canManage() then c.rank:Show() else c.rank:Hide() end
     c.undo:SetEnabled(#A.undoList() > 0)
     if not v.ready then

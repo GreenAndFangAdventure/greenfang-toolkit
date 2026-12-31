@@ -156,7 +156,7 @@ local function setLabel(b, text)
         b.label:SetPoint("LEFT", b, "RIGHT", 4, 0)
         b.label:SetJustifyH("LEFT")
     end
-    b.label:SetText(text)
+    b.label:SetText(ns.L(text)) -- GF-070-A: the toolkit's language (the text itself in Chinese)
     b.label:Show()
 end
 UI.setLabel = setLabel
@@ -219,7 +219,7 @@ local function iconButton(parent, size, key, tip, onClick, label)
     b:SetScript("OnEnter", function(self)
         if not self.tip then return end
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
-        GameTooltip:AddLine(self.tip)
+        GameTooltip:AddLine(ns.L(self.tip))
         -- GF-006-F: a few buttons explain themselves (修改, 看修改).
         for i, l in ipairs(self.tipLines or {}) do if i > 1 then GameTooltip:AddLine(l, 0.85, 0.85, 0.85, true) end end
         GameTooltip:Show()
@@ -274,12 +274,30 @@ end
 
 -- GF-002-E: a text button as wide as its text (an icon markup counts as one).
 -- GF-UI-D: the theme's outlined button (no red UIPanelButton).
+-- GF-070-A: the words in the toolkit's language (ns.L: the text itself in
+-- Chinese, so nothing changes there); in English a button grows to its words
+-- when SetText gives it longer ones later (Chinese keeps its width as before),
+-- and an exact width takes a smaller font instead (Locale.fit).
 function UI.textButton(parent, text, onClick, minWidth, exactWidth)
+    text = ns.L(text)
     local w = exactWidth or math.max(minWidth or 0, ns.labelWidth(text) + 28)
     local b = ns.Theme.button(parent, nil, w, ns.BUTTON_H)
     b.gfWidth, b.gfHeight = w, ns.BUTTON_H
     local set = b.SetText
-    b.SetText = function(self, t) return set(self, UI.buttonText(t)) end
+    b.SetText = function(self, t)
+        t = ns.L(t)
+        local r = set(self, UI.buttonText(t))
+        if ns.Locale and ns.Locale.isEnglish() then
+            if exactWidth then
+                local fs = self.GetFontString and self:GetFontString()
+                if fs then ns.Locale.fit(fs, exactWidth - 12) end
+            else
+                local need = ns.labelWidth(t) + 28
+                if need > (self.gfWidth or 0) then self.gfWidth = need; self:SetWidth(need) end
+            end
+        end
+        return r
+    end
     b:SetText(text)
     if onClick then b:SetScript("OnClick", onClick) end
     return b
@@ -1940,7 +1958,7 @@ function UI.fieldLabel(parent, text, x, y)
     local l = ns.freeText(parent:CreateFontString(nil, "ARTWORK", ns.FIELD_FONT))
     l:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y)
     l:SetJustifyH("LEFT")
-    l:SetText(text)
+    l:SetText(ns.L(text)) -- GF-070-A (the Chinese text stays the key below)
     parent.fields = parent.fields or {}
     parent.fields[#parent.fields + 1] = text
     parent.fieldStrings = parent.fieldStrings or {}

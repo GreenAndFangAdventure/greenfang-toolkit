@@ -195,6 +195,7 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
     if event == "ADDON_LOADED" then
         if arg1 ~= ns.ADDON then return end
         ns.initDB()
+        ns.Locale.init() -- GF-070-A: the language for this session (settings.locale or the client's)
         ns.migrateLegacy()
         Sync.purgeForeign()
         Comm.register()

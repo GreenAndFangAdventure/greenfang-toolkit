@@ -48,13 +48,16 @@ R.GROUP = "ATS"
 R.MAX_VALUE = 128
 R.NAME_BYTES = 48
 R.MAX_RANK = 20
-R.DEFAULT_TEXT = "只有會長和審核幹部"
-R.LABEL = "誰可以標記別人"
-R.CHANGED = "階級名稱或順序變了，請重新選"
-R.RESULT = { ok = "已更新誰可以標記別人", same = "沒有改變", ["no-authority"] = "只有會長可以改",
-    roster = "名冊還沒載入", bad = "沒有這個階級", wait = "時間不對，過一會再改" }
-R.STATE_TEXT = { ok = "", default = "", none = "新會長還沒設定", roster = "名冊還沒載入",
-    moved = "階級順序變了", missing = "找不到設定的階級" }
+local N_ = ns.N_ -- GF-070-A: marked for scripts/i18n_check.py; English at Locale.init
+R.DEFAULT_TEXT = N_("只有會長和審核幹部")
+R.LABEL = N_("誰可以標記別人")
+R.CHANGED = N_("階級名稱或順序變了，請重新選")
+R.RESULT = { ok = N_("已更新誰可以標記別人"), same = N_("沒有改變"), ["no-authority"] = N_("只有會長可以改"),
+    roster = N_("名冊還沒載入"), bad = N_("沒有這個階級"), wait = N_("時間不對，過一會再改") }
+R.STATE_TEXT = { ok = "", default = "", none = N_("新會長還沒設定"), roster = N_("名冊還沒載入"),
+    moved = N_("階級順序變了"), missing = N_("找不到設定的階級") }
+ns.Locale.register(R, { "DEFAULT_TEXT", "LABEL", "CHANGED" })
+ns.Locale.register(R.RESULT); ns.Locale.register(R.STATE_TEXT)
 
 local stats = { chosen = 0, rejected = 0, denied = 0, builds = 0 }
 R.stats = stats
@@ -283,8 +286,8 @@ function R.options()
     table.sort(idx)
     for _, i in ipairs(idx) do
         local name = ranks[i].list[1]
-        local text = name .. "以上"
-        if uses[name] > 1 then text = text .. "（第 " .. (i + 1) .. " 階）" end
+        local text = ns.Lf("%s以上", name)
+        if uses[name] > 1 then text = text .. ns.Lf("（第 %d 階）", i + 1) end
         list[#list + 1] = { value = i, text = text, name = name }
     end
     return list
@@ -292,7 +295,7 @@ end
 
 function R.textFor(s)
     if not s or s.rank == nil then return R.DEFAULT_TEXT end
-    return s.name .. "以上"
+    return ns.Lf("%s以上", s.name)
 end
 
 local function publish(L)
@@ -382,14 +385,15 @@ end)
 -- the setting in force in R.summary (the help words, the diag line).
 ---------------------------------------------------------------------------
 
-R.CURRENT = "（目前）"
+R.CURRENT = N_("（目前）")
+ns.Locale.register(R, { "CURRENT" })
 R.lastResult = nil -- the last pick's R.RESULT key (tests)
 
 -- The setting in force, in words, with 「（階級順序變了）」 when it moved / is gone.
 function R.summary()
     local r = R.rule()
     local t = R.textFor(r.setting)
-    if r.state == "moved" or r.state == "missing" then t = t .. "（" .. R.STATE_TEXT[r.state] .. "）" end
+    if r.state == "moved" or r.state == "missing" then t = t .. ns.Lf("（%s）", R.STATE_TEXT[r.state]) end
     return t
 end
 
@@ -401,7 +405,7 @@ function R.menuItems(done)
     if not B().canManage() then return {} end
     local r = R.rule()
     local s = r.setting
-    local head = R.LABEL .. "：" .. R.textFor(s) .. string.format("，目前包含 %d 個角色", R.count())
+    local head = ns.Lf("%s：%s", R.LABEL, R.textFor(s)) .. ns.Lf("，目前包含 %d 個角色", R.count())
     local items = { { text = head, header = true } }
     if r.state == "moved" or r.state == "missing" then items[#items + 1] = { text = R.CHANGED, header = true } end
     local cur = s and s.rank or nil

@@ -180,7 +180,7 @@ test("TOC declares the agreed names and loads every file", function()
     local f = assert(io.open(ADDON_DIR .. "/GreenFangToolkit.toc", "rb"))
     local toc = f:read("*a"); f:close()
     ok(toc:find("## Interface: 16001", 1, true), "Interface")
-    ok(toc:find("## Title: 爐邊的綠皮箱", 1, true), "Title") -- GF-026-A A2 (owner 2026-12-05)
+    ok(toc:find("## Title-zhTW: 爐邊的綠皮箱", 1, true), "Title") -- GF-026-A A2 (owner 2026-12-05); GF-070-A: the Chinese name moved to Title-zhTW (Title is English)
     ok(toc:find("## Author: GreenAndFangAdventure", 1, true), "Author") -- PR #94
     ok(toc:find("## Version: 0.16.75", 1, true), "Version")
     ok(toc:find("## SavedVariables: GreenFangToolkitDB\r?\n"), "SavedVariables")
@@ -5358,6 +5358,7 @@ assert(loadfile(ROOT .. "/tests/addon/gf064a_tests.lua"))()({ test = test, eq = 
 assert(loadfile(ROOT .. "/tests/addon/gf067a_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow, ADDON_DIR = ADDON_DIR }) -- GF-067-A: 介面收尾（個人開關、拖曳、清除篩選）
 
 assert(loadfile(ROOT .. "/tests/addon/gf063b_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow, ADDON_DIR = ADDON_DIR }) -- GF-063-B: 調貨看板存放地點篩選
+assert(loadfile(ROOT .. "/tests/addon/gf070a_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow, ADDON_DIR = ADDON_DIR }) -- GF-070-A: 英文版第一版（機制、主視窗、名冊、個人頁）
 
 -- GF-043-A: every test starts from the globals as they are here. A test that
 -- sets a global (WorldMapFrame, a named frame, a stub API) no longer leaves it

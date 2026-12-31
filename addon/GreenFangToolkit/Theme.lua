@@ -518,7 +518,7 @@ function T.closeButton(f, onClose)
     if b.SetNormalFontObject then pcall(b.SetNormalFontObject, b, T.FONT.close) end
     if b.SetHighlightFontObject then pcall(b.SetHighlightFontObject, b, T.FONT.closeHover) end
     b:SetText("X")
-    b.tip = "關閉"
+    b.tip = ns.L and ns.L("關閉") or "關閉" -- GF-070-A
     b.fieldNamed = "關閉" -- an X needs no written name
     b:SetScript("OnClick", function() if onClose then onClose() else f:Hide() end end)
     T.guardHover(b)

@@ -125,7 +125,7 @@ function UI.day(t)
     if not t then return "" end
     return UI.date("%Y/%m/%d", t - UI.skew()) or ""
 end
-UI.WEEKDAY = { "日", "一", "二", "三", "四", "五", "六" }
+UI.WEEKDAY = ns.Locale.WEEKDAY_ZH -- GF-070-A: the one shared table (1 = Sunday); Locale.weekday for the toolkit's language
 -- "2026/11/25（三）"
 function UI.dayText(t)
     if not t then return "" end

@@ -25,8 +25,9 @@ ns.Profile = Profile
 -- "J" (職責): GF-009's manual listings use "L", its COLLECTION "C<n>".
 Profile.GROUP = "J"
 Profile.ROLES = { "t", "h", "d" }
-Profile.ROLE_NAME = { t = "坦克", h = "治療", d = "輸出" }
-Profile.UNSET_NAME, Profile.UNKNOWN_NAME = "未設定", "未知"
+local N_ = ns.N_ -- GF-070-A: marks the words the English files translate
+Profile.ROLE_NAME = { t = N_("坦克"), h = N_("治療"), d = N_("輸出") }
+Profile.UNSET_NAME, Profile.UNKNOWN_NAME = N_("未設定"), N_("未知")
 
 -- Roles each class usually takes (spec §5.2: 職業允許職責依已驗證 Forever 資料表).
 -- GF-016: there is no verified Forever table, so nothing is blocked: a role
@@ -41,7 +42,7 @@ Profile.UNSET_NAME, Profile.UNKNOWN_NAME = "未設定", "未知"
 -- Source of the table: the 1.x class design (talent trees and abilities);
 -- NOT verified on Forever 16001, so every row is verified = false.
 Profile.CLASS_ROLES_SOURCE = "建議用（不擋）：1.x 職業設計推測；本角色優先用遊戲 UnitGetAvailableRoles；未經 Forever 16001 實機驗證"
-Profile.NOT_SUGGESTED_TIP = "此職業通常不擔任"
+Profile.NOT_SUGGESTED_TIP = N_("此職業通常不擔任")
 Profile.CLASS_ROLES = {
     WARRIOR = { t = true, d = true, verified = false },
     PALADIN = { t = true, h = true, d = true, verified = false },
@@ -210,7 +211,7 @@ end
 -- and nothing in 可支援. A character that had set something shares "0."
 -- (others see 未設定); one that never set anything stays unshared. Returns
 -- true, or false and why; "same" when there was nothing to clear.
-Profile.CLEAR_NAME = "清除定位"
+Profile.CLEAR_NAME = N_("清除定位")
 function Profile.clearRoles()
     local e = Profile.own()
     if not e then return false, "no-guid" end
@@ -357,12 +358,19 @@ end
 
 -- 近期 / 稍早 / 過期 for a record time (server seconds); "" for none.
 Profile.RECENT, Profile.EARLIER = 3 * 86400, 30 * 86400
-function Profile.ageText(t)
-    if type(t) ~= "number" then return "" end
+-- GF-070-A (GF-069-A A-4): the age as a code ("recent" / "earlier" / "stale",
+-- nil for none), for code that decides by it; ageText gives its words.
+Profile.AGE_TEXT = { recent = N_("近期"), earlier = N_("稍早"), stale = N_("過期") }
+function Profile.ageKey(t)
+    if type(t) ~= "number" then return nil end
     local d = (ns.Share and ns.Share.serverNow() or ns.now()) - t
-    if d < Profile.RECENT then return "近期" end
-    if d < Profile.EARLIER then return "稍早" end
-    return "過期"
+    if d < Profile.RECENT then return "recent" end
+    if d < Profile.EARLIER then return "earlier" end
+    return "stale"
+end
+function Profile.ageText(t)
+    local k = Profile.ageKey(t)
+    return k and Profile.AGE_TEXT[k] or ""
 end
 
 ---------------------------------------------------------------------------
@@ -372,7 +380,12 @@ end
 ---------------------------------------------------------------------------
 
 -- GF-FIX-B (spec v2.0 §3): the same names as OrdersUI.STATE_NAME.
-Profile.ORDER_STATE = { waiting = "待受理", making = "已接單", checking = "待交付", deal = "已成交", cancel = "已取消" }
+Profile.ORDER_STATE = { waiting = N_("待受理"), making = N_("已接單"), checking = N_("待交付"), deal = N_("已成交"), cancel = N_("已取消") }
+-- GF-070-A: these names in English (nothing in Chinese). The ages stay
+-- Chinese in the table (shown through L where they are drawn).
+ns.Locale.register(Profile.ROLE_NAME)
+ns.Locale.register(Profile, { "UNSET_NAME", "UNKNOWN_NAME", "NOT_SUGGESTED_TIP", "CLEAR_NAME" })
+ns.Locale.register(Profile.ORDER_STATE)
 
 -- GF-UI-K: adventure states that are over (listed after the open ones, greyed).
 Profile.ADV_ENDED = { done = true, ended = true, unfinished = true, cancel = true, closed = true }
@@ -380,15 +393,15 @@ Profile.ADV_ENDED = { done = true, ended = true, unfinished = true, cancel = tru
 local function orderTitle(v)
     local name = v.recipe and ns.Recipes and ns.Recipes.name and ns.Recipes.name(v.recipe)
     if str(name) ~= "" then return name end
-    if v.skill and ns.Data.skillName then return ns.Data.skillName(nil, v.skill) or "委託" end
-    return "委託"
+    if v.skill and ns.Data.skillName then return ns.Data.skillName(nil, v.skill) or N_("委託") end
+    return N_("委託")
 end
 
 local function adventureTitle(v)
     local AD = ns.AdventureData
     if v.dungeon and AD and AD.byId and AD.byId[v.dungeon] then return str(AD.byId[v.dungeon].name) end
     if v.zone then return str(v.zone) end
-    return "冒險"
+    return N_("冒險")
 end
 
 local function inTicket(v, me)
@@ -415,7 +428,7 @@ function Profile.myBusiness()
                         local closed = v.state == "deal" or v.state == "cancel"
                         out[#out + 1] = { kind = "order", id = v.id, state = v.state,
                             stateName = Profile.ORDER_STATE[v.state] or str(v.state),
-                            role = v.customer == me and "下單" or "接單",
+                            role = v.customer == me and N_("下單") or N_("接單"),
                             title = orderTitle(v), closed = closed, sort = v.created or 0,
                             attention = row.attention ~= nil }
                     end
@@ -432,7 +445,7 @@ function Profile.myBusiness()
                 if how then
                     out[#out + 1] = { kind = "adventure", id = v.id, state = v.state,
                         stateName = (Adv.STATE_NAME and Adv.STATE_NAME[v.state]) or str(v.state),
-                        role = how == "leader" and "開單" or "報名",
+                        role = how == "leader" and N_("開單") or N_("報名"),
                         title = adventureTitle(v), closed = v.closed == true or Profile.ADV_ENDED[v.state] == true,
                         sort = v.created or 0 }
                 end
@@ -452,8 +465,9 @@ end
 -- the record ID). When that page no longer lists the record (cleared, past
 -- the keep time) nothing moves: false, "missing", and the personnel file
 -- stays where it is (ProfileUI says so in the row's tooltip).
-Profile.MISSING_TIP = "找不到原紀錄"
-Profile.MISSING_DETAIL = "已清除或超過保留時間"
+Profile.MISSING_TIP = N_("找不到原紀錄")
+Profile.MISSING_DETAIL = N_("已清除或超過保留時間")
+ns.Locale.register(Profile, { "MISSING_TIP", "MISSING_DETAIL" }) -- GF-070-A
 function Profile.openBusiness(item)
     if type(item) ~= "table" then return false, "item" end
     local page, ui = nil, nil

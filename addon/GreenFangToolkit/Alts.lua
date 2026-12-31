@@ -222,15 +222,15 @@ Alts.LIST_SHOWN = 3
 function Alts.listText(list)
     local names = {}
     for i, x in ipairs(list) do if i <= Alts.LIST_SHOWN then names[#names + 1] = x.name end end
-    local t = table.concat(names, "、")
-    if #list > Alts.LIST_SHOWN then t = t .. string.format(" 等 %d 位", #list) end
+    local t = table.concat(names, ns.L("、"))
+    if #list > Alts.LIST_SHOWN then t = t .. ns.Lf(" 等 %d 位", #list) end
     return t
 end
 function Alts.cardText(guid)
     local m = Alts.mainOf(guid)
-    if m then return m.name .. " 的分身" end
+    if m then return ns.Lf("%s 的分身", m.name) end
     local list = Alts.altsOf(guid)
-    if #list > 0 then return "分身 " .. Alts.listText(list) end
+    if #list > 0 then return ns.Lf("分身 %s", Alts.listText(list)) end
     return nil
 end
 
@@ -284,14 +284,14 @@ end
 
 -- The own page's line: 「沒有」, 「等待 X 確認」, 「X 的分身」, 「分身 A、B」, and
 -- 「｜N 位待確認」 when someone names me.
-Alts.NONE_TEXT = "沒有"
+Alts.NONE_TEXT = ns.N_("沒有")
 function Alts.mineText(st)
     st = st or Alts.mine()
-    local t = Alts.NONE_TEXT
-    if st.kind == "pending" then t = "等待 " .. st.main.name .. " 確認"
-    elseif st.kind == "alt" then t = st.main.name .. " 的分身"
-    elseif st.kind == "main" then t = "分身 " .. Alts.listText(st.alts) end
-    if #st.requests > 0 then t = t .. string.format("｜%d 位待確認", #st.requests) end
+    local t = ns.L(Alts.NONE_TEXT)
+    if st.kind == "pending" then t = ns.Lf("等待 %s 確認", st.main.name)
+    elseif st.kind == "alt" then t = ns.Lf("%s 的分身", st.main.name)
+    elseif st.kind == "main" then t = ns.Lf("分身 %s", Alts.listText(st.alts)) end
+    if #st.requests > 0 then t = t .. ns.Ln("｜%d 位待確認", #st.requests) end
     return t
 end
 
@@ -331,8 +331,9 @@ function Alts.canPick(guid)
     if d and d.main then return false, "alt" end
     return true
 end
-Alts.WHY = { self = "不能選自己", alt = "對方已經是別人的分身", member = "不在公會名冊", mine = "你已經有分身，先解除",
-    combat = "戰鬥中不能改", main = "你自己設定了主要角色", full = "分身已滿 10 位" }
+Alts.WHY = { self = ns.N_("不能選自己"), alt = ns.N_("對方已經是別人的分身"), member = ns.N_("不在公會名冊"), mine = ns.N_("你已經有分身，先解除"),
+    combat = ns.N_("戰鬥中不能改"), main = ns.N_("你自己設定了主要角色"), full = ns.N_("分身已滿 10 位") }
+ns.Locale.register(Alts.WHY) -- GF-070-A
 
 -- Name my main (it counts once they confirm). Returns true or false, why.
 function Alts.setMain(guid)
@@ -502,11 +503,15 @@ Alts.ROWS, Alts.ROW_H = 7, 36
 Alts.COL = { nameX = 6, nameW = 200, noteX = 214, noteW = 100, button = 72, gap = 6, edge = 4 }
 -- Notes (at most five characters). 「未收到資料」: nothing of theirs reached
 -- this computer yet; it does not mean they have no toolkit (the tooltip says so).
-Alts.NOTE = { request = "待你確認", alt = "你的分身", kept = "對方已解除", tk = "有工具箱", notk = "未收到資料" }
-Alts.NOTE_TIP = { notk = "還沒收到對方工具箱的資料：可能沒裝，也可能還沒傳到。沒裝的人無法按確認。",
-    request = "對方說是你的分身", kept = "對方已解除；按「解除」清掉你的確認" }
-Alts.PICK_ASK = "把 %s 設為主要角色？對方按確認後才算數"
-Alts.CLEAR_ASK = "解除和 %s 的主分身關聯"
+local N_ = ns.N_
+Alts.NOTE = { request = N_("待你確認"), alt = N_("你的分身"), kept = N_("對方已解除"), tk = N_("有工具箱"), notk = N_("未收到資料") }
+Alts.NOTE_TIP = { notk = N_("還沒收到對方工具箱的資料：可能沒裝，也可能還沒傳到。沒裝的人無法按確認。"),
+    request = N_("對方說是你的分身"), kept = N_("對方已解除；按「解除」清掉你的確認") }
+Alts.PICK_ASK = N_("把 %s 設為主要角色？對方按確認後才算數")
+Alts.CLEAR_ASK = N_("解除和 %s 的主分身關聯")
+-- GF-070-A: in English at Locale.init (nothing changes in Chinese).
+ns.Locale.register(Alts.NOTE); ns.Locale.register(Alts.NOTE_TIP)
+ns.Locale.register(Alts, { "PICK_ASK", "CLEAR_ASK" })
 
 -- What the window lists: requests (確認 / 不是), my alts (解除), and when I may
 -- name a main, the members matching the search (選這位). Each entry:
@@ -559,15 +564,15 @@ local function rowButtons(row, e)
         b:Show()
     end
     if e.kind == "request" then
-        set(b1, "確認", function() Alts.confirm(e.guid) end, e.why)
-        set(b2, "不是", function() Alts.reject(e.guid) end)
+        set(b1, N_("確認"), function() Alts.confirm(e.guid) end, e.why)
+        set(b2, N_("不是"), function() Alts.reject(e.guid) end)
     elseif e.kind == "alt" then
-        set(b1, "解除", function()
-            ns.Widgets.confirm(string.format(Alts.CLEAR_ASK, e.name), function() Alts.removeAlt(e.guid); Alts.refreshWindow() end)
+        set(b1, N_("解除"), function()
+            ns.Widgets.confirm(ns.Lf(Alts.CLEAR_ASK, e.name), function() Alts.removeAlt(e.guid); Alts.refreshWindow() end)
         end)
     elseif e.kind == "pick" then
-        set(b1, "選這位", function()
-            ns.Widgets.confirm(string.format(Alts.PICK_ASK, e.name), function() Alts.setMain(e.guid); Alts.refreshWindow() end)
+        set(b1, N_("選這位"), function()
+            ns.Widgets.confirm(ns.Lf(Alts.PICK_ASK, e.name), function() Alts.setMain(e.guid); Alts.refreshWindow() end)
         end)
     end
     -- GF-010-E: one button takes the rightmost place, two sit side by side.
@@ -590,7 +595,7 @@ end
 function Alts.refreshWindow()
     if not (win and win:IsShown()) then return end
     local st = Alts.mine()
-    win.status:SetText("主分身：" .. Alts.mineText(st))
+    win.status:SetText(ns.Lf("主分身：%s", Alts.mineText(st)))
     local combat = ns.inCombat()
     if st.main then
         win.clear:Show(); win.clear:SetEnabled(not combat)
@@ -615,8 +620,8 @@ function Alts.refreshWindow()
         end
     end
     local extra = #list - Alts.ROWS
-    win.more:SetText(extra > 0 and string.format("還有 %d 位，輸入名字找", extra)
-        or (#list == 0 and (picking and "名冊裡沒有可選的人" or "") or ""))
+    win.more:SetText(extra > 0 and ns.Lf("還有 %d 位，輸入名字找", extra)
+        or (#list == 0 and (picking and ns.L("名冊裡沒有可選的人") or "") or ""))
 end
 
 function Alts.openWindow()
@@ -628,7 +633,7 @@ function Alts.openWindow()
         f:SetPoint("CENTER", 0, 40)
         f:EnableMouse(true)
         ns.exclusivePopup(f)
-        if f.TitleText then f.TitleText:SetText("主分身") end
+        if f.TitleText then f.TitleText:SetText(ns.L("主分身")) end
         f.status = ns.freeText(f:CreateFontString(nil, "ARTWORK", ns.LABEL_FONT))
         f.status:SetPoint("TOPLEFT", f, "TOPLEFT", 20, -48)
         -- GF-010-E: left of 解除; a long name takes a second line (above the search row).
@@ -636,15 +641,15 @@ function Alts.openWindow()
         f.status:SetJustifyH("LEFT")
         if f.status.SetWordWrap then f.status:SetWordWrap(true) end
         if f.status.SetMaxLines then f.status:SetMaxLines(2) end
-        f.clear = ns.OrdersUI.textButton(f, "解除", function()
+        f.clear = ns.OrdersUI.textButton(f, N_("解除"), function()
             local e = Alts.own()
             if not (e and e.main) then return end
-            ns.Widgets.confirm(string.format(Alts.CLEAR_ASK, Alts.nameOf(e.main)), function() Alts.clearMain(); Alts.refreshWindow() end)
+            ns.Widgets.confirm(ns.Lf(Alts.CLEAR_ASK, Alts.nameOf(e.main)), function() Alts.clearMain(); Alts.refreshWindow() end)
         end, 72)
         f.clear:SetPoint("TOPRIGHT", f, "TOPRIGHT", -20, -42)
         f.searchLabel = ns.freeText(f:CreateFontString(nil, "ARTWORK", ns.FIELD_FONT))
         f.searchLabel:SetPoint("TOPLEFT", f, "TOPLEFT", 20, -92)
-        f.searchLabel:SetText("選主要角色")
+        f.searchLabel:SetText(ns.L("選主要角色"))
         f.search = ns.Theme.editBox(f, 220, ns.BUTTON_H)
         f.search:SetPoint("TOPLEFT", f, "TOPLEFT", 130, -86)
         if f.search.SetMaxLetters then f.search:SetMaxLetters(24) end
@@ -669,15 +674,15 @@ function Alts.openWindow()
             row:SetScript("OnEnter", Alts.rowTip)
             row:SetScript("OnLeave", function() GameTooltip:Hide() end)
             local function click(self) if self.gfAction then self.gfAction() end end
-            row.b1 = ns.OrdersUI.textButton(row, "確認", click, 72)
-            row.b2 = ns.OrdersUI.textButton(row, "不是", click, 72)
+            row.b1 = ns.OrdersUI.textButton(row, N_("確認"), click, 72)
+            row.b2 = ns.OrdersUI.textButton(row, N_("不是"), click, 72)
             row.b2:SetPoint("RIGHT", row, "RIGHT", -4, 0)
             row.b1:SetPoint("RIGHT", row.b2, "LEFT", -6, 0)
             f.rows[i] = row
         end
         f.more = ns.freeText(f:CreateFontString(nil, "ARTWORK", ns.DISABLED_FONT))
         f.more:SetPoint("TOPLEFT", f, "TOPLEFT", 20, -128 - Alts.ROWS * Alts.ROW_H - 6)
-        f.close = ns.OrdersUI.textButton(f, "關閉", function() f:Hide() end, 96)
+        f.close = ns.OrdersUI.textButton(f, N_("關閉"), function() f:Hide() end, 96)
         f.close:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -20, 16)
         f:Hide()
         win = f

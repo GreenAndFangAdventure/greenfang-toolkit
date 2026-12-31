@@ -53,20 +53,20 @@ At.version = 0
 -- the last quest of the chain by faction (the classic numbers; not checked
 -- on Forever, GF-052-A notes §4). The item's name is read from the game.
 At.GATES = {
-    { id = "onyxia", code = "o", item = 16309, name = "龍火護符", raid = "奧妮克希亞的巢穴",
+    { id = "onyxia", code = "o", item = 16309, name = ns.N_("龍火護符"), raid = ns.N_("奧妮克希亞的巢穴"),
       quests = { Horde = 6602, Alliance = 6502 } },
 }
 At.byCode = {}
 for _, g in ipairs(At.GATES) do At.byCode[g.code] = g end
 
 At.STATE = { h = "have", q = "quest", n = "none" }
-At.STATE_TEXT = { have = "有", quest = "任務做完但身上沒有", none = "沒有", unknown = "還不知道" }
+At.STATE_TEXT = { have = ns.N_("有"), quest = ns.N_("任務做完但身上沒有"), none = ns.N_("沒有"), unknown = ns.N_("還不知道") } -- GF-070-A: shown with L()
 At.ORDER = { "have", "quest", "none", "unknown" }
 -- GF-061-A (owner D-038 「只需要統計有或沒有」): what the roster shows. The
 -- states above stay as they are (the wire, the merge, markFloor); on the
 -- screen 任務做完但身上沒有 counts as 沒有, and nothing known is 還沒標.
 At.SHOWN = { have = "have", quest = "none", none = "none", unknown = "unknown" }
-At.SHOWN_TEXT = { have = "有", none = "沒有", unknown = "還沒標" }
+At.SHOWN_TEXT = { have = ns.N_("有"), none = ns.N_("沒有"), unknown = ns.N_("還沒標") }
 At.SHOWN_ORDER = { "have", "none", "unknown" }
 function At.shownOf(state) return At.SHOWN[state] or "unknown" end
 

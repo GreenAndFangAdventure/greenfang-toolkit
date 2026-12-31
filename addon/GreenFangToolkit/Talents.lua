@@ -37,7 +37,7 @@ Talents.READ_DELAY = 2   -- seconds after a talent event before reading
 Talents.LINK_TYPE = "talentbuild"
 Talents.LINK_COLOR = "ffffd000"
 Talents.HEAD = "天賦"
-Talents.NONE_TEXT = "對方沒有分享天賦" -- GF-011-D: a member with no T record (no toolkit, or nothing received yet)
+Talents.NONE_TEXT = ns.N_("對方沒有分享天賦") -- GF-070-A: shown with L() -- GF-011-D: a member with no T record (no toolkit, or nothing received yet)
 Talents.LINK_LABEL = "天賦連結"
 
 local b36, unb36 = ns.Share.b36, ns.Share.unb36
@@ -446,8 +446,8 @@ end
 -- Never in combat (the window is a UI panel; loading it mid-fight is refused).
 ---------------------------------------------------------------------------
 
-Talents.TREE_LABEL = "天賦樹"
-Talents.TREE_TIP = { combat = "戰鬥中不能開", nodata = "沒有收到天賦", noimport = "沒有匯出字串", noui = "這個用戶端開不了天賦視窗" }
+Talents.TREE_LABEL = ns.N_("天賦樹")
+Talents.TREE_TIP = { combat = ns.N_("戰鬥中不能開"), nodata = ns.N_("沒有收到天賦"), noimport = ns.N_("沒有匯出字串"), noui = ns.N_("這個用戶端開不了天賦視窗") }
 
 local function selfGuid() return ns.Profile and ns.Profile.selfGuid() or nil end
 
