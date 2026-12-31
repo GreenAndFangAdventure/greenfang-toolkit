@@ -3584,7 +3584,7 @@ end
 Live.EVENTS.time = {}
 Live.SECTIONS[#Live.SECTIONS + 1] = "time"
 Live.TIME_FNS = { "C_DateAndTime.GetCurrentCalendarTime", "GetGameTime", "GetServerTime" }
-Live.WEEKDAY = { "日", "一", "二", "三", "四", "五", "六" } -- 1 = Sunday (the calendar's and date()'s)
+Live.WEEKDAY = ns.Locale.WEEKDAY_ZH -- 1 = Sunday (the calendar's and date()'s); GF-070-A: the one shared table
 
 local function num(v) return type(v) == "number" and v or nil end
 -- { has = type name or nil, ok = true / false, vals = { ... } } for one call.

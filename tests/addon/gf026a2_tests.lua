@@ -37,7 +37,7 @@ return function(T)
     test("GF-026-A2 toc: Title 爐邊的綠皮箱, Themes.lua after Core and before Theme; the folder and the save name stay", function()
         local fh = assert(io.open(ADDON_DIR .. "/GreenFangToolkit.toc", "rb"))
         local toc = fh:read("*a"); fh:close()
-        ok(toc:find("## Title: 爐邊的綠皮箱", 1, true), "Title")
+        ok(toc:find("## Title-zhTW: 爐邊的綠皮箱", 1, true), "Title") -- GF-070-A: the Chinese name is Title-zhTW now
         ok(toc:find("## Author: GreenAndFangAdventure", 1, true), "Author: publisher, not the guild")
         ok(not toc:find("## Notes: 綠皮與獠牙", 1, true), "Notes: no guild name")
         ok(toc:find("## X-Website: https://github.com/GreenAndFangAdventure/greenfang-toolkit", 1, true), "Website: project page")

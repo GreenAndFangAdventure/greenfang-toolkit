@@ -8,6 +8,8 @@ local _, ns = ...
 local str, keyName = ns.str, ns.keyName
 local Export = ns.Export
 local Icons = ns.Icons
+-- GF-070-A: the toolkit's language (Locale.lua); the Chinese text is the key.
+local L, Lf, Ln, N_ = ns.L, ns.Lf, ns.Ln, ns.N_
 
 local UI = {}
 ns.UI = UI
@@ -59,11 +61,11 @@ UI.ICON_SIZE, UI.CLASS_ICON, UI.BADGE_SIZE, UI.STATUS_ICON = ICON_SIZE, CLASS_IC
 UI.ROLE_MAIN, UI.ROLE_CAN = 24, 16 -- GF-010
 UI.TOOLKIT_ICON = 16 -- GF-010-C: the wrench (has the toolkit)
 UI.TOOLKIT_ART = "Interface\\Icons\\INV_Misc_Wrench_01" -- the toolkit's own icon (TOC IconTexture)
-UI.TOOLKIT_FILTER = "工具箱" -- the filter's check box (tooltip: 只看有裝工具箱的)
-UI.TOOLKIT_FILTER_TIP = "只看有裝工具箱的"
-UI.TOOLKIT_FILTER_NOTE = "收到過對方工具箱資料的會友"
+UI.TOOLKIT_FILTER = N_("工具箱") -- the filter's check box (tooltip: 只看有裝工具箱的)
+UI.TOOLKIT_FILTER_TIP = N_("只看有裝工具箱的")
+UI.TOOLKIT_FILTER_NOTE = N_("收到過對方工具箱資料的會友")
 UI.TOOLKIT_OLD_ALPHA = 0.5 -- last data older than Profile.EARLIER (過期)
-local NO_DATA = "－"
+local NO_DATA = N_("－") -- GF-070-A: "-" in English (UI.noData)
 local SECONDARY_COLOR, NAMES_COLOR, TEXT_COLOR = { 0.72, 0.8, 0.74 }, { 0.6, 0.6, 0.6 }, { 1, 1, 1 }
 local NO_DATA_COLOR = { 0.42, 0.42, 0.42 }
 local NAMES_ALPHA, SECONDARY_ALPHA = 1, 0.85
@@ -83,18 +85,21 @@ local columns = {
     -- were cut. 角色 fits 8 full-width characters and a space plus the wrench,
     -- 會階 9, 位置 6 (16 px font); 職業, 等級, 狀態, 專業 and the notes gave
     -- the room (專業 still fits five icons with three-digit points, 296 px).
-    { name = "角色", key = "name", x = 4, w = 158 },
-    { name = "會階", key = "rank", x = 166, w = 146 },
-    { name = "職業", key = "class", x = 316, w = 76, icon = true },
-    { name = "職責", key = "roles", x = 396, w = 62, roles = true },
-    { name = "專業", key = "professions", x = 462, w = 296 },
-    { name = "等級", key = "level", x = 762, w = 42, firstDescending = true, center = true },
-    { name = "位置", key = "zone", x = 808, w = 98 },
-    { name = "狀態", key = "online", x = 910, w = 52, firstDescending = true, status = true },
-    { name = "公會註記", key = "note", x = 966, w = 74, noSort = true, wSplit = 36 },
-    { name = "幹部註記", key = "officerNote", x = 1004, w = 36, noSort = true, officer = true },
+    { name = N_("角色"), key = "name", x = 4, w = 158 },
+    { name = N_("會階"), key = "rank", x = 166, w = 146 },
+    { name = N_("職業"), key = "class", x = 316, w = 76, icon = true },
+    { name = N_("職責"), key = "roles", x = 396, w = 62, roles = true },
+    { name = N_("專業"), key = "professions", x = 462, w = 296 },
+    { name = N_("等級"), key = "level", x = 762, w = 42, firstDescending = true, center = true },
+    { name = N_("位置"), key = "zone", x = 808, w = 98 },
+    { name = N_("狀態"), key = "online", x = 910, w = 52, firstDescending = true, status = true },
+    { name = N_("公會註記"), key = "note", x = 966, w = 74, noSort = true, wSplit = 36 },
+    { name = N_("幹部註記"), key = "officerNote", x = 1004, w = 36, noSort = true, officer = true },
 }
 UI.columns = columns
+ns.Locale.register(columns, "name") -- GF-070-A: the column names in English
+-- GF-070-A: the faint "－" of an empty cell ("-" in English).
+function UI.noData() return L(NO_DATA) end
 UI.ROW_WIDTH = 1040
 UI.CELL = {}
 for j, col in ipairs(columns) do UI.CELL[col.key] = j end
@@ -300,7 +305,7 @@ function UI.professionOptions()
     local list = {}
     for _, id in ipairs(PROFESSION_ORDER) do
         if have[id] then
-            list[#list + 1] = { value = id, text = ns.Data.skillName(nil, id) or ("專業 " .. id), icon = ns.Icons.professionIcon(id) }
+            list[#list + 1] = { value = id, text = ns.Data.skillName(nil, id) or Lf("專業 %d", id), icon = ns.Icons.professionIcon(id) }
         end
     end
     return list
@@ -323,12 +328,13 @@ end
 -- The button text of a multi-select filter: 全部專業 / one name / N 個專業 / 未選.
 function UI.choiceSummary(allText, unit)
     return function(b)
-        if b.selected == nil then return allText end
+        if b.selected == nil then return L(allText) end
         local on = {}
         for _, o in ipairs((b.currentOptions or b.options)()) do if b.isOn(o.value) then on[#on + 1] = o end end
-        if #on == 0 then return "未選" end
+        if #on == 0 then return L("未選") end
         if #on == 1 then return on[1].text end
-        return #on .. " 個" .. unit
+        -- GF-070-A: unit is the whole 「%d 個專業」 (an old caller's 「專業」 still works)
+        return Ln(unit:find("%d", 1, true) and unit or ("%d 個" .. unit), #on)
     end
 end
 -- The filters follow the two lists (a copy of what is ticked).
@@ -387,6 +393,12 @@ local function updateSortHeaders()
     for _, entry in ipairs(sortHeaders) do
         local active = entry.col.key == UI.sortKey
         entry.label:SetText(entry.col.name)
+        -- GF-070-A: an English name that does not fit its column takes a smaller font.
+        if ns.Locale.isEnglish() then
+            local cw = entry.col.w - 2
+            local hw = math.min(ns.num((entry.heading:GetWidth())) or cw, cw)
+            ns.Locale.fit(entry.label, hw - (active and 20 or 10))
+        end
         if active then
             ns.setTextColor(entry.label, "white")
             ns.GameIcons.set(entry.arrow, UI.sortAscending and "sort_up" or "sort_down")
@@ -595,7 +607,8 @@ end
 UI.CARD_NAME = "GreenFangToolkit_RosterCard"
 UI.CARD = { pad = 12, minW = 380, maxW = 560, line = 22, gap = 8, roleIcon = 20, canIcon = 18, profIcon = 18,
     profRows = 8, iconX = 12, nameX = 36, skillW = 96, recipeW = 64, colGap = 12 }
-UI.CARD_HEAD = { char = "角色", role = "職責", talent = "天賦", prof = "專業", skill = "技能", recipe = "配方" }
+UI.CARD_HEAD = { char = N_("角色"), role = N_("職責"), talent = N_("天賦"), prof = N_("專業"), skill = N_("技能"), recipe = N_("配方") }
+ns.Locale.register(UI.CARD_HEAD) -- GF-070-A
 UI.CARD.talentIcon = 18 -- GF-011
 local card
 
@@ -633,7 +646,7 @@ local function buildCard()
     f.mainIcon:SetSize(UI.CARD.roleIcon, UI.CARD.roleIcon)
     f.mainText = cardText(f, ns.LABEL_FONT)
     f.canLabel = cardText(f, ns.LABEL_FONT)
-    f.canLabel:SetText("可支援")
+    f.canLabel:SetText(L("可支援"))
     f.canIcon, f.canText = {}, {}
     for i = 1, 3 do
         f.canIcon[i] = f:CreateTexture(nil, "ARTWORK")
@@ -714,14 +727,14 @@ function UI.fillRosterCard(row)
     f.facts:SetText(table.concat(facts, "  "))
     place(f.facts, x, y)
     if #facts > 0 then y = y - C.line end
-    f.rank:SetText(str(m.guildRank) ~= "" and ("階級　" .. str(m.guildRank)) or "")
-    f.zone:SetText(str(m.zone) ~= "" and ("位置　" .. str(m.zone)) or "")
+    f.rank:SetText(str(m.guildRank) ~= "" and Lf("階級　%s", str(m.guildRank)) or "")
+    f.zone:SetText(str(m.zone) ~= "" and Lf("位置　%s", str(m.zone)) or "")
     local note, officer = "", nil
     if ns.GuildAdmin and m.name then note, officer = ns.GuildAdmin.notes(m.name) end
-    f.note:SetText(str(note) ~= "" and ("公會註記　" .. str(note)) or "")
-    f.officerNote:SetText((UI.officerVisible and str(officer) ~= "") and ("幹部註記　" .. str(officer)) or "")
+    f.note:SetText(str(note) ~= "" and Lf("公會註記　%s", str(note)) or "")
+    f.officerNote:SetText((UI.officerVisible and str(officer) ~= "") and Lf("幹部註記　%s", str(officer)) or "")
     local rec = ns.Recommend and m.guid and ns.Recommend.statText(m.guid) or nil
-    f.recText:SetText(rec and (ns.Recommend.TEXT.label .. "　" .. rec) or "")
+    f.recText:SetText(rec and Lf("%s　%s", L(ns.Recommend.TEXT.label), rec) or "")
     f.amuletText:SetText(UI.amuletCardText(m))
     -- 職責
     local roleTexts = {}
@@ -762,7 +775,7 @@ function UI.fillRosterCard(row)
         local main = p.main and Pr.ROLE_NAME[p.main]
         showIf(f.mainIcon, main ~= nil)
         if main then ns.GameIcons.set(f.mainIcon, ns.ProfileUI.GAME[p.main]); place(f.mainIcon, x, y + 1) end
-        f.mainText:SetText("主職責 " .. (main or (p.state == "unknown" and Pr.UNKNOWN_NAME or Pr.UNSET_NAME)))
+        f.mainText:SetText(Lf("主職責 %s", L(main or (p.state == "unknown" and Pr.UNKNOWN_NAME or Pr.UNSET_NAME))))
         place(f.mainText, x + (main and (C.roleIcon + 6) or 0), y)
         roleTexts[#roleTexts + 1] = f.mainText:GetText()
         y = y - C.line - 2
@@ -775,7 +788,7 @@ function UI.fillRosterCard(row)
                 if n <= 3 then
                     ns.GameIcons.set(f.canIcon[n], ns.ProfileUI.GAME[r])
                     place(f.canIcon[n], cx, y + 1); f.canIcon[n]:Show()
-                    f.canText[n]:SetText(Pr.ROLE_NAME[r])
+                    f.canText[n]:SetText(L(Pr.ROLE_NAME[r]))
                     place(f.canText[n], cx + C.canIcon + 4, y); f.canText[n]:Show()
                     cx = cx + C.canIcon + 4 + ns.measure(f.canText[n]) + 12
                 end
@@ -783,11 +796,11 @@ function UI.fillRosterCard(row)
         end
         for i = n + 1, 3 do f.canIcon[i]:Hide(); f.canText[i]:Hide() end
         if n == 0 then
-            f.canText[1]:SetText(p.state == "unknown" and Pr.UNKNOWN_NAME or "無")
+            f.canText[1]:SetText(L(p.state == "unknown" and Pr.UNKNOWN_NAME or "無"))
             place(f.canText[1], cx, y); f.canText[1]:Show()
         end
         local age = Pr.ageText(p.at)
-        f.age:SetText(age or "")
+        f.age:SetText(age and L(age) or "")
         place(f.age, x + inner - ns.measure(f.age), y)
         y = y - C.line
     else
@@ -841,7 +854,7 @@ function UI.fillCardTalents(f, m, x, y, inner)
     for i = 1, 4 do f.talentIcon[i]:Hide(); f.talentText[i]:Hide() end
     if none then
         place(f.head.talent, x, y); y = y - C.line
-        f.talentSum:SetText(ns.Talents.NONE_TEXT)
+        f.talentSum:SetText(L(ns.Talents.NONE_TEXT))
         f.talentAge:SetText("")
         place(f.talentSum, x, y)
         return y - C.line - C.gap
@@ -863,7 +876,7 @@ function UI.fillCardTalents(f, m, x, y, inner)
     f.talentSum:SetText(t.text)
     place(f.talentSum, cx + 6, y)
     local age = ns.Profile and t.at and not t.own and ns.Profile.ageText(t.at) or ""
-    f.talentAge:SetText(age)
+    f.talentAge:SetText(L(age))
     place(f.talentAge, x + inner - ns.measure(f.talentAge), y)
     return y - C.line - C.gap
 end
@@ -906,19 +919,19 @@ end
 -- Tooltip for a row: one profession when slot is given (GameTooltip, above
 -- that icon), else the member card (GF-UI-I). Never both.
 -- GF-010-C: the wrench's tooltip lines (tk = Roster.toolkit(guid)).
-UI.TOOLKIT_HAS = "有裝工具箱" -- GF-026-A A2: one wording for every theme
+UI.TOOLKIT_HAS = N_("有裝工具箱") -- GF-026-A A2: one wording for every theme
 function UI.toolkitLines(tk)
     if not tk then return {} end
-    local lines = { UI.TOOLKIT_HAS }
-    if tk.version and tk.version ~= "" then lines[#lines + 1] = "版本 " .. tk.version end
+    local lines = { L(UI.TOOLKIT_HAS) }
+    if tk.version and tk.version ~= "" then lines[#lines + 1] = Lf("版本 %s", tk.version) end
     if tk.own then
-        lines[#lines + 1] = "本角色"
+        lines[#lines + 1] = L("本角色")
     else
         local okD, day = pcall(date, "%Y/%m/%d", tk.at)
         local age = ns.Profile and ns.Profile.ageText(tk.at) or ""
-        lines[#lines + 1] = string.format("最後一次收到對方資料：%s%s", okD and day or "",
-            age ~= "" and ("（" .. age .. "）") or "")
-        lines[#lines + 1] = "以上是那時的狀態"
+        lines[#lines + 1] = Lf("最後一次收到對方資料：%s%s", okD and day or "",
+            age ~= "" and Lf("（%s）", L(age)) or "")
+        lines[#lines + 1] = L("以上是那時的狀態")
     end
     return lines
 end
@@ -941,15 +954,16 @@ end
 function UI.amuletSourceText(st)
     local At = ns.Attune
     if not (At and st and st.src) then return "" end
-    if st.src == "auto" then return "本人工具箱回報" .. (st.t and ("（" .. amuletDay(st.t) .. "）") or "") end
-    local who = st.self and "本人" or At.nameOf(st.by)
-    if st.src == "cleared" then return who .. "清除了標記（" .. amuletDay(st.t) .. "）" end
-    return who .. "標記（" .. amuletDay(st.t) .. "）"
+    -- GF-070-A: whole sentences (Lf), so the English can keep its own order.
+    if st.src == "auto" then return L("本人工具箱回報") .. (st.t and Lf("（%s）", amuletDay(st.t)) or "") end
+    local who = st.self and L("本人") or At.nameOf(st.by)
+    if st.src == "cleared" then return Lf("%s清除了標記（%s）", who, amuletDay(st.t)) end
+    return Lf("%s標記（%s）", who, amuletDay(st.t))
 end
 -- A member's answer in the roster's words (有 / 沒有 / 還沒標).
 function UI.amuletWord(st)
     local At = ns.Attune
-    return At.SHOWN_TEXT[At.shownOf(st and st.state)]
+    return L(At.SHOWN_TEXT[At.shownOf(st and st.state)])
 end
 
 -- GF-055-A: the card's 龍火護符 line for every member: the answer (GF-061-A:
@@ -958,9 +972,9 @@ function UI.amuletCardText(m)
     local At = ns.Attune
     if not (At and m and type(m.guid) == "string" and m.guid ~= "") then return "" end
     local st = At.rosterState(m.guid)
-    local line = At.itemName() .. "：" .. UI.amuletWord(st)
+    local line = Lf("%s：%s", L(At.itemName()), UI.amuletWord(st))
     local src = UI.amuletSourceText(st)
-    if src ~= "" then line = line .. "　" .. src end
+    if src ~= "" then line = line .. L("　") .. src end
     return line
 end
 
@@ -970,7 +984,7 @@ end
 function UI.amuletLines(st)
     local At = ns.Attune
     if not (At and st) then return {} end
-    local lines = { At.itemName() .. "：" .. UI.amuletWord(st) }
+    local lines = { Lf("%s：%s", L(At.itemName()), UI.amuletWord(st)) }
     local src = UI.amuletSourceText(st)
     if src ~= "" then lines[#lines + 1] = src end
     return lines
@@ -1021,7 +1035,7 @@ function UI.recipeNote(guid, prof)
     local id = ns.Professions.skillLineOf(prof)
     local r = id and ns.Recipes and ns.Recipes.of(guid, id)
     if not r then return nil end
-    return string.format("配方 %d 個", #r.ids)
+    return Ln("配方 %d 個", #r.ids)
 end
 
 function UI.hasRecipes(guid)
@@ -1094,15 +1108,16 @@ ns.Share.onUpdate(refreshSoon)
 -- of rows: a 48 px icon and a 2-4 character name, never a sentence.
 -- nil when there are rows to show.
 UI.EMPTY = {
-    loading = { art = "loading", text = "讀取中" },
-    none = { art = "noguild", text = "未入會" },
+    loading = { art = "loading", text = N_("讀取中") },
+    none = { art = "noguild", text = N_("未入會") },
     noRoster = { art = "refresh", text = "" }, -- the 更新 button itself sits under the icon
-    noMatch = { art = "person", text = "沒有", grey = true },
+    noMatch = { art = "person", text = N_("沒有"), grey = true },
 }
+ns.Locale.register(UI.EMPTY, "text") -- GF-070-A
 -- GF-067-A (as 配方 / 冒險業務, GF-066-A): no rows because of a filter: the
 -- words say so, and 「清除篩選」 under them (UI.clearFilters, the 清除 button's).
-UI.EMPTY_FILTERED = "目前的篩選沒有符合的會友"
-UI.EMPTY_CLEAR = "清除篩選"
+UI.EMPTY_FILTERED = N_("目前的篩選沒有符合的會友")
+UI.EMPTY_CLEAR = N_("清除篩選")
 -- Any filter or search text that can leave the list empty.
 function UI.anyFilter()
     local f = UI.filters
@@ -1123,7 +1138,7 @@ end
 function UI.unavailableText()
     local state = ns.guildState()
     if state == "guild" then return nil end
-    if state == "loading" then return "公會資料讀取中，請稍候。" end
+    if state == "loading" then return L("公會資料讀取中，請稍候。") end
     return ns.NO_GUILD_TEXT.roster
 end
 
@@ -1541,7 +1556,7 @@ function UI.buildCensus(f)
         c.roles[r] = b
         x = x + UI.CENSUS_STEP
     end
-    c.unknown = O.textButton(f, "未知", function() UI.toggleRoleFilter("unknown") end)
+    c.unknown = O.textButton(f, N_("未知"), function() UI.toggleRoleFilter("unknown") end)
     c.unknown:SetPoint("TOPLEFT", f, "TOPLEFT", x, UI.CENSUS_Y)
     c.unknownX = x
     c.onlineIcon = f:CreateTexture(nil, "ARTWORK")
@@ -1559,18 +1574,18 @@ function UI.drawCensus(list)
     local on = UI.filters.roles or {}
     for _, r in ipairs(P.ROLES) do
         local b = c.roles[r]
-        ns.OrdersUI.setLabel(b, string.format("主%d 可%d", n.main[r], n.can[r]))
+        ns.OrdersUI.setLabel(b, Lf("主%d 可%d", n.main[r], n.can[r]))
         ns.OrdersUI.setSelected(b, on[r] == true)
-        b.tip = string.format("%s：主職責 %d 位，可支援 %d 位", P.ROLE_NAME[r], n.main[r], n.can[r])
+        b.tip = Lf("%s：主職責 %d 位，可支援 %d 位", L(P.ROLE_NAME[r]), n.main[r], n.can[r])
         if list then b:Show() else b:Hide() end
     end
     local unknown = n.main.unknown + n.main.unset
-    c.unknown:SetText(string.format("未知 %d", unknown))
+    c.unknown:SetText(Lf("未知 %d", unknown))
     c.unknown.gfWidth = ns.labelWidth(c.unknown:GetText()) + 28
     c.unknown:SetWidth(c.unknown.gfWidth)
-    c.unknown.tip = string.format("未知 %d 位、未設定 %d 位", n.main.unknown, n.main.unset)
+    c.unknown.tip = Lf("未知 %d 位、未設定 %d 位", n.main.unknown, n.main.unset)
     ns.Theme.setSelected(c.unknown, on.unknown == true)
-    c.online:SetText(string.format("在線 %d", n.online))
+    c.online:SetText(Lf("在線 %d", n.online))
     local x = c.unknownX + c.unknown.gfWidth + 16
     local parent = c.page
     c.onlineIcon:ClearAllPoints(); c.onlineIcon:SetPoint("TOPLEFT", parent, "TOPLEFT", x, UI.CENSUS_Y - 7)
@@ -1590,7 +1605,8 @@ function UI.fillToolkit(row, m)
     if tk then
         Icons.set(row.tkIcon, UI.TOOLKIT_ART)
         if row.tkIcon.SetTexCoord then row.tkIcon:SetTexCoord(0.08, 0.92, 0.08, 0.92) end
-        local old = not tk.own and ns.Profile and ns.Profile.ageText(tk.at) == "過期"
+        -- GF-070-A: by the age's code, not its words (GF-069-A A-4)
+        local old = not tk.own and ns.Profile and ns.Profile.ageKey(tk.at) == "stale"
         row.tkIcon:SetAlpha(old and UI.TOOLKIT_OLD_ALPHA or 1)
         row.tkIcon:Show()
     else
@@ -1635,11 +1651,13 @@ function UI.fillRow(row, m, own)
     if str(m.zone) ~= "" then
         cell.zone:SetText(str(m.zone)); cell.zone:SetTextColor(1, 1, 1)
     else
-        cell.zone:SetText(NO_DATA); cell.zone:SetTextColor(NO_DATA_COLOR[1], NO_DATA_COLOR[2], NO_DATA_COLOR[3])
+        cell.zone:SetText(UI.noData()); cell.zone:SetTextColor(NO_DATA_COLOR[1], NO_DATA_COLOR[2], NO_DATA_COLOR[3])
     end
     local status = m.online and ONLINE_COLOR or OFFLINE_COLOR
     ns.GameIcons.set(row.statusIcon, m.online and "online" or "offline")
-    cell.online:SetText(m.online and "在線" or "離線")
+    -- GF-070-A: in English the round icon alone (Online / Offline do not fit
+    -- the 52 px column); Chinese as before.
+    cell.online:SetText(ns.Locale.isEnglish() and "" or (m.online and "在線" or "離線"))
     cell.online:SetTextColor(status[1], status[2], status[3])
     -- GF-001-Q: notes straight from the game's roster (memory only, never saved).
     local note, officer = "", nil
@@ -1670,16 +1688,16 @@ function UI.memberMenuItems(m)
     local k = 1
     if rest[1] and rest[1].header then items[1] = rest[1]; k = 2 end
     if UI.hasRecipes(m.guid) then
-        items[#items + 1] = { text = "配方", key = "recipes", fn = function() ns.Recipes.show(m.guid) end }
+        items[#items + 1] = { text = L("配方"), key = "recipes", fn = function() ns.Recipes.show(m.guid) end }
     end
     -- GF-011: the member's talents as a talentbuild link in the chat box.
     local T = ns.Talents
     -- GF-011-B: 「天賦樹」 opens the game's own talent window (view-only for others).
     if T and T.treeMode and T.treeMode(m.guid) then
-        items[#items + 1] = { text = T.TREE_LABEL, key = "talenttree", fn = function() T.openTree(m.guid, m.name) end }
+        items[#items + 1] = { text = L(T.TREE_LABEL), key = "talenttree", fn = function() T.openTree(m.guid, m.name) end }
     end
     if T and T.canLink(T.of(m.guid)) then
-        items[#items + 1] = { text = T.LINK_LABEL, key = "talentlink", fn = function() T.insertLink(m.guid, m.name) end }
+        items[#items + 1] = { text = L(T.LINK_LABEL), key = "talentlink", fn = function() T.insertLink(m.guid, m.name) end }
     end
     for i = k, #rest do items[#items + 1] = rest[i] end
     -- GF-055-A: 龍火護符 last (every item above keeps its place).
@@ -1702,13 +1720,16 @@ end
 --     AttuneRank's choices as a second menu (a guild setting, not a
 --     personal one: it stays with the roster's officer tools).
 ---------------------------------------------------------------------------
-UI.AMULET_MENU = "龍火護符"
-UI.AMULET_RANK_MENU = "誰可以標記別人"
-UI.AMULET_AUTO = "本人工具箱回報，不能手動改"
-UI.AMULET_MARK = { y = "有", n = "沒有", c = "清除" }
-UI.AMULET_UNDO = "復原"
-UI.AMULET_RESULT = { ["no-authority"] = "只有會長、審核幹部和會長選的階級以上可以標記別人", roster = "名冊還沒載入",
-    ["not-found"] = "這個人不在名冊上", same = "沒有改變", none = "沒有可以復原的標記", bad = "無法標記" }
+UI.AMULET_MENU = N_("龍火護符")
+UI.AMULET_RANK_MENU = N_("誰可以標記別人")
+UI.AMULET_AUTO = N_("本人工具箱回報，不能手動改")
+UI.AMULET_MARK = { y = N_("有"), n = N_("沒有"), c = N_("清除") }
+UI.AMULET_UNDO = N_("復原")
+UI.AMULET_RESULT = { ["no-authority"] = N_("只有會長、審核幹部和會長選的階級以上可以標記別人"), roster = N_("名冊還沒載入"),
+    ["not-found"] = N_("這個人不在名冊上"), same = N_("沒有改變"), none = N_("沒有可以復原的標記"), bad = N_("無法標記") }
+-- GF-070-A: these words in English (nothing in Chinese).
+ns.Locale.register(UI, { "AMULET_MENU", "AMULET_RANK_MENU", "AMULET_AUTO", "AMULET_UNDO" })
+ns.Locale.register(UI.AMULET_MARK); ns.Locale.register(UI.AMULET_RESULT)
 
 local function amuletAuthor(m)
     local At = ns.Attune
@@ -1739,10 +1760,10 @@ function UI.amuletMenuItems(m)
     for _, g in ipairs(At.GATES) do
         local key = UI.keyItemKey(g)
         if may then
-            items[#items + 1] = { text = g.name, key = key, fn = function() UI.openAmuletMenu(m, g) end }
+            items[#items + 1] = { text = L(g.name), key = key, fn = function() UI.openAmuletMenu(m, g) end }
         elseif who then
             -- Seen, greyed, with the reason.
-            items[#items + 1] = { text = g.name .. "：" .. UI.AMULET_RESULT["no-authority"], key = key .. "-off", disabled = true }
+            items[#items + 1] = { text = Lf("%s：%s", L(g.name), UI.AMULET_RESULT["no-authority"]), key = key .. "-off", disabled = true }
         end
     end
     if ns.AttuneRank and ns.Bank and ns.Bank.canManage() then
@@ -1761,8 +1782,8 @@ function UI.amuletSubItems(m, gate)
     gate = gateOf(gate)
     local key = UI.keyItemKey(gate)
     local st = At.stateOf(a, gate.code)
-    local items = { { text = UI.displayName(m.name) .. "：" .. UI.amuletWord(st), header = true } }
-    if #At.GATES > 1 then items[1].text = gate.name .. "　" .. items[1].text end
+    local items = { { text = Lf("%s：%s", UI.displayName(m.name), UI.amuletWord(st)), header = true } }
+    if #At.GATES > 1 then items[1].text = L(gate.name) .. L("　") .. items[1].text end
     if st.src == "auto" then
         items[#items + 1] = { text = UI.AMULET_AUTO, header = true }
     else
@@ -1791,12 +1812,12 @@ UI.amuletSay = amuletSay
 function UI.markResultText(r, a, s, gate)
     local At = ns.Attune
     if r ~= "ok" then return UI.AMULET_RESULT[r] or tostring(r) end
-    local what = s == "c" and At.SHOWN_TEXT.unknown or UI.AMULET_MARK[s]
-    if #At.GATES > 1 then what = gateOf(gate).name .. " " .. what end
-    return string.format("已把 %s 標成「%s」", At.nameOf(a), what)
+    local what = s == "c" and L(At.SHOWN_TEXT.unknown) or UI.AMULET_MARK[s]
+    if #At.GATES > 1 then what = L(gateOf(gate).name) .. " " .. what end
+    return Lf("已把 %s 標成「%s」", At.nameOf(a), what)
 end
 function UI.undoResultText(r, a)
-    if r == "ok" and a then return string.format("已復原 %s 的上一個標記", ns.Attune.nameOf(a)) end
+    if r == "ok" and a then return Lf("已復原 %s 的上一個標記", ns.Attune.nameOf(a)) end
     return UI.AMULET_RESULT[r] or tostring(r)
 end
 -- Returns Attune.mark's answer; the result goes to the chat frame.
@@ -1858,7 +1879,7 @@ function UI.drawActionBar()
         local b = bar.buttons[i]
         local a = list[i]
         if not b then
-            b = ns.OrdersUI.textButton(bar, "查看", nil)
+            b = ns.OrdersUI.textButton(bar, N_("查看"), nil)
             bar.buttons[i] = b
         end
         if a then
@@ -1896,18 +1917,18 @@ function UI.openGuildInfo()
         f:SetPoint("CENTER", 0, 40)
         f:EnableMouse(true)
         ns.exclusivePopup(f)
-        if f.TitleText then f.TitleText:SetText("公會資訊") end
+        if f.TitleText then f.TitleText:SetText(L("公會資訊")) end
         local O = ns.OrdersUI
         local X, W = O.FIELD_X, UI.INFO_W - 2 * O.FIELD_X - 24
-        O.fieldLabel(f, "今日訊息", X, -52)
-        f.editMotd = O.textButton(f, "編輯", function() G.editMOTD() end)
+        O.fieldLabel(f, N_("今日訊息"), X, -52)
+        f.editMotd = O.textButton(f, N_("編輯"), function() G.editMOTD() end)
         f.editMotd:SetPoint("TOPRIGHT", f, "TOPRIGHT", -24, -44)
         f.motd = f:CreateFontString(nil, "ARTWORK", ns.LABEL_FONT)
         f.motd:SetPoint("TOPLEFT", f, "TOPLEFT", X, -84)
         f.motd:SetWidth(W + 24); f.motd:SetJustifyH("LEFT")
         if f.motd.SetWordWrap then f.motd:SetWordWrap(true) end
-        O.fieldLabel(f, "公會資訊", X, -140)
-        f.editInfo = O.textButton(f, "編輯", function() G.editInfo() end)
+        O.fieldLabel(f, N_("公會資訊"), X, -140)
+        f.editInfo = O.textButton(f, N_("編輯"), function() G.editInfo() end)
         f.editInfo:SetPoint("TOPRIGHT", f, "TOPRIGHT", -24, -132)
         local scroll = ns.createFrame("ScrollFrame", nil, f, "UIPanelScrollFrameTemplate")
         scroll:SetPoint("TOPLEFT", f, "TOPLEFT", X, -172)
@@ -1920,7 +1941,7 @@ function UI.openGuildInfo()
         f.info:SetPoint("TOPLEFT", content, "TOPLEFT", 0, 0)
         f.info:SetWidth(W); f.info:SetJustifyH("LEFT"); f.info:SetJustifyV("TOP")
         if f.info.SetWordWrap then f.info:SetWordWrap(true) end
-        f.close = O.textButton(f, "完成", function() f:Hide() end, 110)
+        f.close = O.textButton(f, N_("完成"), function() f:Hide() end, 110)
         f.close:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -24, 18)
         f:Hide()
         UI.guildInfo = f
@@ -1943,7 +1964,7 @@ function UI.openInfoEditor()
         f:SetPoint("CENTER", 0, 40)
         f:EnableMouse(true)
         ns.exclusivePopup(f)
-        if f.TitleText then f.TitleText:SetText("公會資訊") end
+        if f.TitleText then f.TitleText:SetText(L("公會資訊")) end
         local O = ns.OrdersUI
         local X, W = O.FIELD_X, UI.INFO_W - 2 * O.FIELD_X - 24
         f.count = ns.freeText(f:CreateFontString(nil, "ARTWORK", ns.DISABLED_FONT))
@@ -1969,10 +1990,10 @@ function UI.openInfoEditor()
         end)
         scroll:SetScrollChild(box)
         f.box, f.scroll = box, scroll
-        f.save = O.textButton(f, "儲存", function() UI.saveInfoEditor() end, 96)
+        f.save = O.textButton(f, N_("儲存"), function() UI.saveInfoEditor() end, 96)
         f.save:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -24, 18)
         -- 取消: back to the info window (only one popup is open at a time).
-        f.cancel = O.textButton(f, "取消", function() f:Hide(); UI.openGuildInfo() end, 96)
+        f.cancel = O.textButton(f, N_("取消"), function() f:Hide(); UI.openGuildInfo() end, 96)
         f.cancel:SetPoint("RIGHT", f.save, "LEFT", -10, 0)
         f:Hide()
         UI.infoEditor = f
@@ -1997,8 +2018,8 @@ function UI.drawGuildInfo()
     if not (f and G) then return end
     local motd, info = G.motd(), G.infoText()
     -- GF-UI-B (GF-UI-A §2.10 item 4): a faint "－" for nothing, no brackets.
-    f.motd:SetText(motd ~= "" and motd or NO_DATA)
-    f.info:SetText(info ~= "" and info or NO_DATA)
+    f.motd:SetText(motd ~= "" and motd or UI.noData())
+    f.info:SetText(info ~= "" and info or UI.noData())
     local faint = NO_DATA_COLOR
     if motd ~= "" then f.motd:SetTextColor(1, 1, 1) else f.motd:SetTextColor(faint[1], faint[2], faint[3]) end
     if info ~= "" then f.info:SetTextColor(1, 1, 1) else f.info:SetTextColor(faint[1], faint[2], faint[3]) end
@@ -2115,7 +2136,7 @@ end
 -- The button says how many are on, 「更多篩選（2）」, and is gold; 清除 clears
 -- them. The list is made once with the page (no frames later, no timer); it
 -- closes on a click outside or ESC like every drop-down (Core escRegister).
-UI.MORE_FILTER_TEXT = "更多篩選"
+UI.MORE_FILTER_TEXT = N_("更多篩選")
 UI.MORE_FILTER_ROW = 32
 UI.MORE_FILTER_W = 200
 UI.MORE_FILTER_ROWS = 4 -- GF-053-A: more with the key items (buildAmuletFilter; GF-065-A: 4 rows per key item, then the hint)
@@ -2132,7 +2153,7 @@ function UI.moreFilterCount()
 end
 function UI.moreFilterText()
     local n = UI.moreFilterCount()
-    return n > 0 and (UI.MORE_FILTER_TEXT .. "（" .. n .. "）") or UI.MORE_FILTER_TEXT
+    return n > 0 and Lf("%s（%d）", L(UI.MORE_FILTER_TEXT), n) or L(UI.MORE_FILTER_TEXT)
 end
 function UI.refreshMoreFilter()
     local b = UI.moreFilterButton
@@ -2145,8 +2166,8 @@ function UI.refreshMoreFilter()
     return text
 end
 function UI.buildMoreFilter(f, x, Y)
-    local w = ns.labelWidth(UI.MORE_FILTER_TEXT .. "（5）") + 20 + ns.Framework.DROP_ARROW -- text at 10, the arrow and 6 px on the right
-    local b = ns.Theme.button(f, UI.MORE_FILTER_TEXT, w, ns.BUTTON_H)
+    local w = ns.labelWidth(Lf("%s（%d）", L(UI.MORE_FILTER_TEXT), 5)) + 20 + ns.Framework.DROP_ARROW -- text at 10, the arrow and 6 px on the right
+    local b = ns.Theme.button(f, L(UI.MORE_FILTER_TEXT), w, ns.BUTTON_H)
     b:SetPoint("TOPLEFT", f, "TOPLEFT", x, Y)
     b.gfWidth = w
     ns.dropArrow(b)
@@ -2162,26 +2183,26 @@ function UI.buildMoreFilter(f, x, Y)
     b:HookScript("OnHide", function() menu:Hide() end)
     local RX, R = 8, UI.MORE_FILTER_ROW
     local function rowY(i) return -6 - (i - 1) * R end
-    UI.onlineCheck = ns.checkBox(menu, "在線", RX, rowY(1),
+    UI.onlineCheck = ns.checkBox(menu, N_("在線"), RX, rowY(1),
         function(on) UI.filters.online = on; UI.refreshFor("更多篩選：在線") end)
     -- GF-006-B (R-4.2): 只看接單中 (GF-UI-C: the words are enough).
-    UI.activeCheck = ns.checkBox(menu, "接單中", RX, rowY(2),
+    UI.activeCheck = ns.checkBox(menu, N_("接單中"), RX, rowY(2),
         function(on) UI.filters.active = on; UI.refreshFor("更多篩選：接單中") end)
     -- GF-010-C: 只看有裝工具箱的.
     UI.toolkitCheck = ns.checkBox(menu, UI.TOOLKIT_FILTER, RX, rowY(3),
         function(on) UI.filters.toolkit = on; UI.refreshFor("更多篩選：工具箱") end)
     UI.toolkitCheck:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        GameTooltip:AddLine(UI.TOOLKIT_FILTER_TIP)
-        GameTooltip:AddLine(UI.TOOLKIT_FILTER_NOTE, 0.85, 0.85, 0.85)
+        GameTooltip:AddLine(L(UI.TOOLKIT_FILTER_TIP))
+        GameTooltip:AddLine(L(UI.TOOLKIT_FILTER_NOTE), 0.85, 0.85, 0.85)
         GameTooltip:Show()
     end)
     UI.toolkitCheck:SetScript("OnLeave", function() GameTooltip:Hide() end)
     local ly = rowY(4)
     UI.levelLabel = ns.freeText(menu:CreateFontString(nil, "ARTWORK", ns.FIELD_FONT))
     UI.levelLabel:SetPoint("TOPLEFT", menu, "TOPLEFT", RX + 4, ly - 6)
-    UI.levelLabel:SetText("等級")
-    local bx = RX + 4 + ns.labelWidth("等級") + 8
+    UI.levelLabel:SetText(L("等級"))
+    local bx = RX + 4 + ns.labelWidth(L("等級")) + 8
     UI.levelBox = ns.Theme.editBox(menu)
     UI.levelBox:SetSize(40, ns.BUTTON_H)
     UI.levelBox:SetPoint("TOPLEFT", menu, "TOPLEFT", bx, ly)
@@ -2199,7 +2220,7 @@ function UI.buildMoreFilter(f, x, Y)
     UI.levelBox:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
     UI.levelSuffix = ns.freeText(menu:CreateFontString(nil, "ARTWORK", ns.FIELD_FONT))
     UI.levelSuffix:SetPoint("TOPLEFT", menu, "TOPLEFT", bx + 40 + 8, ly - 6) -- the box border is drawn ~6 px outside it
-    UI.levelSuffix:SetText("以上")
+    UI.levelSuffix:SetText(L("以上"))
     UI.buildAmuletFilter(menu, RX, rowY)
     UI.moreFilterButton = b
     UI.moreFilterMenu = menu
@@ -2216,8 +2237,8 @@ end
 -- is set on 個人頁面. GF-065-A: one group per key item of Attune.GATES, in
 -- its order (its name, three boxes); the hint once, under the last group.
 -- UI.amuletChecks / amuletLabel are the first group's (GF-053-A's names).
-UI.AMULET_FILTER = "龍火護符"
-UI.AMULET_SELF_HINT = "分享自己的狀態：到個人頁面設定"
+UI.AMULET_FILTER = N_("龍火護符")
+UI.AMULET_SELF_HINT = N_("分享自己的狀態：到個人頁面設定")
 function UI.setKeyItemFilter(code, k, on)
     local all = UI.filters.keyItems or {}
     local set = all[code] or {}
@@ -2241,15 +2262,15 @@ function UI.buildAmuletFilter(menu, RX, rowY)
     for _, g in ipairs(At.GATES) do
         local label = ns.freeText(menu:CreateFontString(nil, "ARTWORK", ns.FIELD_FONT))
         label:SetPoint("TOPLEFT", menu, "TOPLEFT", RX + 4, rowY(row) - 6)
-        label:SetText(g.name)
+        label:SetText(L(g.name))
         UI.keyItemLabels[g.code] = label
-        widest = math.max(widest, ns.labelWidth(g.name))
+        widest = math.max(widest, ns.labelWidth(L(g.name)))
         local checks = {}
         for i, k in ipairs(At.SHOWN_ORDER) do
             local code = g.code
             checks[k] = ns.checkBox(menu, At.SHOWN_TEXT[k], RX, rowY(row + i),
                 function(on) UI.setKeyItemFilter(code, k, on) end)
-            widest = math.max(widest, 28 + ns.labelWidth(At.SHOWN_TEXT[k]))
+            widest = math.max(widest, 28 + ns.labelWidth(L(At.SHOWN_TEXT[k])))
         end
         UI.keyItemChecks[g.code] = checks
         row = row + #At.SHOWN_ORDER + 1
@@ -2259,8 +2280,8 @@ function UI.buildAmuletFilter(menu, RX, rowY)
     local rows = row
     UI.amuletHint = ns.freeText(menu:CreateFontString(nil, "ARTWORK", ns.DISABLED_FONT))
     UI.amuletHint:SetPoint("TOPLEFT", menu, "TOPLEFT", RX + 4, rowY(rows) - 6)
-    UI.amuletHint:SetText(UI.AMULET_SELF_HINT)
-    widest = math.max(widest, ns.labelWidth(UI.AMULET_SELF_HINT))
+    UI.amuletHint:SetText(L(UI.AMULET_SELF_HINT))
+    widest = math.max(widest, ns.labelWidth(L(UI.AMULET_SELF_HINT)))
     menu:SetSize(math.max(UI.MORE_FILTER_W, RX + widest + 16), rows * UI.MORE_FILTER_ROW + 12)
     UI.moreFilterRows = rows
     At.onChange(UI.onAttuneChange)
@@ -2316,6 +2337,7 @@ end
 UI.TOOLBAR_Y, UI.HEADER_Y, UI.HEADER_H, UI.LIST_TOP, UI.LIST_BOTTOM = -36, -108, 28, -138, 110
 UI.LIST_ROWS = 12
 UI.CENSUS_Y = -72
+UI.CHOICE_W_EN = 150 -- GF-070-A: the 專業 / 職業 lists in English
 UI.TOOLBAR_GAP = 8
 UI.EMPTY_ICON = 48
 
@@ -2331,7 +2353,7 @@ function UI.drawEmpty(state)
     ns.GameIcons.set(UI.emptyIcon, e.art)
     if UI.emptyIcon.SetDesaturated then UI.emptyIcon:SetDesaturated(e.grey == true) end
     local filtered = state == "noMatch" and UI.anyFilter() -- GF-067-A
-    UI.emptyLabel:SetText(filtered and UI.EMPTY_FILTERED or e.text)
+    UI.emptyLabel:SetText(filtered and L(UI.EMPTY_FILTERED) or e.text)
     if filtered or e.text ~= "" then UI.emptyLabel:Show() else UI.emptyLabel:Hide() end
     if state == "noRoster" then UI.emptyUpdate:Show() else UI.emptyUpdate:Hide() end
     if UI.emptyClear then if filtered then UI.emptyClear:Show() else UI.emptyClear:Hide() end end
@@ -2366,14 +2388,15 @@ local function build(p)
     local function label(text)
         local l = ns.freeText(f:CreateFontString(nil, "ARTWORK", ns.FIELD_FONT))
         l:SetPoint("TOPLEFT", f, "TOPLEFT", x, Y - 6)
+        text = L(text) -- GF-070-A
         l:SetText(text)
         x = x + ns.labelWidth(text) + 2
         return l
     end
     -- GF-UI-C (item 12): text buttons in words only.
-    UI.updateButton = button(f, "更新", nil, nil, x, Y, manualUpdate)
+    UI.updateButton = button(f, N_("更新"), nil, nil, x, Y, manualUpdate)
     after(UI.updateButton.gfWidth)
-    label("搜尋")
+    label(N_("搜尋"))
     searchBox = ns.Theme.editBox(f)
     searchBox:SetSize(120, ns.BUTTON_H)
     searchBox:SetPoint("TOPLEFT", f, "TOPLEFT", x + 4, Y)
@@ -2389,17 +2412,19 @@ local function build(p)
     UI.searchBox = searchBox
     after(124)
     -- GF-UI-C (owner): multi-select lists with check boxes.
-    UI.skillChoice = ns.multiChoiceButton(f, 110, x, Y, UI.professionOptions,
-        function() UI.syncChoiceFilters(); UI.refreshFor("選了專業") end, UI.choiceSummary("全部專業", "專業"))
-    after(110)
-    UI.classChoice = ns.multiChoiceButton(f, 110, x, Y, UI.classOptions,
-        function() UI.syncChoiceFilters(); UI.refreshFor("選了職業") end, UI.choiceSummary("全部職業", "職業"))
-    after(110)
+    -- GF-070-A: wider in English (UI.CHOICE_W_EN), 110 in Chinese as before.
+    local cw = ns.Locale.isEnglish() and UI.CHOICE_W_EN or 110
+    UI.skillChoice = ns.multiChoiceButton(f, cw, x, Y, UI.professionOptions,
+        function() UI.syncChoiceFilters(); UI.refreshFor("選了專業") end, UI.choiceSummary(N_("全部專業"), N_("%d 個專業")))
+    after(cw)
+    UI.classChoice = ns.multiChoiceButton(f, cw, x, Y, UI.classOptions,
+        function() UI.syncChoiceFilters(); UI.refreshFor("選了職業") end, UI.choiceSummary(N_("全部職業"), N_("%d 個職業")))
+    after(cw)
     -- GF-UI-S (owner 2026-11-28): 在線, 接單中, 工具箱 and 等級 __ 以上 in one
     -- drop-down, 更多篩選 (its count when any is on); 清除 still clears them.
     UI.buildMoreFilter(f, x, Y)
     after(UI.moreFilterButton.gfWidth)
-    UI.clearButton = button(f, "清除", nil, nil, x, Y, UI.clearFilters)
+    UI.clearButton = button(f, N_("清除"), nil, nil, x, Y, UI.clearFilters)
     after(UI.clearButton.gfWidth)
     UI.toolbarRight = x
     UI.countIcon = f:CreateTexture(nil, "ARTWORK")
@@ -2448,7 +2473,7 @@ local function build(p)
     UI.emptyLabel = ns.freeText(f:CreateFontString(nil, "ARTWORK", ns.TITLE_FONT))
     UI.emptyLabel:SetPoint("TOP", UI.emptyIcon, "BOTTOM", 0, -10)
     UI.emptyLabel:Hide()
-    UI.emptyUpdate = O.textButton(f, "更新", manualUpdate)
+    UI.emptyUpdate = O.textButton(f, N_("更新"), manualUpdate)
     UI.emptyUpdate:SetPoint("TOP", UI.emptyIcon, "BOTTOM", 0, -10)
     UI.emptyUpdate:Hide()
     UI.emptyClear = O.textButton(f, UI.EMPTY_CLEAR, function() UI.clearFilters() end) -- GF-067-A
@@ -2486,8 +2511,8 @@ local function build(p)
     -- one's right edge where 診斷's was (20 px from the page's right).
     UI.diagLeft = ns.Framework.PANEL_WIDTH - 20 + 10
     -- GF-001-Q, GF-UI-C (owner): 邀請 / 公會, text only (遊戲公會 is gone).
-    UI.inviteButton = O.textButton(f, "邀請", function() G.inviteGuild() end)
-    UI.infoButton = O.textButton(f, "公會", function() UI.openGuildInfo() end)
+    UI.inviteButton = O.textButton(f, N_("邀請"), function() G.inviteGuild() end)
+    UI.infoButton = O.textButton(f, N_("公會"), function() UI.openGuildInfo() end)
     UI.buildCensus(f)
     -- GF-052-A / GF-052-B: 等級統計 and 龍火護符 at the left end of the bottom row.
     if ns.LevelStats then ns.LevelStats.buildRosterButtons(f) end
@@ -2495,7 +2520,7 @@ end
 
 ns.Framework.register({
     id = "roster",
-    title = "公會名冊",
+    title = N_("公會名冊"),
     order = 10,
     create = build,
     -- GF-UI-B: the guild's name in the window title (it left the page).

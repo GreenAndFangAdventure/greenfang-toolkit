@@ -323,6 +323,8 @@ local SECTIONS = {
     { title = "推薦（GF-006-K）", text = function() return ns.Recommend and ns.Recommend.diagText() or "" end },
     { title = "名冊天賦（GF-011）", text = function() return ns.Talents and ns.Talents.diagText() or "" end },
     { title = "版本", text = Diag.versionText },
+    -- GF-070-A: the game's locale code and the toolkit's language.
+    { title = "語言（GF-070-A）", text = function() return ns.Locale.diagText() end },
     -- GF-026-A A2: the theme, how it was chosen, a reload when the colours wait for one.
     { title = "外觀", text = function() return ns.Themes.diagText() end },
     { title = "功能探測（GF-PROBE）", text = function() return ns.Probe and ns.Probe.diagText() or "" end },
@@ -583,7 +585,7 @@ local function create()
     ns.Theme.formPanel(f)
     f:SetPoint("CENTER", 0, 20)
     ns.Widgets.draggable(f) -- GF-067-A: one drag for every window (on the screen, back in place when opened again, nothing saved)
-    if f.TitleText then f.TitleText:SetText(ns.Themes.name() .. "｜同步與診斷") end
+    if f.TitleText then f.TitleText:SetText(ns.Lf("%s｜同步與診斷", ns.Themes.name())) end
     f.state = f:CreateFontString(nil, "ARTWORK", ns.TITLE_FONT)
     f.state:SetPoint("TOPLEFT", f, "TOPLEFT", 20, -36)
     local scroll = ns.createFrame("ScrollFrame", nil, f, "UIPanelScrollFrameTemplate")

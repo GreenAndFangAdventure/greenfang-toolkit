@@ -19,6 +19,11 @@
         the environment variable GF_PRIVATE_TERMS, comma separated. They are
         never written to the report, only counted.
 
+    python scripts/release_checks.py i18n [--strict] [--keys] [--file NAME]
+        The English text check (scripts/i18n_check.py, GF-070-A): Chinese
+        strings not wrapped yet, wrapped ones without English, English lines
+        no code uses, and the English completion per file.
+
 Standard library only; runs on Windows and in GitHub Actions.
 """
 import argparse
@@ -205,7 +210,18 @@ def main():
     ps = sub.add_parser("scan")
     ps.add_argument("--root", default=ROOT)
     ps.add_argument("--report")
+    # GF-070-A: the English text check (scripts/i18n_check.py)
+    pi = sub.add_parser("i18n")
+    pi.add_argument("--strict", action="store_true")
+    pi.add_argument("--keys", action="store_true")
+    pi.add_argument("--file")
     args = ap.parse_args()
+
+    if args.cmd == "i18n":
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import i18n_check
+        problems = i18n_check.report(i18n_check.ADDON, args.file, args.keys, args.strict)
+        return 1 if (args.strict and problems) else 0
 
     if args.cmd == "version":
         tag = args.tag

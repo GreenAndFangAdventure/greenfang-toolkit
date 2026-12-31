@@ -73,13 +73,15 @@ Sync.NOTICE = "工具箱會分享你的等級、職業、專業、配方和所�
 -- GF-026-A A2: the notice in the theme's name; a guild whose data never goes
 -- to a website (not on Config.syncGuilds) is not told it might.
 Sync.NOTICE_WEB = "，並可能由他們上傳到公會網站"
+-- GF-070-A (GF-069-A A-4): two whole sentences with the name as %s, no
+-- more cutting words out of the text (which an English line could not follow).
+-- The same words as NOTICE with and without NOTICE_WEB.
+Sync.NOTICE_FMT = ns.N_("%s會分享你的等級、職業、專業、配方和所在地給公會內有裝工具箱的人，並可能由他們上傳到公會網站。")
+Sync.NOTICE_FMT_LOCAL = ns.N_("%s會分享你的等級、職業、專業、配方和所在地給公會內有裝工具箱的人。")
 function Sync.notice()
-    local text = Sync.NOTICE:gsub("^工具箱", ns.Themes.name())
     local gs = ns.guildState()
-    if gs == "none" or (gs == "guild" and not ns.isSyncGuild(ns.currentGuildName(), ns.realm())) then
-        text = text:gsub(Sync.NOTICE_WEB, "")
-    end
-    return text
+    local web = not (gs == "none" or (gs == "guild" and not ns.isSyncGuild(ns.currentGuildName(), ns.realm())))
+    return ns.Lf(web and Sync.NOTICE_FMT or Sync.NOTICE_FMT_LOCAL, ns.Themes.name())
 end
 Sync.NOTICE_VERSION = 4 -- 0.9.0: always shared and relayed, no switches (D-015)
 Sync.COLOR_ON = { 0.33, 0.85, 0.55 }

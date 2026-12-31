@@ -475,13 +475,13 @@ function W.confirm(text, onYes, onNo)
         ns.escRegister(f, ns.ESC_LEVEL.grid)
         f.text = ns.freeText(f:CreateFontString(nil, "ARTWORK", ns.FIELD_FONT))
         f.text:SetPoint("TOPLEFT", f, "TOPLEFT", 20, -20)
-        f.yes = ns.OrdersUI.textButton(f, "確定", function()
+        f.yes = ns.OrdersUI.textButton(f, ns.N_("確定"), function()
             local fn = f.onYes
             f.onYes, f.onNo = nil, nil
             f:Hide()
             if fn then fn() end
         end, 90)
-        f.no = ns.OrdersUI.textButton(f, "取消", function() f.onYes = nil; f:Hide() end, 90)
+        f.no = ns.OrdersUI.textButton(f, ns.N_("取消"), function() f.onYes = nil; f:Hide() end, 90)
         W.closeButton(f)
         local function closed()
             local fn = f.onNo
@@ -494,9 +494,10 @@ function W.confirm(text, onYes, onNo)
     end
     local f = confirm
     if f:IsShown() and f.onNo then local old = f.onNo; f.onNo = nil; pcall(old) end
-    f.text:SetText(text or "")
+    text = ns.L(text or "") -- GF-070-A
+    f.text:SetText(text)
     f.onYes, f.onNo = onYes, onNo
-    local w = math.max(300, ns.labelWidth(text or "") + 40 + W.CLOSE_SIZE)
+    local w = math.max(300, ns.labelWidth(text) + 40 + W.CLOSE_SIZE)
     f:SetSize(w, 116)
     f.yes:ClearAllPoints(); f.yes:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -20, 16)
     f.no:ClearAllPoints(); f.no:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -20 - 90 - 12, 16)

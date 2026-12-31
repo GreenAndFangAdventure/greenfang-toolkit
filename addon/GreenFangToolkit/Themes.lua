@@ -18,6 +18,10 @@
 --   terms      : GF-026-A3 (owner 2026-12-05): feature names that differ
 --                (directory = 職工名冊, bank = 臨時黑箱, bankShort = 黑箱);
 --                every visible string goes through Themes.tr (below)
+--   nameEN, labelEN, supplyNameEN, termsEN: GF-070-A (D-040 補充 第 3 題): the
+--                same in English. This first English version has one neutral
+--                set for all three themes (the colours still follow the
+--                theme); a theme's own English names go here later.
 --
 -- Choice (plan §5.2): 自動 by the character's guild, else what the player
 -- picked in 事務設定「外觀」; kept per character (settings.modules.theme.
@@ -33,9 +37,13 @@ local Th = {}
 ns.Themes = Th
 
 Th.FAMILY = "爐邊的綠皮箱" -- owner 2026-12-05 (D-026): the toolkit's overall name
+Th.FAMILY_EN = "Hearthside GreenBox" -- owner 2026-12-05 (GF-069-A D-2)
+-- GF-070-A: the English words for the three feature names (Themes.tr in English).
+Th.BASE_TERMS_EN = { directory = "Guild Roster", bank = "Shared Stash", bankShort = "Stash" }
+local NEUTRAL_EN = { directory = "Guild Roster", bank = "Shared Stash", bankShort = "Stash" }
 Th.ORDER = { "greenfang", "hearth", "neutral" }
 Th.AUTO = "auto"
-Th.AUTO_LABEL = "自動"
+Th.AUTO_LABEL = ns.N_("自動")
 
 Th.list = {
     greenfang = {
@@ -45,6 +53,7 @@ Th.list = {
         guilds = ns.Config.themeGuilds.greenfang,
         corner = true,
         terms = { directory = "職工名冊", bank = "臨時黑箱", bankShort = "黑箱" },
+        nameEN = Th.FAMILY_EN, labelEN = "GreenFang", supplyNameEN = "Exchange Board", termsEN = NEUTRAL_EN,
     },
     -- Provisional: the owner and the 爐石 officers set the name, colours and link.
     hearth = {
@@ -54,6 +63,7 @@ Th.list = {
         guilds = ns.Config.themeGuilds.hearth,
         corner = true,
         terms = { directory = "旅團名冊", bank = "臨時庫房", bankShort = "庫房" },
+        nameEN = Th.FAMILY_EN, labelEN = "Hearthstone", supplyNameEN = "Exchange Board", termsEN = NEUTRAL_EN,
         -- From the 爐石 web page; selFill / goldFill and line are guessed from it.
         colors = {
             bg = { "100d0a" }, main = { "100d0a" },
@@ -75,11 +85,16 @@ Th.list = {
         guilds = {},
         corner = false,
         terms = { directory = "公會名冊", bank = "臨時倉庫", bankShort = "倉庫" },
+        nameEN = Th.FAMILY_EN, labelEN = "Neutral", supplyNameEN = "Exchange Board", termsEN = NEUTRAL_EN,
     },
 }
 
-Th.RELOAD_NOTE = "配色要重新載入介面才會全部換好"
-Th.RELOAD_LABEL = "重新載入介面"
+Th.RELOAD_NOTE = ns.N_("配色要重新載入介面才會全部換好")
+Th.RELOAD_LABEL = ns.N_("重新載入介面")
+
+-- GF-070-A: English (Locale.lua decides once, at ADDON_LOADED).
+local function english() return ns.Locale ~= nil and ns.Locale.isEnglish() end
+Th.english = english
 
 ---------------------------------------------------------------------------
 -- Choice
@@ -132,11 +147,26 @@ end
 function Th.current() return Th.list[Th.currentId()] end
 
 -- Live text.
-function Th.name() return Th.current().name end
-function Th.supplyName() return Th.current().supplyName end
+function Th.name()
+    local t = Th.current()
+    if english() then return t.nameEN or Th.FAMILY_EN end
+    return t.name
+end
+function Th.supplyName()
+    local t = Th.current()
+    if english() then return t.supplyNameEN or t.supplyName end
+    return t.supplyName
+end
+-- A theme's button word in 個人設定「外觀」.
+function Th.label(id)
+    local t = Th.list[id]
+    if not t then return id == Th.AUTO and ns.L(Th.AUTO_LABEL) or tostring(id) end
+    if english() then return t.labelEN or t.label end
+    return t.label
+end
 function Th.prefix()
     local t = Th.current()
-    return "|cff" .. t.prefixColor .. "[" .. t.name .. "]|r "
+    return "|cff" .. t.prefixColor .. "[" .. Th.name() .. "]|r "
 end
 function Th.report()
     local r = Th.current().report
@@ -145,7 +175,8 @@ end
 -- The version corner: 「爐邊的綠皮箱 v0.16.47」 for the guild themes; the neutral
 -- theme's title already says 爐邊的綠皮箱, so only the version there.
 function Th.cornerText(version)
-    if Th.current().corner then return Th.FAMILY .. " " .. version end
+    -- (English: every theme's title already says Hearthside GreenBox)
+    if Th.current().corner and not english() then return Th.FAMILY .. " " .. version end
     return version
 end
 -- The command help: /gftk and the current theme's alias.
@@ -229,16 +260,25 @@ Th.TERM_ORDER = { "bank", "directory", "bankShort" }
 Th.BASE_TERMS = { directory = "職工名冊", bank = "臨時黑箱", bankShort = "黑箱" }
 
 function Th.term(key)
+    if english() then
+        local t = Th.current().termsEN or Th.BASE_TERMS_EN
+        return t[key] or Th.BASE_TERMS_EN[key]
+    end
     local t = Th.current().terms or Th.BASE_TERMS
     return t[key] or Th.BASE_TERMS[key]
 end
 
 -- Put the theme's words into a text written with the 綠皮 words.
+-- GF-070-A: in English the text is translated first (L), then this puts the
+-- theme's English words (termsEN) in place of the base English ones; with
+-- one neutral English set today that changes nothing. Chinese: as before.
 function Th.tr(text, id)
     if type(text) ~= "string" then return text end
-    local terms = (Th.list[id or Th.currentId()] or {}).terms or Th.BASE_TERMS
+    local t = Th.list[id or Th.currentId()] or {}
+    local base, terms = Th.BASE_TERMS, t.terms or Th.BASE_TERMS
+    if english() then base, terms = Th.BASE_TERMS_EN, t.termsEN or Th.BASE_TERMS_EN end
     for _, key in ipairs(Th.TERM_ORDER) do
-        local from, to = Th.BASE_TERMS[key], terms[key] or Th.BASE_TERMS[key]
+        local from, to = base[key], terms[key] or base[key]
         if from ~= to and text:find(from, 1, true) then
             local out, i = {}, 1
             while true do
@@ -292,26 +332,30 @@ function Th.register(t, keys)
         collect(t, nil, 0)
     end
 end
+-- GF-070-A: translate first, then the theme's words (L is the text itself in Chinese).
+local function L(s) return ns.L and ns.L(s) or s end
 local function applyTerms(id)
-    for _, r in ipairs(Th.registered) do r.t[r.k] = Th.tr(r.orig, id) end
+    for _, r in ipairs(Th.registered) do r.t[r.k] = Th.tr(L(r.orig), id) end
     local F = ns.Framework
-    if F and F.NAMES then F.NAMES.entry.directory = Th.tr(Th.BASE_TERMS.directory, id) end
+    if F and F.NAMES then F.NAMES.entry.directory = Th.tr(L(Th.BASE_TERMS.directory), id) end
     local def = F and F.get and F.get("bank")
     if def then
-        def.title, def.subTitle, def.short = Th.tr("臨時黑箱", id), Th.tr("臨時黑箱", id), Th.tr("黑箱", id)
+        def.title, def.subTitle, def.short = Th.tr(L("臨時黑箱"), id), Th.tr(L("臨時黑箱"), id), Th.tr(L("黑箱"), id)
     end
 end
 
 local function applyText(t, id)
     applyTerms(id)
+    local name = english() and (t.supplyNameEN or t.supplyName) or t.supplyName
     local F = ns.Framework
-    if F and F.NAMES then F.NAMES.page.supply = t.supplyName end
+    if F and F.NAMES then F.NAMES.page.supply = name end
     local def = F and F.get and F.get("supply")
-    if def then def.title = t.supplyName end
+    if def then def.title = name end
     local RL = ns.RecipeLink
-    if RL and RL.TEXT then
-        RL.TEXT.tip = "到" .. t.supplyName .. "徵求這張圖紙（不會自動送出）"
-        RL.TEXT.off = "手動刊登已關閉（在" .. t.supplyName .. "打開「手動刊登」）"
+    if RL and RL.TEXT and ns.Lf then
+        -- GF-070-A: one sentence with %s each (was put together around the name)
+        RL.TEXT.tip = ns.Lf("到%s徵求這張圖紙（不會自動送出）", name)
+        RL.TEXT.off = ns.Lf("手動刊登已關閉（在%s打開「手動刊登」）", name)
     end
 end
 
@@ -362,8 +406,8 @@ end
 
 -- The 外觀 buttons, in order: 自動, 綠皮, 爐石, 中性.
 function Th.choices()
-    local out = { { id = Th.AUTO, label = Th.AUTO_LABEL } }
-    for _, id in ipairs(Th.ORDER) do out[#out + 1] = { id = id, label = Th.list[id].label } end
+    local out = { { id = Th.AUTO, label = Th.label(Th.AUTO) } }
+    for _, id in ipairs(Th.ORDER) do out[#out + 1] = { id = id, label = Th.label(id) } end
     return out
 end
 

@@ -51,12 +51,17 @@ function ns.onCombatEnd()
 end
 
 local str = ns.str
+-- GF-070-A: the toolkit's language (Locale.lua); the Chinese text is the key.
+local L, Lf, N_ = ns.L, ns.Lf, ns.N_
 
 local F = {}
 ns.Framework = F
 
 F.WINDOW_NAME = "GreenFangToolkit_MainWindow"
 F.NAV_WIDTH = 160
+-- GF-070-A (GF-069-A B-4): English names are about twice as wide; the module
+-- list is this wide in English (set when the window is built), Chinese 160.
+F.NAV_WIDTH_EN = 196
 -- GF-002-E (owner: 「請調整大一點」): wider and taller, so the names fit on the rows.
 F.PANEL_WIDTH, F.PANEL_HEIGHT = 1100, 680 -- GF-002-F: 36 px rows
 -- GF-UI-E: the sub-tab row above every page. The page keeps its own 680 px
@@ -80,16 +85,16 @@ F.ENTRIES = { "profile", "directory", "crafting", "logistics", "adventure", "han
 F.SETTINGS_ENTRY = "settings"
 F.NAMES = {
     entry = {
-        profile = "職工檔案", directory = "職工名冊", crafting = "委託業務",
-        logistics = "物資調度", adventure = "冒險業務", handbook = "冒險指南",
-        settings = "事務設定",
+        profile = N_("職工檔案"), directory = N_("職工名冊"), crafting = N_("委託業務"),
+        logistics = N_("物資調度"), adventure = N_("冒險業務"), handbook = N_("冒險指南"),
+        settings = N_("事務設定"),
     },
     -- Sub-tab names of the pages there are today (spec §3 建議子頁).
     page = {
-        character = "角色資料", roster = "在籍職工", recipes = "工匠配方", orders = "製作委託",
-        adventure = "業務大廳", sleepingbag = "睡袋指南", supply = "調貨所", -- GF-026-A3: the theme's name (Themes.lua) replaces it -- GF-UI-K: the owner's name, now only on the tab (the title says 物資調度)
+        character = N_("角色資料"), roster = N_("在籍職工"), recipes = N_("工匠配方"), orders = N_("製作委託"),
+        adventure = N_("業務大廳"), sleepingbag = N_("睡袋指南"), supply = N_("調貨所"), -- GF-026-A3: the theme's name (Themes.lua) replaces it -- GF-UI-K: the owner's name, now only on the tab (the title says 物資調度)
     },
-    settingsTip = "同步與診斷",
+    settingsTip = N_("同步與診斷"),
 }
 ns.NAMES = F.NAMES
 
@@ -183,17 +188,18 @@ function F.entryOf(def)
     return "page:" .. def.id
 end
 
+-- GF-070-A: the names in the toolkit's language (L gives the text itself in Chinese).
 function F.entryName(key)
-    if F.NAMES.entry[key] then return F.NAMES.entry[key] end
+    if F.NAMES.entry[key] then return L(F.NAMES.entry[key]) end
     local id = type(key) == "string" and key:match("^page:(.+)$")
     local def = id and byId[id]
-    if def then return def.short or F.SHORT_TITLE[def.id] or def.title end
+    if def then return L(def.short or F.SHORT_TITLE[def.id] or def.title) end
     return tostring(key or "")
 end
 
 function F.pageTitle(def)
     if not def then return "" end
-    return def.subTitle or F.NAMES.page[def.id] or def.short or def.title
+    return L(def.subTitle or F.NAMES.page[def.id] or def.short or def.title)
 end
 
 local function subOrder(def) return def.subOrder or def.order end
@@ -280,6 +286,8 @@ local function createWindow()
     if window then return window end
     -- GF-026-A A2: the theme's colours go in before anything is built.
     if ns.Themes then pcall(ns.Themes.refresh) end
+    -- GF-070-A: the wider module list in English (before anything is placed by it).
+    if ns.Locale and ns.Locale.isEnglish() then F.NAV_WIDTH = F.NAV_WIDTH_EN end
     -- GF-UI-D: the theme's window (dark panel, 1 px line, gold title, the X).
     local f = ns.Theme.window(F.WINDOW_NAME, UIParent, F.NAV_WIDTH + F.PANEL_WIDTH + 10, F.PANEL_HEIGHT + F.SUBTAB_H, true) -- GF-UI-V3: main, no sub-window look
     if ns.Theme.C.main then ns.Theme.color(f.gfOpaque, ns.Theme.C.main) end -- GF-UI-G: the main window, more opaque
@@ -324,23 +332,24 @@ end
 -- GF-UI-B (GF-UI-A §2.1 item 3, §2.2 item 3): two-character names in the
 -- module list; the window title keeps the full name, or what the module
 -- puts there (def.windowTitle(), e.g. the roster's guild name).
-F.SHORT_TITLE = { roster = "名冊", recipes = "配方", orders = "訂單", adventure = "冒險",
-    sleepingbag = "睡袋", character = "角色" }
+F.SHORT_TITLE = { roster = N_("名冊"), recipes = N_("配方"), orders = N_("訂單"), adventure = N_("冒險"),
+    sleepingbag = N_("睡袋"), character = N_("角色") }
 function F.shortTitle(def)
-    return def and (F.SHORT_TITLE[def.id] or def.short or def.title) or ""
+    return def and L(F.SHORT_TITLE[def.id] or def.short or def.title) or ""
 end
 -- GF-UI-K (spec v2.0 §3): 「綠皮冒險工具箱｜<主入口名>」 on every page (the
 -- sub-tab names the page); what a module adds (def.windowTitle(), the roster's
 -- guild name) follows after one more ｜. GF-026-A A2: the theme's name.
 function F.toolkitName() return ns.Themes and ns.Themes.name() or "爐邊的綠皮箱" end
+-- GF-070-A: 「｜」 between the parts; " | " in English (no full-width signs there).
 function F.windowTitle(def)
     if not def then return F.toolkitName() end
     local text = F.entryName(F.entryOf(def))
     if type(def.windowTitle) == "function" then
         local ok, t = pcall(def.windowTitle)
-        if ok and type(t) == "string" and t ~= "" then text = text .. "｜" .. t end
+        if ok and type(t) == "string" and t ~= "" then text = text .. L("｜") .. t end
     end
-    return F.toolkitName() .. "｜" .. text
+    return F.toolkitName() .. L("｜") .. text
 end
 local function setTitle(def)
     if window and window.TitleText then window.TitleText:SetText(F.windowTitle(def)) end
@@ -423,6 +432,12 @@ local function navButton(parent)
     ns.leftText(b, 8 + F.NAV_ICON + 8)
     return b
 end
+-- GF-070-A: an entry name that does not fit takes a smaller font (English only).
+function F.navTextRoom() return F.NAV_WIDTH - 24 - (8 + F.NAV_ICON + 8) - 6 end
+local function fitNav(b)
+    local fs = b.GetFontString and b:GetFontString()
+    if fs and ns.Locale then ns.Locale.fit(fs, F.navTextRoom()) end
+end
 
 -- The bottom button: 事務設定. Its pages when a module registered entry =
 -- "settings"; until then it opens the 同步與診斷 window (Diag.lua).
@@ -431,7 +446,8 @@ local function settingsButton()
     local b = navButton(window.nav)
     b:SetPoint("BOTTOMLEFT", window.nav, "BOTTOMLEFT", 5, 8)
     b.entryKey = F.SETTINGS_ENTRY
-    b:SetText(F.NAMES.entry.settings)
+    b:SetText(L(F.NAMES.entry.settings))
+    fitNav(b)
     setNavIcon(b, F.SETTINGS_ENTRY)
     b:SetScript("OnClick", function()
         local def = F.entryPage(F.SETTINGS_ENTRY)
@@ -440,7 +456,7 @@ local function settingsButton()
     end)
     b:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        GameTooltip:AddLine(F.NAMES.settingsTip)
+        GameTooltip:AddLine(L(F.NAMES.settingsTip))
         GameTooltip:Show()
     end)
     b:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -480,14 +496,14 @@ F.GFSYNC_TIP = {
 }
 F.GFSYNC_SEEN_NOTE = "這只表示這台電腦裝過會寫網站訂單的 GF Sync，不代表它現在正在執行。"
 F.GFSYNC_CHECK = "GF Sync 有沒有在上傳，請看工作列右下角的 GF Sync 圖示。"
-F.GFSYNC_CLICK = "點一下打開「同步與診斷」"
+F.GFSYNC_CLICK = N_("點一下打開「同步與診斷」")
 -- GF-UI-S (owner 2026-11-28): the version takes the sync status colour (the
 -- 「診斷」 buttons had it); the tooltip says what the colour means.
 F.SYNC_COLOR_TIP = {
-    on = "版本號是綠色：同步資料正常記錄中，下線後會上傳到公會網站。",
-    off = "版本號是灰色：同步資料還沒準備好（剛登入或沒有公會時會這樣）。",
+    on = N_("版本號是綠色：同步資料正常記錄中，下線後會上傳到公會網站。"),
+    off = N_("版本號是灰色：同步資料還沒準備好（剛登入或沒有公會時會這樣）。"),
     -- GF-026-A3: a guild not on the sync list never uploads.
-    nosite = "這個公會沒有連網站，不會上傳；公會內的分享照常。",
+    nosite = N_("這個公會沒有連網站，不會上傳；公會內的分享照常。"),
 }
 function F.syncColorKey()
     if ns.guildState() == "guild" and not ns.isSyncGuild(ns.currentGuildName(), ns.realm()) then return "nosite" end
@@ -591,10 +607,10 @@ local function showInfoTip(self)
         for _, line in ipairs(F.gfSyncTip(self.sig)) do GameTooltip:AddLine(line, c[1], c[2], c[3], true) end
     end
     local tc = ns.Theme.C.sub
-    GameTooltip:AddLine(F.SYNC_COLOR_TIP[F.syncColorKey()], tc[1], tc[2], tc[3], true)
+    GameTooltip:AddLine(L(F.SYNC_COLOR_TIP[F.syncColorKey()]), tc[1], tc[2], tc[3], true)
     -- (no GF Sync words here: GF-UI-L-2 keeps them in 同步與診斷)
-    if ns.Sync and ns.Sync.pending then GameTooltip:AddLine("待上傳 " .. ns.Sync.pending() .. " 筆", tc[1], tc[2], tc[3], true) end
-    GameTooltip:AddLine(F.GFSYNC_CLICK)
+    if ns.Sync and ns.Sync.pending then GameTooltip:AddLine(ns.Ln("待上傳 %d 筆", ns.Sync.pending()), tc[1], tc[2], tc[3], true) end
+    GameTooltip:AddLine(L(F.GFSYNC_CLICK))
     GameTooltip:Show()
 end
 
@@ -742,6 +758,7 @@ local function rebuildNav()
         local chosen = e.key == open
         local def = chosen and byId[currentId] or F.entryPage(e.key)
         b:SetText(e.name)
+        fitNav(b)
         setNavIcon(b, e.key:find("^page:") and "page" or e.key)
         local id = def and def.id
         b:SetScript("OnClick", function() F.select(id) end)
@@ -1173,6 +1190,15 @@ function ns.menuFrame(owner)
     return menu
 end
 
+-- GF-070-A: a choice button's text in the toolkit's language; in English a
+-- smaller font when it does not fit left of the arrow (Chinese: as before).
+local function setChoiceText(b, w, text)
+    b:SetText(L(text))
+    local fs = b.GetFontString and b:GetFontString()
+    if fs and ns.Locale.isEnglish() then ns.Locale.fit(fs, w - F.DROP_ARROW - 12) end
+end
+F.setChoiceText = setChoiceText
+
 -- A button that shows the chosen option; a click opens a list below it.
 -- options() returns { { value = v, text = "..." }, ... }; the first one is
 -- "all" (value nil). onChoose(value) is called after a pick. options() is
@@ -1204,11 +1230,11 @@ function ns.choiceButton(parent, w, x, y, options, onChoose, allText, label)
     ns.dropArrow(b)
     function b.choose(value)
         b.value = value
-        b:SetText(b.textFor(value))
+        setChoiceText(b, w, b.textFor(value))
         closeMenu()
         onChoose(value)
     end
-    function b.refreshText() b:SetText(b.textFor(b.value)) end
+    function b.refreshText() setChoiceText(b, w, b.textFor(b.value)) end
     b:SetScript("OnClick", function()
         if menu:IsShown() then closeMenu(); return end
         closeMenu()
@@ -1225,7 +1251,7 @@ function ns.choiceButton(parent, w, x, y, options, onChoose, allText, label)
                 ns.menuHover(item) -- GF-UI-V
                 menu.items[i] = item
             end
-            item:SetText(o.text)
+            item:SetText(L(o.text))
             ns.leftText(item)
             local value = o.value
             item:SetScript("OnClick", function() b.choose(value) end)
@@ -1247,6 +1273,7 @@ function ns.checkBox(parent, text, x, y, onChange)
     c:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y)
     c.label = ns.freeText(parent:CreateFontString(nil, "ARTWORK", ns.LABEL_FONT))
     c.label:SetPoint("LEFT", c, "RIGHT", 0, 0)
+    text = L(text) -- GF-070-A
     c.label:SetText(text)
     -- GF-UI-Y: its words take the click too (the box's hit area reaches over
     -- them, as the game's own option check boxes do).
@@ -1286,7 +1313,7 @@ function ns.showMenu(owner, items)
     end
     -- GF-002-E: the larger font; as wide as the longest item.
     local w = 200
-    for _, item in ipairs(items) do w = math.max(w, ns.labelWidth(item.text) + 24) end
+    for _, item in ipairs(items) do w = math.max(w, ns.labelWidth(L(item.text)) + 24) end
     for i, item in ipairs(items) do
         local b = popup.items[i]
         if not b then
@@ -1298,7 +1325,7 @@ function ns.showMenu(owner, items)
             popup.items[i] = b
         end
         b:SetSize(w - 8, 28)
-        b:SetText(item.text)
+        b:SetText(L(item.text))
         ns.leftText(b)
         -- GF-UI-C: a header line (e.g. the member's current rank): gold, not clickable.
         b.header = item.header == true
@@ -1396,7 +1423,7 @@ function ns.multiChoiceButton(parent, w, x, y, options, onChange, summary)
         return n
     end
     ns.dropArrow(b)
-    function b.refreshText() b:SetText(summary(b)) end
+    function b.refreshText() setChoiceText(b, w, summary(b)) end
     local function changed()
         -- Everything ticked is the same as "everything" (nil), so options
         -- added later (a new profession) are included.
@@ -1448,7 +1475,7 @@ function ns.multiChoiceButton(parent, w, x, y, options, onChange, summary)
 
     function b.drawItems()
         local list = b.currentOptions()
-        local entries = { { text = "全選", on = b.allOn(), fn = b.toggleAll }, { text = "全不選", fn = b.selectNone } }
+        local entries = { { text = L("全選"), on = b.allOn(), fn = b.toggleAll }, { text = L("全不選"), fn = b.selectNone } }
         -- GF-UI-C: every name starts at one x (after the box, and after the icon column when any option has one).
         local anyIcon = false
         for _, o in ipairs(list) do if o.icon then anyIcon = true end end
@@ -1461,7 +1488,7 @@ function ns.multiChoiceButton(parent, w, x, y, options, onChange, summary)
         for i, e in ipairs(entries) do
             local it = item(i)
             it.value = list[i - 2] and list[i - 2].value or nil
-            it.label:SetText(e.text)
+            it.label:SetText(L(e.text))
             it.label:ClearAllPoints()
             local hasIcon = e.icon and ns.Icons.set(it.icon, e.icon)
             if hasIcon then it.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93); it.icon:Show() else it.icon:Hide() end

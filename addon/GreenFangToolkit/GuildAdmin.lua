@@ -15,6 +15,7 @@
 
 local _, ns = ...
 local str = ns.str
+local L, Lf, N_ = ns.L, ns.Lf, ns.N_ -- GF-070-A
 
 local G = {}
 ns.GuildAdmin = G
@@ -226,11 +227,11 @@ local function dialogs()
     if type(StaticPopupDialogs) ~= "table" then return false end
     if not StaticPopupDialogs[G.POPUP.confirm] then
         StaticPopupDialogs[G.POPUP.confirm] = {
-            text = "%s", button1 = "確定", button2 = "取消", timeout = 0, whileDead = true, hideOnEscape = true,
+            text = "%s", button1 = L("確定"), button2 = L("取消"), timeout = 0, whileDead = true, hideOnEscape = true,
             OnAccept = function(_, data) if data and data.run then data.run() end end,
         }
         StaticPopupDialogs[G.POPUP.edit] = {
-            text = "%s", button1 = "確定", button2 = "取消", hasEditBox = true, maxLetters = 31,
+            text = "%s", button1 = L("確定"), button2 = L("取消"), hasEditBox = true, maxLetters = 31,
             timeout = 0, whileDead = true, hideOnEscape = true,
             OnShow = function(self, data)
                 local box = self.editBox or self.EditBox
@@ -274,15 +275,15 @@ end
 -- GF-019-B (D-022): promoting asks first too (as demoting and removing).
 function G.promote(m)
     if not G.allowed(m, "promote") then return false end
-    return G.confirm("把 " .. ns.shortName(m.name) .. " 升一階？", function() GuildPromote(m.name); afterChange() end) ~= nil
+    return G.confirm(Lf("把 %s 升一階？", ns.shortName(m.name)), function() GuildPromote(m.name); afterChange() end) ~= nil
 end
 function G.demote(m)
     if not G.allowed(m, "demote") then return false end
-    return G.confirm("把 " .. ns.shortName(m.name) .. " 降一階？", function() GuildDemote(m.name); afterChange() end) ~= nil
+    return G.confirm(Lf("把 %s 降一階？", ns.shortName(m.name)), function() GuildDemote(m.name); afterChange() end) ~= nil
 end
 function G.remove(m)
     if not G.allowed(m, "remove") then return false end
-    return G.confirm("把 " .. ns.shortName(m.name) .. " 踢出公會？", function() GuildUninvite(m.name); afterChange() end) ~= nil
+    return G.confirm(Lf("把 %s 踢出公會？", ns.shortName(m.name)), function() GuildUninvite(m.name); afterChange() end) ~= nil
 end
 -- GF-FIX-E (review M-26): the roster index of name at this moment. The
 -- cached index is checked against the live roster (GetGuildRosterInfo(index)
@@ -321,26 +322,26 @@ G.writeNote = writeNote
 function G.editPublicNote(m)
     if not G.allowed(m, "publicNote") then return false end
     local note = G.notes(m.name)
-    return G.edit(ns.shortName(m.name) .. " 的公會註記", note, 31, function(text)
+    return G.edit(Lf("%s 的公會註記", ns.shortName(m.name)), note, 31, function(text)
         writeNote(m, GuildRosterSetPublicNote, "公會註記", text)
     end) ~= nil
 end
 function G.editOfficerNote(m)
     if not G.allowed(m, "officerNote") then return false end
     local _, officer = G.notes(m.name)
-    return G.edit(ns.shortName(m.name) .. " 的幹部註記", officer or "", 31, function(text)
+    return G.edit(Lf("%s 的幹部註記", ns.shortName(m.name)), officer or "", 31, function(text)
         writeNote(m, GuildRosterSetOfficerNote, "幹部註記", text)
     end) ~= nil
 end
 function G.inviteGuild()
     if not G.can("invite") then return false end
-    return G.edit("邀請入會：角色名字", "", 48, function(name)
+    return G.edit(L("邀請入會：角色名字"), "", 48, function(name)
         if name ~= "" then GuildInvite(name) end
     end) ~= nil
 end
 function G.editMOTD()
     if not G.can("motd") then return false end
-    return G.edit("今日訊息", G.motd(), 128, function(text) GuildSetMOTD(text); afterChange() end) ~= nil
+    return G.edit(L("今日訊息"), G.motd(), 128, function(text) GuildSetMOTD(text); afterChange() end) ~= nil
 end
 -- GF-UI-C (owner: the info is long): a large multi-line editor on the
 -- roster page (UI.openInfoEditor); the one-line game box only as a fallback.
@@ -354,7 +355,7 @@ end
 function G.editInfo()
     if not G.can("info") then return false end
     if ns.UI and ns.UI.openInfoEditor then return ns.UI.openInfoEditor() ~= nil end
-    return G.edit("公會資訊", G.infoText(), G.INFO_MAX, function(text) G.saveInfo(text) end) ~= nil
+    return G.edit(L("公會資訊"), G.infoText(), G.INFO_MAX, function(text) G.saveInfo(text) end) ~= nil
 end
 function G.motd() return str((ns.call(GetGuildRosterMOTD))) end
 function G.infoText() return str((ns.call(GetGuildInfoText))) end
@@ -371,14 +372,14 @@ end
 -- GF-UI-C (owner): bar = true are the everyday ones under the list (密語,
 -- 組隊, 查看); the officer tools are only in the right-click menu.
 G.ACTIONS = {
-    { key = "whisper", text = "密語", bar = true, icon = "Interface\\Icons\\INV_Letter_15", ok = function() return G.canWhisper() end, fn = G.whisper },
-    { key = "group", text = "組隊", bar = true, icon = "Interface\\Icons\\INV_Misc_GroupNeedMore", ok = function(m) return G.canInviteGroup() and not isSelf(m) end, fn = G.inviteGroup },
-    { key = "inspect", text = "查看", bar = true, icon = "Interface\\Icons\\INV_Misc_Spyglass_02", ok = function(m) return G.canInspect(m) end, fn = G.inspect },
-    { key = "promote", text = "升階", icon = "Interface\\Buttons\\UI-PlusButton-Up", ok = function(m) return G.allowed(m, "promote") end, fn = G.promote },
-    { key = "demote", text = "降階", icon = "Interface\\Buttons\\UI-MinusButton-Up", ok = function(m) return G.allowed(m, "demote") end, fn = G.demote },
-    { key = "publicNote", text = "公會註記", icon = "Interface\\Icons\\INV_Misc_Note_01", ok = function(m) return G.allowed(m, "publicNote") end, fn = G.editPublicNote },
-    { key = "officerNote", text = "幹部註記", icon = "Interface\\Icons\\INV_Misc_Note_02", ok = function(m) return G.allowed(m, "officerNote") end, fn = G.editOfficerNote },
-    { key = "remove", text = "踢出公會", icon = "Interface\\RaidFrame\\ReadyCheck-NotReady", ok = function(m) return G.allowed(m, "remove") end, fn = G.remove },
+    { key = "whisper", text = N_("密語"), bar = true, icon = "Interface\\Icons\\INV_Letter_15", ok = function() return G.canWhisper() end, fn = G.whisper },
+    { key = "group", text = N_("組隊"), bar = true, icon = "Interface\\Icons\\INV_Misc_GroupNeedMore", ok = function(m) return G.canInviteGroup() and not isSelf(m) end, fn = G.inviteGroup },
+    { key = "inspect", text = N_("查看"), bar = true, icon = "Interface\\Icons\\INV_Misc_Spyglass_02", ok = function(m) return G.canInspect(m) end, fn = G.inspect },
+    { key = "promote", text = N_("升階"), icon = "Interface\\Buttons\\UI-PlusButton-Up", ok = function(m) return G.allowed(m, "promote") end, fn = G.promote },
+    { key = "demote", text = N_("降階"), icon = "Interface\\Buttons\\UI-MinusButton-Up", ok = function(m) return G.allowed(m, "demote") end, fn = G.demote },
+    { key = "publicNote", text = N_("公會註記"), icon = "Interface\\Icons\\INV_Misc_Note_01", ok = function(m) return G.allowed(m, "publicNote") end, fn = G.editPublicNote },
+    { key = "officerNote", text = N_("幹部註記"), icon = "Interface\\Icons\\INV_Misc_Note_02", ok = function(m) return G.allowed(m, "officerNote") end, fn = G.editOfficerNote },
+    { key = "remove", text = N_("踢出公會"), icon = "Interface\\RaidFrame\\ReadyCheck-NotReady", ok = function(m) return G.allowed(m, "remove") end, fn = G.remove },
 }
 function G.actionsFor(m, barOnly)
     local out = {}
@@ -389,12 +390,13 @@ function G.actionsFor(m, barOnly)
     return out
 end
 function G.barActions(m) return G.actionsFor(m, true) end
+ns.Locale.register(G.ACTIONS, "text") -- GF-070-A: the words in English (nothing in Chinese)
 
 -- GF-UI-C: the menu text. 升階 / 降階 name the rank they lead to ("升階 ＞ 2 幹部").
 function G.actionText(a, m)
     local r = G.rankOf(m)
-    if a.key == "promote" and r then return a.text .. " ＞ " .. G.rankLabel(r - 1) end
-    if a.key == "demote" and r then return a.text .. " ＞ " .. G.rankLabel(r + 1) end
+    if a.key == "promote" and r then return Lf("%s ＞ %s", a.text, G.rankLabel(r - 1)) end
+    if a.key == "demote" and r then return Lf("%s ＞ %s", a.text, G.rankLabel(r + 1)) end
     return a.text
 end
 
@@ -403,7 +405,7 @@ end
 function G.menuItems(m)
     local items = {}
     local r = G.rankOf(m)
-    if r then items[#items + 1] = { text = "會階 " .. G.rankLabel(r, m and m.guildRank), header = true } end
+    if r then items[#items + 1] = { text = Lf("會階 %s", G.rankLabel(r, m and m.guildRank)), header = true } end
     for _, a in ipairs(G.actionsFor(m)) do
         items[#items + 1] = { text = G.actionText(a, m), key = a.key, fn = function() a.fn(m) end }
     end

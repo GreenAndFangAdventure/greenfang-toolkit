@@ -65,7 +65,9 @@ RW.STALE_DAYS = 30
 RW.ADD_KEEP = 86400 -- a ticket ended this long ago: its adds are not sent any more
 RW.version = 0
 
-RW.WEEKDAY = { [0] = "日", "一", "二", "三", "四", "五", "六" }
+-- GF-070-A: from the one shared table (Locale.WEEKDAY_ZH, 1 = Sunday); here 0 = Sunday.
+RW.WEEKDAY = {}
+for i, w in ipairs(ns.Locale.WEEKDAY_ZH) do RW.WEEKDAY[i - 1] = w end
 RW.ROLE_NAME = { t = "坦", h = "補", d = "輸出" }
 
 local stats = { saves = 0, marks = 0, rejected = 0, ignored = 0, builds = 0, chosen = 0, denied = 0, adds = 0 }

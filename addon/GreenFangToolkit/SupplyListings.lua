@@ -63,15 +63,10 @@ L.UNMARKED = "未標示"
 local termsByKey, termsByCode = {}, {}
 for _, t in ipairs(L.TERMS) do termsByKey[t.key] = t; termsByCode[t.code] = t end
 L.termsByKey = termsByKey
--- 「1金 20銀 5銅」 (zero parts left out; 0 = 「0銅」).
+-- 「1金 20銀 5銅」 (zero parts left out; 0 = 「0銅」); GF-070-A: the shared
+-- Locale.money, "1g 20s 5c" in English.
 function L.priceText(copper)
-    copper = math.floor(tonumber(copper) or 0)
-    local g, s, c = math.floor(copper / 10000), math.floor(copper / 100) % 100, copper % 100
-    local out = {}
-    if g > 0 then out[#out + 1] = g .. "金" end
-    if s > 0 then out[#out + 1] = s .. "銀" end
-    if c > 0 or #out == 0 then out[#out + 1] = c .. "銅" end
-    return table.concat(out, " ")
+    return ns.Locale.money(copper)
 end
 -- The terms as text: long 「每個 1金 20銀」 / short 「1金20銀」; 面議, 免費, 交換; 未標示.
 function L.termsText(terms, price, short)

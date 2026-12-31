@@ -568,13 +568,14 @@ function R.stats(guid)
     return out
 end
 
-R.TEXT = { label = "推薦", none = "還沒有成交紀錄", optOut = "不參加評價", stats = "成交 %d 單（%d 人）｜推薦 %d",
-    neg = "｜不推薦 %d" } -- GF-035-G: added only when there is one
+local N_ = ns.N_ -- GF-070-A: shown with L() in the roster and the personnel file (the diag stays Chinese)
+R.TEXT = { label = N_("推薦"), none = N_("還沒有成交紀錄"), optOut = N_("不參加評價"), stats = N_("成交 %d 單（%d 人）｜推薦 %d"),
+    neg = N_("｜不推薦 %d") } -- GF-035-G: added only when there is one
 -- The line for counts st (R.stats or R.crossStats), or nil when no deal is counted.
 function R.lineOf(st)
     if not (st and st.deals > 0) then return nil end
-    local s = string.format(R.TEXT.stats, st.deals, st.people, st.recs)
-    if (st.negs or 0) > 0 then s = s .. string.format(R.TEXT.neg, st.negs) end
+    local s = ns.Lf(R.TEXT.stats, st.deals, st.people, st.recs)
+    if (st.negs or 0) > 0 then s = s .. ns.Lf(R.TEXT.neg, st.negs) end
     return s
 end
 -- One line for tooltips and the card, or nil when there is nothing to say
@@ -582,14 +583,14 @@ end
 function R.statText(guid)
     local st = R.stats(guid)
     if st.deals > 0 then return R.lineOf(st) end
-    if st.optedOut then return R.TEXT.optOut end
+    if st.optedOut then return ns.L(R.TEXT.optOut) end
     return nil
 end
 
 -- The own 職工檔案 line.
 function R.mineText()
-    if not R.participating() then return R.TEXT.optOut end
-    return R.statText(ns.selfGUID()) or R.TEXT.none
+    if not R.participating() then return ns.L(R.TEXT.optOut) end
+    return R.statText(ns.selfGUID()) or ns.L(R.TEXT.none)
 end
 
 ---------------------------------------------------------------------------

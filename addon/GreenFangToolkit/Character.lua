@@ -11,6 +11,7 @@
 local _, ns = ...
 local str = ns.str
 local Icons = ns.Icons
+local L, Lf, N_ = ns.L, ns.Lf, ns.N_ -- GF-070-A: the toolkit's language
 
 local Character = {}
 ns.Character = Character
@@ -24,7 +25,7 @@ Character.RECIPE_GAP, Character.RECIPE_W = 10, 120 -- GF-UI-K: bar 46..426, text
 
 -- "151 / 225", or just the current value when the maximum is unknown.
 function Character.skillText(p)
-    if type(p.rank) ~= "number" then return "未知" end
+    if type(p.rank) ~= "number" then return L("未知") end
     if type(p.max) == "number" and p.max > 0 then return string.format("%d / %d", p.rank, p.max) end
     return tostring(p.rank)
 end
@@ -41,14 +42,14 @@ function Character.recipeText(prof)
     if not (id and ns.Recipes and ns.Recipes.CRAFTS[id]) then return "" end
     local r = ns.Recipes.of(ns.Data.player().guid, id)
     if not r then return "" end
-    return string.format("配方 %d 個", #r.ids)
+    return ns.Ln("配方 %d 個", #r.ids)
 end
 
 function Character.locationText()
     local loc = ns.Data.location()
-    if not loc then return "所在地：目前無法取得" end
-    local text = loc.subZone and (loc.zone .. "，" .. loc.subZone) or loc.zone
-    return "所在地：" .. text
+    if not loc then return L("所在地：目前無法取得") end
+    local text = loc.subZone and Lf("%s，%s", loc.zone, loc.subZone) or loc.zone
+    return Lf("所在地：%s", text)
 end
 
 local function newProfRow(i)
@@ -91,18 +92,18 @@ function Character.refresh()
     local p = ns.Sync.player()
     local color = Icons.classColor(p.classToken)
     Character.drawPortrait(p.classToken)
-    nameLine:SetText(str(p.name) ~= "" and p.name or "未知角色")
+    nameLine:SetText(str(p.name) ~= "" and p.name or L("未知角色"))
     nameLine:SetTextColor(color[1], color[2], color[3])
-    infoLine:SetText(string.format("等級 %s　%s　%s",
+    infoLine:SetText(Lf("等級 %s　%s　%s",
         p.level and tostring(p.level) or "?", str(p.race), str(p.class)))
     if p.guild then
-        guildLine:SetText(string.format("公會：%s　會階：%s", p.guild, str(p.guildRank) ~= "" and p.guildRank or "未知"))
+        guildLine:SetText(Lf("公會：%s　會階：%s", p.guild, str(p.guildRank) ~= "" and p.guildRank or L("未知")))
     else
-        guildLine:SetText("公會：無")
+        guildLine:SetText(L("公會：無"))
     end
     locationLine:SetText(Character.locationText())
     local profs = ns.Professions.ordered((ns.Data.ownProfessionsDetailed()))
-    emptyLine:SetText(#profs == 0 and "還沒有學專業技能。" or "")
+    emptyLine:SetText(#profs == 0 and L("還沒有學專業技能。") or "")
     for i = 1, math.min(#profs, MAX_ROWS) do
         local prof = profs[i]
         local row = profRows[i] or newProfRow(i)
@@ -121,7 +122,7 @@ function Character.refresh()
             row.valueOnly:SetText("")
         else
             row.bar:Hide()
-            row.valueOnly:SetText("技能點：" .. Character.skillText(prof))
+            row.valueOnly:SetText(Lf("技能點：%s", Character.skillText(prof)))
         end
         row.recipes:SetText(Character.recipeText(prof))
         row:Show()
@@ -197,16 +198,16 @@ local function build(p)
     locationLine:SetJustifyH("LEFT")
     profTitle = p:CreateFontString(nil, "ARTWORK", ns.Theme.FONT.header) -- GF-UI-D: a gold section header
     profTitle:SetPoint("TOPLEFT", p, "TOPLEFT", 22, -152)
-    profTitle:SetText("專業技能")
+    profTitle:SetText(L("專業技能"))
     emptyLine = p:CreateFontString(nil, "ARTWORK", ns.LABEL_FONT)
     emptyLine:SetPoint("TOPLEFT", p, "TOPLEFT", 22, -176)
     -- GF-010 (§5.1 專業資歷與接單設定): the recipe page and 我的服務, reused.
-    Character.recipesButton = ns.OrdersUI.textButton(p, "配方", function()
+    Character.recipesButton = ns.OrdersUI.textButton(p, N_("配方"), function()
         local guid = ns.Data.player().guid
         if guid and ns.Recipes and ns.Recipes.show then ns.Recipes.show(guid) end
     end)
     Character.recipesButton:SetPoint("TOPLEFT", p, "TOPLEFT", 140, -146)
-    Character.servicesButton = ns.OrdersUI.textButton(p, "我的服務", function() ns.OrdersUI.openServices() end)
+    Character.servicesButton = ns.OrdersUI.textButton(p, N_("我的服務"), function() ns.OrdersUI.openServices() end)
     Character.servicesButton:SetPoint("LEFT", Character.recipesButton, "RIGHT", 10, 0)
     if ns.ProfileUI then ns.ProfileUI.build(p) end
     -- The buttons live on UIParent: hide them with the page (out of combat;
@@ -232,7 +233,7 @@ end
 
 ns.Framework.register({
     id = "character",
-    title = "職工檔案",
+    title = N_("職工檔案"),
     order = 15,
     create = build,
     show = Character.refresh,

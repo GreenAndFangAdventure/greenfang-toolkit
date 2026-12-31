@@ -20,15 +20,17 @@ ns.LevelStats = LS
 LS.WINDOW_NAME = "GreenFangToolkit_LevelStats"
 LS.W, LS.ROW_H, LS.TOP = 440, 30, -84
 LS.COL = { band = 16, n = 200, online = 310 }
-LS.TITLE = "等級統計"
-LS.BUTTON_TEXT = "等級統計"
-LS.NOTE = "算的是角色數，分身也各算一個。點一列，名冊只看那個等級。"
-LS.ALTS_NOTE = "其中 %d 個是雙方都在工具箱確認過的分身；沒確認的分不出來。"
-LS.NO_ROSTER = "名冊還沒載入，先到公會名冊按「更新」。"
-LS.UNKNOWN = "等級不明"
-LS.TOTAL = "合計"
-LS.FILTER_TEXT = "只看等級 %s"
-LS.CANCEL = "取消"
+LS.TITLE = ns.N_("等級統計")
+LS.BUTTON_TEXT = ns.N_("等級統計")
+LS.NOTE = ns.N_("算的是角色數，分身也各算一個。點一列，名冊只看那個等級。")
+LS.ALTS_NOTE = ns.N_("其中 %d 個是雙方都在工具箱確認過的分身；沒確認的分不出來。")
+LS.NO_ROSTER = ns.N_("名冊還沒載入，先到公會名冊按「更新」。")
+LS.UNKNOWN = ns.N_("等級不明")
+LS.TOTAL = ns.N_("合計")
+LS.FILTER_TEXT = ns.N_("只看等級 %s")
+LS.CANCEL = ns.N_("取消")
+-- GF-070-A: in English at Locale.init (nothing changes in Chinese).
+ns.Locale.register(LS, { "TITLE", "BUTTON_TEXT", "NOTE", "ALTS_NOTE", "NO_ROSTER", "UNKNOWN", "TOTAL", "FILTER_TEXT", "CANCEL" })
 
 ---------------------------------------------------------------------------
 -- Counting (pure)
@@ -43,7 +45,7 @@ function LS.bands(max)
     local hi = max - 1
     while hi >= 1 do
         local lo = math.max(1, math.floor(hi / 10) * 10)
-        out[#out + 1] = { lo = lo, hi = hi, text = lo == hi and tostring(lo) or (lo .. "～" .. hi) }
+        out[#out + 1] = { lo = lo, hi = hi, text = lo == hi and tostring(lo) or ns.Lf("%d～%d", lo, hi) }
         hi = lo - 1
     end
     return out
@@ -176,7 +178,7 @@ function LS.refreshIndicator()
         c.filter:SetText(""); c.filter:Hide(); c.cancel:Hide()
         return
     end
-    c.filter:SetText(string.format(LS.FILTER_TEXT, LS.bandText(b)))
+    c.filter:SetText(ns.Lf(LS.FILTER_TEXT, LS.bandText(b)))
     c.filter:Show()
     c.cancel:ClearAllPoints()
     c.cancel:SetPoint("BOTTOMLEFT", c.page, "BOTTOMLEFT", c.filterX + ns.labelWidth(c.filter:GetText()) + 8, ns.UI.BOTTOM_Y or 12)
@@ -216,7 +218,7 @@ local function build()
         text(f, ns.FIELD_FONT, 20 + C.n, LS.TOP, 90, "RIGHT"),
         text(f, ns.FIELD_FONT, 20 + C.online, LS.TOP, 90, "RIGHT"),
     }
-    f.heads[1]:SetText("等級"); f.heads[2]:SetText("角色"); f.heads[3]:SetText("在線")
+    f.heads[1]:SetText(ns.L("等級")); f.heads[2]:SetText(ns.L("角色")); f.heads[3]:SetText(ns.L("在線"))
     for i = 1, NROWS do
         local r = CreateFrame("Button", nil, f)
         r:SetSize(W, LS.ROW_H)
@@ -237,9 +239,9 @@ local function build()
     end
     f.alts = text(f, ns.DISABLED_FONT, 20, LS.TOP - 28 - NROWS * LS.ROW_H - 6, W)
     f.none = text(f, ns.LABEL_FONT, 20, LS.TOP - 40, W)
-    f.clear = ns.OrdersUI.textButton(f, "取消篩選", function() LS.setBand(nil) end)
+    f.clear = ns.OrdersUI.textButton(f, ns.N_("取消篩選"), function() LS.setBand(nil) end)
     f.clear:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 20, 16)
-    f.close = ns.OrdersUI.textButton(f, "關閉", function() f:Hide() end, 96)
+    f.close = ns.OrdersUI.textButton(f, ns.N_("關閉"), function() f:Hide() end, 96)
     f.close:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -20, 16)
     f:Hide()
     c.win = f
@@ -261,7 +263,7 @@ local function fill(r, b, isTotal)
     local shown = LS.band()
     local on = not isTotal and sameBand(shown, b)
     r.band_ = (not isTotal) and b or nil
-    r.band:SetText((isTotal and LS.TOTAL or LS.bandText(b)) .. (on and "（名冊只看這些）" or ""))
+    r.band:SetText((isTotal and LS.TOTAL or LS.bandText(b)) .. (on and ns.L("（名冊只看這些）") or ""))
     r.n:SetText(tostring(b.n))
     r.online:SetText(tostring(b.online))
     local col = (isTotal or on) and "gold" or (b.n == 0 and "disabled" or "white")
@@ -295,7 +297,7 @@ function LS.redraw()
     i = i + 1
     if c.rows[i] then fill(c.rows[i], n.total, true) end
     for j = i + 1, #c.rows do c.rows[j]:Hide() end
-    f.alts:SetText((n.alts and n.alts > 0) and string.format(LS.ALTS_NOTE, n.alts) or "")
+    f.alts:SetText((n.alts and n.alts > 0) and ns.Lf(LS.ALTS_NOTE, n.alts) or "")
     if LS.band() then f.clear:Show() else f.clear:Hide() end
 end
 

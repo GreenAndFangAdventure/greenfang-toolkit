@@ -132,7 +132,9 @@ def main():
     manifest = {
         "schema": MANIFEST_SCHEMA,
         "addon": ADDON,
-        "displayName": toc.get("Title", ADDON),
+        # GF-070-A: Title is English since the TOC got Title-zhTW; the manifest
+        # keeps the Chinese name it always had (docs/contracts/addon-manifest.md).
+        "displayName": toc.get("Title-zhTW") or toc.get("Title", ADDON),
         "version": version,
         "tag": tag,
         "channel": channel,
