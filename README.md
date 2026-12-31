@@ -66,6 +66,10 @@ python tests/addon/run_lupa.py
 - 本機試建：`python scripts/build_release.py --out dist`
 - 發布前的外洩掃描：`python scripts/release_checks.py scan`
 
+## 特別感謝
+
+[一顆講話的爐石](https://www.youtube.com/@the-talking-hearthstone)、爐石群組夥伴與所有綠皮同仁。
+
 ## 授權
 
 MIT，見 [LICENSE](LICENSE)。外掛只引用遊戲內建的圖示和材質，沒有附帶任何圖檔或字型。
