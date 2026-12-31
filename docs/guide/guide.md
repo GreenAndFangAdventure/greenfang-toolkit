@@ -71,3 +71,7 @@
 1. 打開「事務設定」，把「同步與診斷」整頁截圖，再截一張出問題的畫面。
 2. 加一句話：你做了什麼、本來以為會怎樣、結果怎樣。
 3. 本公會職工貼到 Discord 的 [🔧 綠皮工具箱維修所｜問題回報](https://discord.com/channels/1291774352815030293/1577175905892180031)；其他使用者請到 [GitHub Issues](https://github.com/GreenAndFangAdventure/greenfang-toolkit/issues) 或 CurseForge 專案頁留言。
+
+## 特別感謝 {#thanks}
+
+一顆講話的爐石、爐石群組夥伴與所有綠皮同仁。
