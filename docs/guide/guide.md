@@ -74,4 +74,4 @@
 
 ## 特別感謝 {#thanks}
 
-一顆講話的爐石、爐石群組夥伴與所有綠皮同仁。
+[一顆講話的爐石](https://www.youtube.com/@the-talking-hearthstone)、爐石群組夥伴與所有綠皮同仁。
