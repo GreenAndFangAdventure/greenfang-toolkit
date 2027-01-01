@@ -521,7 +521,7 @@ return function(T)
         for _, id in ipairs({ "barrow", "hyjal", "onyxia" }) do Data.remove(id) end
         for _, d in ipairs(Data.DUNGEONS) do
             -- GF-002-K: the WoW Forever lines have no icon (the key is drawn).
-            ok(d.category == "dungeon" and d.size == 5 and (d.icon or d.forever) and d.min and d.max, "every line: " .. d.id)
+            ok(d.category == "dungeon" and (d.size == 5 or d.id == "ubrs") and (d.icon or d.forever) and d.min and d.max, "every line: " .. d.id)
             ok(ns.GameIcons.ART["dungeon_" .. d.id] or d.forever, "art for " .. d.id)
         end
         ok(not Data.has("raid"), "no raid yet")

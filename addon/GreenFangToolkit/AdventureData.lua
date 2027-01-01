@@ -8,7 +8,9 @@
 -- GF-002-I (R-17.14 - R-17.16): the list drives everything (the picker, the
 -- row art, the instance check, the default roles): a new dungeon or raid is
 -- one more line here. category = "dungeon" | "raid"; size = the group size
--- (5 / 10 / 20 / 40); icon = the group finder art LFGIcon-<icon> (GameIcons
+-- (5 / 10 / 20 / 40), which gives the roles a new ticket starts with
+-- (SIZE_ROLES); cap = the most people the leader may set (default: size);
+-- icon = the group finder art LFGIcon-<icon> (GameIcons
 -- adds a fallback). The 團本 tab appears once a "raid" line exists.
 
 local _, ns = ...
@@ -77,10 +79,17 @@ Data.DUNGEONS = {
         art = 7963734, artPath = LS .. "Expansion0\\Main\\loadscreen_alcazprison_7963734" },
     { id = "st", short = "神廟", name = "沉沒的神廟", min = 50, max = 56, instance = 109, icon = "SunkenTemple" },
     { id = "brd", short = "黑石深", name = "黑石深淵", min = 52, max = 60, instance = 230, icon = "BlackrockDepths" },
-    { id = "lbrs", short = "黑石下", name = "黑石塔下層", min = 55, max = 60, instance = 229, icon = "BlackrockSpire" },
+    -- GF-071-A (owner 2027-01-01 「照建議改」): the client's data tables of 1.60.1
+    -- (wago.tools, build 1.60.1.71619): Map 229 MaxPlayers 10, MapDifficulty 1 and
+    -- 201 both 10; GroupFinderActivity 812 (黑下) 5, 837 (黑上) 10. 黑下 starts at 5
+    -- (1 1 3) and the leader may raise it to 10; 黑上 is 10 (2 3 5). Both stay
+    -- dungeons. Whether the server changes it: not checked; not verified in game.
+    { id = "lbrs", short = "黑石下", name = "黑石塔下層", min = 55, max = 60, instance = 229, icon = "BlackrockSpire",
+        cap = 10 },
     { id = "blackmaw", short = "黑喉", name = "黑喉要塞", min = 55, max = 60, instance = 2974, forever = true,
         art = 7963784, artPath = LS .. "Expansion0\\Main\\loadscreen_blackmawhold_7963784" },
-    { id = "ubrs", short = "黑石上", name = "黑石塔上層", min = 58, max = 60, instance = 229, icon = "BlackrockSpire" },
+    { id = "ubrs", short = "黑石上", name = "黑石塔上層", min = 58, max = 60, instance = 229, icon = "BlackrockSpire",
+        size = 10 },
     { id = "dme", short = "厄運東", name = "厄運之槌：東", min = 55, max = 60, instance = 429, icon = "DireMaul" },
     { id = "dmw", short = "厄運西", name = "厄運之槌：西", min = 57, max = 60, instance = 429, icon = "DireMaul" },
     { id = "dmn", short = "厄運北", name = "厄運之槌：北", min = 57, max = 60, instance = 429, icon = "DireMaul" },
@@ -111,6 +120,7 @@ function Data.rebuild()
     for i, d in ipairs(Data.DUNGEONS) do
         d.category = d.category or "dungeon"
         d.size = d.size or (d.category == "raid" and 40 or 5)
+        d.cap = math.max(tonumber(d.cap) or 0, d.size) -- GF-071-A: never below size
         d.order = i
         Data.byId[d.id] = d
     end
@@ -187,6 +197,9 @@ function Data.defaultRoles(id)
     return { t = r.t, h = r.h, d = r.d }
 end
 function Data.size(id) local d = Data.byId[id]; return d and d.size or 5 end
+-- GF-071-A: the most people a ticket for this destination may have (the ＋ stops
+-- there); the same as size except where a line says more (黑石塔下層: 5, up to 10).
+function Data.cap(id) local d = Data.byId[id]; return d and (d.cap or d.size) or 5 end
 -- GF-028-B (P1-2): the slot length (hours) a new ticket for this destination starts with, or nil.
 function Data.hours(id) local d = Data.byId[id]; return d and d.hours or nil end
 function Data.category(id) local d = Data.byId[id]; return d and d.category or "dungeon" end
