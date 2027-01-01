@@ -5360,6 +5360,7 @@ assert(loadfile(ROOT .. "/tests/addon/gf067a_tests.lua"))()({ test = test, eq = 
 assert(loadfile(ROOT .. "/tests/addon/gf063b_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow, ADDON_DIR = ADDON_DIR }) -- GF-063-B: 調貨看板存放地點篩選
 assert(loadfile(ROOT .. "/tests/addon/gf070a_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow, ADDON_DIR = ADDON_DIR }) -- GF-070-A: 英文版第一版（機制、主視窗、名冊、個人頁）
 assert(loadfile(ROOT .. "/tests/addon/gf071a_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow, ADDON_DIR = ADDON_DIR }) -- GF-071-A: 黑石塔上下層人數
+assert(loadfile(ROOT .. "/tests/addon/gf072a_tests.lua"))()({ test = test, eq = eq, ok = ok, wow = wow, ADDON_DIR = ADDON_DIR }) -- GF-072-A: 介面第一批
 
 -- GF-043-A: every test starts from the globals as they are here. A test that
 -- sets a global (WorldMapFrame, a named frame, a stub API) no longer leaves it

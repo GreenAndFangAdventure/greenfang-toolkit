@@ -145,4 +145,14 @@ ns.Locale.add("roster", {
     ["不參加評價"] = "Not taking part in ratings",
     ["成交 %d 單（%d 人）｜推薦 %d"] = "%d deals (%d people) | %d recommended",
     ["｜不推薦 %d"] = " | %d not recommended",
+
+    -- GF-072-A: the one roster picker and role icons (RosterPick.lua, KeyItemsUI.lua)
+    ["定位"] = "Role",
+    ["坦"] = "Tank",
+    ["補"] = "Healer",
+    ["主要定位：%s"] = "Main role: %s",
+    ["可支援：%s"] = "Can also: %s",
+    ["搜尋名字"] = "Search names",
+    ["找不到這個名字"] = "No one by that name",
+    ["%d／%d 頁（%d 人）"] = "Page %d/%d (%d people)",
 })

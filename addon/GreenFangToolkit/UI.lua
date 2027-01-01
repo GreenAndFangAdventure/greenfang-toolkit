@@ -1991,10 +1991,11 @@ function UI.openInfoEditor()
         scroll:SetScrollChild(box)
         f.box, f.scroll = box, scroll
         f.save = O.textButton(f, N_("儲存"), function() UI.saveInfoEditor() end, 96)
-        f.save:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -24, 18)
         -- 取消: back to the info window (only one popup is open at a time).
         f.cancel = O.textButton(f, N_("取消"), function() f:Hide(); UI.openGuildInfo() end, 96)
-        f.cancel:SetPoint("RIGHT", f.save, "LEFT", -10, 0)
+        -- GF-072-A (D-041 rule 1): the main button left, 取消 on the right (as the game's boxes).
+        f.cancel:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -24, 18)
+        f.save:SetPoint("RIGHT", f.cancel, "LEFT", -10, 0)
         f:Hide()
         UI.infoEditor = f
     end

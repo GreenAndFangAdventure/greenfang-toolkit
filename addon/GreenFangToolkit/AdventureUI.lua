@@ -2935,7 +2935,8 @@ local function layoutTicket(f, lines, extra)
     f.rowY[9] = y
     at(f.lfgCheck, X, y - 1)
     if f.xgCheck then at(f.xgCheck, X + UI.XG_CHECK_X, y - 1) end -- GF-035-D
-    at(f.go, f.width - 24 - f.go.gfWidth, y)
+    at(f.cancel, f.width - 24 - f.cancel.gfWidth, y)
+    at(f.go, f.width - 24 - f.cancel.gfWidth - 10 - f.go.gfWidth, y)
     local h = -y + ns.BUTTON_H + 20
     f:SetHeight(h)
     UI.fitScreen(f, f.width, h) -- GF-014-03: many slots + the editor at 768 high
@@ -3074,7 +3075,8 @@ function UI.openTicket(v, mode)
         f.destName:SetWidth(UI.DEST_NAME_W)
         if f.destName.SetWordWrap then f.destName:SetWordWrap(false) end
         f.destName:SetJustifyH("LEFT")
-        local dText, qText = tex("dungeon", 18) .. " 地城", tex("quest", 18) .. " 任務"
+        -- GF-072-A (D-041 補充): 「副本」: one way in to both tabs (地城／團本), not 地城 alone.
+        local dText, qText = tex("dungeon", 18) .. " 副本", tex("quest", 18) .. " 任務"
         local bw = math.max(ns.labelWidth(dText), ns.labelWidth(qText)) + 28
         f.dest = O.textButton(f, dText, function(self) UI.pickDestination(self) end, nil, bw)
         f.destQuest = O.textButton(f, qText, function(self) if not self.disabled then UI.pickQuests(self) end end, nil, bw)
@@ -3150,6 +3152,8 @@ function UI.openTicket(v, mode)
         end)
         f.xgCheck:Hide(); f.xgCheck.label:Hide()
         f.go = O.textButton(f, tex("yes", 20) .. " 開單", function() UI.submitTicket() end, 120)
+        -- GF-072-A (D-041 rule 1): a 取消 on the right (as the X / ESC: nothing saved), the main button left of it.
+        f.cancel = O.textButton(f, "取消", function() f:Hide() end, 80)
         f.result = ns.freeText(f:CreateFontString(nil, "ARTWORK", ns.LABEL_FONT))
         f.result:SetPoint("RIGHT", f.go, "LEFT", -12, 0)
         if f.result.SetTextColor then f.result:SetTextColor(1, 0.4, 0.4) end
@@ -3181,6 +3185,10 @@ UI.GRID_COLUMNS, UI.GRID_CELL_W, UI.GRID_CELL_H = 8, 100, 124
 -- GF-002-I (R-17.15): 地城 / 團本 tabs (團本 only once raid data exists), 適合我 / 全部,
 -- sorted by my level; the cells scroll (3 rows show at a time).
 UI.GRID_ROWS, UI.GRID_TOP = 3, 96
+-- GF-072-A (D-041 補充; owner at level 40-something met an empty 團本 tab): a
+-- tab with nothing under 適合我 says so in the grid.
+UI.GRID_EMPTY = { raid = "你的等級還沒有適合的團本，按「全部」可以看到全部",
+    dungeon = "你的等級還沒有適合的地城，按「全部」可以看到全部" }
 local grid
 
 -- The destinations the grid shows now (tests): the tab, the filter, my level.
@@ -3226,6 +3234,9 @@ function UI.dungeonGrid(owner, onClick, isOn, onQuest, returnTo, showLfg)
         grid.content:SetSize(C * W, H)
         grid.scroll:SetScrollChild(grid.content)
         grid.buttons = {}
+        grid.empty = ns.freeText(grid:CreateFontString(nil, "ARTWORK", ns.LABEL_FONT))
+        grid.empty:SetPoint("TOPLEFT", grid, "TOPLEFT", 24, -UI.GRID_TOP - 16)
+        grid.empty:Hide()
         local function texts(b, name)
             b.label = ns.freeText(b:CreateFontString(nil, "ARTWORK", ns.LABEL_FONT))
             b.label:SetPoint("TOP", b, "BOTTOM", 0, -4)
@@ -3325,6 +3336,8 @@ function UI.dungeonGrid(owner, onClick, isOn, onQuest, returnTo, showLfg)
             end
             grid.shown = list
             grid.content:SetHeight(math.max(1, math.ceil(#list / C)) * H + 8)
+            local emptyText = #list == 0 and grid.filter == "fit" and UI.GRID_EMPTY[grid.tab] or nil
+            if emptyText then grid.empty:SetText(emptyText); grid.empty:Show() else grid.empty:SetText(""); grid.empty:Hide() end
         end
         grid.tab, grid.filter = "dungeon", "fit"
         grid:Hide()
@@ -3635,7 +3648,8 @@ function UI.questPicker(owner, opts)
         qpicker.heads, qpicker.rows, qpicker.zoneRows, qpicker.wholes = {}, {}, {}, {}
         qpicker.done = O.textButton(qpicker, tex("yes", 18) .. " 完成", function() qpicker:Hide() end, 96)
         -- GF-UI-V: the one way to take every pick out at once (left of 完成).
-        qpicker.clear = O.textButton(qpicker, tex("cancel", 18) .. " 清除", function()
+        -- GF-072-A: "cancel" was no key here (drew nothing); the same mark as the other 清除.
+        qpicker.clear = O.textButton(qpicker, tex("no", 18) .. " 清除", function()
             if qpicker.opts.onClear and qpicker.opts.hasPicks and qpicker.opts.hasPicks() then
                 qpicker.opts.onClear(); qpicker.page = 1; qpicker.draw()
             end
@@ -4048,7 +4062,7 @@ function UI.drawWorker()
 end
 local drawWorker = function() UI.drawWorker() end
 
-UI.WORKER_FIELDS = { "地城", "任務", "職責", "副職責", "時段" }
+UI.WORKER_FIELDS = { "副本", "任務", "職責", "副職責", "時段" } -- GF-072-A: 副本 (as the ticket form)
 function UI.openWorker(mode)
     wdraft = (mode ~= "reopen" and UI.takeDraft("worker", UI.workerDraftKey(mode))) or UI.newWorkerDraft(mode) -- GF-014-03
     wdraft.draftMode = mode
@@ -4065,9 +4079,9 @@ function UI.openWorker(mode)
         local X = O.controlX(UI.WORKER_FIELDS)
         f.controlX, f.top, f.width = X, -48, 740
         local field = O.fieldLabel
-        f.dungeonField = field(f, "地城", FX, f.top - 8)
+        f.dungeonField = field(f, "副本", FX, f.top - 8)
         f.chips = {}
-        f.addDungeon = O.textButton(f, "＋地城", function(self) UI.pickWorkerDungeons(self) end)
+        f.addDungeon = O.textButton(f, "＋副本", function(self) UI.pickWorkerDungeons(self) end)
         f.questField = field(f, "任務", FX, 0)
         f.quests = O.textButton(f, "選擇任務", function(self) UI.pickWorkerQuests(self) end)
         f.autoAdd = iconButton(f, ns.ICON, "elite", "團體／精英任務", function() UI.toggleAutoAdd() end, "自動")
@@ -4098,7 +4112,10 @@ function UI.openWorker(mode)
         f.remove = iconButton(f, ns.ICON, "no", "移除", function() A().removeWorker(); f:Hide(); UI.refresh() end, "移除")
         f.remove:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", FX, 18)
         f.save = O.textButton(f, tex("yes", 20) .. " 登記", function() UI.saveWorker() end, 120)
-        f.save:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -24, 18)
+        -- GF-072-A (D-041 rule 1): a 取消 on the right (as the X / ESC: nothing saved), the main button left of it.
+        f.cancel = O.textButton(f, "取消", function() f:Hide() end, 80)
+        f.cancel:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -24, 18)
+        f.save:SetPoint("RIGHT", f.cancel, "LEFT", -10, 0)
         f:Hide()
         wpopup = f
     end
@@ -5231,39 +5248,36 @@ function UI.openInvite(v)
         f.nameWhy = label(); f.nameWhy:SetPoint("LEFT", f.nameTell, "RIGHT", 10, 0); f.nameWhy:SetWidth(180)
         f.name:SetScript("OnTextChanged", function() f.drawName() end)
         f.name:SetScript("OnEnterPressed", function(self) self:ClearFocus(); UI.invitePerson(f.v, self:GetText()) end)
-        -- 公會名冊.
+        -- 公會名冊. GF-072-A (D-041 rule 9): the one roster picker (RosterPick):
+        -- search, class colours, role icons; 邀請 or 撤回 on each row as before.
         f.rosterHead = label(ns.FIELD_FONT); f.rosterHead:SetPoint("TOPLEFT", f, "TOPLEFT", 16, -196)
         f.rosterHead:SetText("公會名冊"); f.rosterHead:SetTextColor(1, 0.82, 0)
-        f.search = T.editBox(f, 200, 28)
-        f.search:SetPoint("TOPLEFT", f, "TOPLEFT", 110, -190)
-        f.search:SetScript("OnTextChanged", function() f.page = 1; f.drawRoster() end)
-        f.searchHint = label(); f.searchHint:SetPoint("LEFT", f.search, "RIGHT", 8, 0); f.searchHint:SetText("搜尋名字")
-        f.rows = {}
-        for i = 1, UI.INVITE_ROWS do
-            local r = CreateFrame("Frame", nil, f)
-            r:SetSize(UI.INVITE_W - 32, UI.INVITE_ROW_H)
-            r:SetPoint("TOPLEFT", f, "TOPLEFT", 16, -226 - (i - 1) * UI.INVITE_ROW_H)
-            r.bg = r:CreateTexture(nil, "BACKGROUND"); r.bg:SetAllPoints()
-            T.stripe(r.bg, i)
-            r.name = r:CreateFontString(nil, "ARTWORK", ns.LABEL_FONT)
-            r.name:SetPoint("LEFT", r, "LEFT", 6, 0); r.name:SetWidth(170); r.name:SetJustifyH("LEFT"); r.name:SetWordWrap(false)
-            r.note = r:CreateFontString(nil, "ARTWORK", ns.LABEL_FONT)
-            r.note:SetPoint("LEFT", r, "LEFT", 180, 0); r.note:SetWidth(320); r.note:SetJustifyH("LEFT"); r.note:SetWordWrap(false)
-            r.go = O.textButton(r, "", function(self)
-                if self.mode == "uninvite" then UI.uninvite(f.v, self.a) else UI.invitePerson(f.v, { a = self.a }) end
-            end, 90, 90)
-            r.go:SetPoint("RIGHT", r, "RIGHT", -4, 0)
-            f.rows[i] = r
+        f.roster = ns.RosterPick.panel(f, { x = 110, y = -190, width = UI.INVITE_W - 32, rows = UI.INVITE_ROWS,
+            rowH = UI.INVITE_ROW_H, noteX = 200,
+            entries = function(q) return UI.inviteRoster(f.v, q) end,
+            note = function(x)
+                local c = A().inviteCheck(f.v, { a = x.a })
+                return (x.m.online and "在線" or "離線") .. "，" .. UI.inviteNote(f.v, c)
+                    .. ((not c.can and c.why ~= "invited" and c.why ~= "already") and ("，" .. (A().INVITE_WHY[c.why] or "")) or "")
+            end,
+            button = function(x)
+                local c = A().inviteCheck(f.v, { a = x.a })
+                if c.why == "invited" then return tex("no", 18) .. " 撤回", true, "uninvite" end
+                return tex("invite", 18) .. " 邀請", c.can or false, "invite"
+            end,
+            onButton = function(x, b)
+                if b.mode == "uninvite" then UI.uninvite(f.v, x.a) else UI.invitePerson(f.v, { a = x.a }) end
+            end,
+            onDraw = function(list, p) f.list, f.page, f.pages = list, p.page, p.pages end })
+        -- The rows start under the search line, at the left edge (as before).
+        for i, r in ipairs(f.roster.rows) do
+            r:ClearAllPoints(); r:SetPoint("TOPLEFT", f, "TOPLEFT", 16, -226 - (i - 1) * UI.INVITE_ROW_H)
         end
-        f.prev = O.textButton(f, "上一頁", function() f.page = math.max(1, f.page - 1); f.drawRoster() end, 80)
-        f.next = O.textButton(f, "下一頁", function() f.page = math.min(f.pages, f.page + 1); f.drawRoster() end, 80)
-        f.pageText = label()
         local y = -226 - UI.INVITE_ROWS * UI.INVITE_ROW_H - 8
-        f.prev:SetPoint("TOPLEFT", f, "TOPLEFT", 16, y)
-        f.pageText:SetPoint("LEFT", f.prev, "RIGHT", 10, 0)
-        f.next:SetPoint("LEFT", f.pageText, "RIGHT", 10, 0)
+        f.roster.prev:ClearAllPoints(); f.roster.prev:SetPoint("TOPLEFT", f, "TOPLEFT", 16, y)
+        f.search, f.rows = f.roster.search, f.roster.rows
+        f.prev, f.next, f.pageText = f.roster.prev, f.roster.next, f.roster.pageText
         f.say = label(); f.say:SetPoint("TOPLEFT", f, "TOPLEFT", 16, y - 40); f.say:SetWidth(UI.INVITE_W - 32)
-        f.page, f.pages = 1, 1
         function f.drawName()
             local c = A().inviteCheck(f.v, f.name:GetText())
             local typed = c.name and c.name ~= ""
@@ -5276,34 +5290,7 @@ function UI.openInvite(v)
             else f.nameWhy:SetText(c.why == "unknown" and "" or (A().INVITE_WHY[c.why] or "")) end
             return c
         end
-        function f.drawRoster()
-            local list = UI.inviteRoster(f.v, f.search:GetText())
-            f.list = list
-            f.pages = math.max(1, math.ceil(#list / UI.INVITE_ROWS))
-            f.page = math.min(math.max(1, f.page), f.pages)
-            f.pageText:SetText(string.format("%d／%d 頁（%d 人）", f.page, f.pages, #list))
-            ns.Widgets.setEnabled(f.prev, f.page > 1)
-            ns.Widgets.setEnabled(f.next, f.page < f.pages)
-            for i, r in ipairs(f.rows) do
-                local x = list[(f.page - 1) * UI.INVITE_ROWS + i]
-                if x then
-                    local c = A().inviteCheck(f.v, { a = x.a })
-                    local cc = Icons.classColor(x.m.classToken)
-                    r.name:SetText(ns.shortName(x.m.name))
-                    r.name:SetTextColor(cc[1], cc[2], cc[3])
-                    r.note:SetText((x.m.online and "在線" or "離線") .. "，" .. UI.inviteNote(f.v, c)
-                        .. ((not c.can and c.why ~= "invited" and c.why ~= "already") and ("，" .. (A().INVITE_WHY[c.why] or "")) or ""))
-                    r.go.a = x.a
-                    if c.why == "invited" then
-                        r.go.mode = "uninvite"; r.go:SetText(tex("no", 18) .. " 撤回"); ns.Widgets.setEnabled(r.go, true)
-                    else
-                        r.go.mode = "invite"; r.go:SetText(tex("invite", 18) .. " 邀請"); ns.Widgets.setEnabled(r.go, c.can or false)
-                    end
-                    r.x = x
-                    r:Show()
-                else r.x = nil; r:Hide() end
-            end
-        end
+        function f.drawRoster() return f.roster.draw() end
         function f.draw()
             local v = A().get(f.v.id) or f.v
             f.v = v
@@ -5319,7 +5306,7 @@ function UI.openInvite(v)
     end
     local f = inviteWin
     f.v, f.page = v, 1
-    f.name:SetText(""); f.search:SetText("")
+    f.name:SetText(""); f.roster.reset()
     f.say:SetText("")
     f.draw()
     local h = 226 + UI.INVITE_ROWS * UI.INVITE_ROW_H + 80

@@ -110,3 +110,4 @@ RaidWish.lua
 RaidWishUI.lua
 KeyItemsUI.lua
 SettingsUI.lua
+RosterPick.lua

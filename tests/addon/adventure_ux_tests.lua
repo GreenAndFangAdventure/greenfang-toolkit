@@ -170,7 +170,7 @@ return function(T)
         ok(tf.dest:IsShown() and tf.destQuest:IsShown(), "GF-UI-O: 地城 / 任務 (two text buttons of one size)")
         eq(tf.dest.gfWidth, tf.destQuest.gfWidth, "one size")
         A.draft().dungeon = "smg"; A.drawTicket()
-        eq(plain(tf.dest:GetText()), " 地城", "then the art + name; the same 地城 changes it")
+        eq(plain(tf.dest:GetText()), " 副本", "then the art + name; the same 副本 changes it (GF-072-A)")
         ok(tf.destIcon:IsShown() and plain(tf.destName:GetText()):find("血色修道院：墓地", 1, true), "the chosen dungeon")
         A.openWorker()
         local wf = _G[A.WORKER_NAME]

@@ -1211,9 +1211,10 @@ local function buildForm()
     f.result:SetPoint("TOPLEFT", f, "TOPLEFT", O.FIELD_X, y(6) - 6)
     f.result:SetWidth(UI.FORM_W - 48); f.result:SetJustifyH("LEFT")
     f.send = O.textButton(f, "送出", function() UI.submitRequest() end, 90)
-    f.send:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -20, 16)
+    -- GF-072-A (D-041 rule 1): the main button left, 取消 on the right (as the game's boxes).
+    f.send:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -20 - 90 - 12, 16)
     f.cancel = O.textButton(f, "取消", function() f:Hide() end, 90)
-    f.cancel:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -20 - 90 - 12, 16)
+    f.cancel:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -20, 16)
     f:Hide()
     UI.form = f
     return f
@@ -1312,9 +1313,10 @@ function UI.openReason(v, mode)
             if f.mode == "withdraw" then UI.reqSay(R().withdraw(key, f.box:GetText()))
             else UI.reqSay(R().reject(key, f.box:GetText())) end
         end, 90)
-        f.yes:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -20, 16)
+        -- GF-072-A (D-041 rule 1): the main button left, 取消 on the right (as the game's boxes).
+        f.yes:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -20 - 90 - 12, 16)
         f.no = O.textButton(f, "取消", function() f:Hide() end, 90)
-        f.no:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -20 - 90 - 12, 16)
+        f.no:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -20, 16)
         f:Hide()
         UI.reason = f
     end

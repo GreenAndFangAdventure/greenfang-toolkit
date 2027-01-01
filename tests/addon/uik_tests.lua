@@ -307,11 +307,11 @@ return function(T)
         eq(r._points[1][5], UI.DETAIL_HEAD_Y - UI.POP_Y, "in the header's place (GF-UI-V: inside the detail window)")
         eq(r.what._points[1][4], UI.LISTING_VALUE_X, "the value right after the label")
         ok(4 + ns.labelWidth("交易條件") <= UI.LISTING_VALUE_X, "no overlap with the label")
-        -- D: the form's buttons in the order of every other dialog: 取消 left, 刊登 right.
+        -- D: the form's buttons in the order of every other dialog. GF-072-A (D-041 rule 1): 刊登 left, 取消 right.
         UI.openForm()
         local f = _G[UI.FORM_NAME]
         ok(f and f:IsShown(), "form open")
-        ok(f.save._points[1][4] > f.cancel._points[1][4], "刊登 right of 取消")
+        ok(f.save._points[1][4] < f.cancel._points[1][4], "刊登 left of 取消")
         f:Hide()
     end))
 end

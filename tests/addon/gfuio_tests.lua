@@ -137,7 +137,7 @@ return function(T)
             -- GF-UI-R: the title line's 說明 button is window chrome, not one of the form's buttons.
             if (o._kind == "Button" or o._kind == "CheckButton") and o._parent == f and visible(o) and o ~= f.gfHelpButton then n = n + 1 end
         end
-        ok(n <= 8, "few buttons on the first look: " .. n)
+        ok(n <= 9, "few buttons on the first look: " .. n) -- GF-072-A: + 取消 (D-041 rule 1)
         -- Quests: one 人數.
         d.dungeon = nil; d.quests = { 216 }; U.drawTicket()
         eq(f.fieldStrings["職責"]:GetText(), "人數", "quests: 人數")

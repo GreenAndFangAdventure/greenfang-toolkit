@@ -1229,7 +1229,10 @@ function UI.openPaste()
         f.result = ns.freeText(f:CreateFontString(nil, "ARTWORK", "GameFontHighlightLarge"))
         f.result:SetPoint("TOPLEFT", f, "TOPLEFT", X, -96)
         f.go = UI.textButton(f, "匯入", function() UI.pasteImport() end, 110)
-        f.go:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -20, 16)
+        -- GF-072-A (D-041 rule 1): a 取消 on the right (as the X / ESC: nothing saved), the main button left of it.
+        f.cancel = UI.textButton(f, "取消", function() f:Hide() end, 96)
+        f.cancel:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -20, 16)
+        f.go:SetPoint("RIGHT", f.cancel, "LEFT", -12, 0)
         f:Hide()
         pastePopup = f
     end
@@ -2109,7 +2112,10 @@ local function createPopup()
     f.scanLink:HookScript("OnLeave", function() GameTooltip:Hide() end)
     f.scanLink:Hide()
     f.send = UI.textButton(f, "下單", function() UI.submit() end, 110)
-    f.send:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -20, 16)
+    -- GF-072-A (D-041 rule 1): a 取消 on the right (as the X / ESC: nothing saved), the main button left of it.
+    f.cancel = UI.textButton(f, "取消", function() f:Hide() end, 96)
+    f.cancel:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -20, 16)
+    f.send:SetPoint("RIGHT", f.cancel, "LEFT", -12, 0)
     f:SetHeight(-y(8) + 30 + 16 + ns.BUTTON_H + 16)
     -- GF-006-G: 公開金額, on the 下單 button's line at the left (default off,
     -- remembered). Off: only the people of the order and the crafters who
@@ -2534,7 +2540,10 @@ function UI.editFee(target)
             c:SetScript("OnLeave", function() GameTooltip:Hide() end)
         end
         f.save = UI.textButton(f, "確定", function() UI.saveFee(f.boxes.get()) end, 96)
-        f.save:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -20, 16)
+        -- GF-072-A (D-041 rule 1): a 取消 on the right (as the X / ESC: nothing saved), the main button left of it.
+        f.cancel = UI.textButton(f, "取消", function() f:Hide() end, 96)
+        f.cancel:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -20, 16)
+        f.save:SetPoint("RIGHT", f.cancel, "LEFT", -10, 0)
         f.free = UI.textButton(f, "免費", function() UI.saveFee(0) end, 96)
         f.free:SetPoint("RIGHT", f.save, "LEFT", -10, 0)
         f.clear = UI.textButton(f, "清除", function() UI.saveFee(nil) end, 96)

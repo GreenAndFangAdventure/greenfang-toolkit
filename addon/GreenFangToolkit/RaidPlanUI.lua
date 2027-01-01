@@ -40,11 +40,12 @@ function PUI.plan() return planId and P().get(planId) or nil end
 local function button(parent, text, fn, w) return ns.OrdersUI.textButton(parent, text, fn, nil, w) end
 local function enable(b, on) if b then b:SetEnabled(on and true or false) end end
 
+-- GF-072-A: always asks. Without the game's box, our own (確定 / 取消); never runs unasked.
 local function confirm(text, run)
     local G = ns.GuildAdmin
     if G and G.confirm and G.confirm(text, run) then return "asked" end
-    run()
-    return "done"
+    ns.Widgets.confirm(text, run)
+    return "asked"
 end
 local function ask(text, current, save)
     local G = ns.GuildAdmin
@@ -450,22 +451,33 @@ function PUI.ticketMenu(owner)
     return items
 end
 
--- 從名冊加人: type part of a name; one match comes in, several: a menu.
+-- 從名冊加人 (GF-072-A, D-041 rule 9): the one roster picker (search, class
+-- colours, roles); a pick comes in as before. addGuild (a typed name) stays.
+PUI.PICK_NAME = "GreenFangToolkit_RaidPlanPick"
+PUI.PICK_TITLE = "從名冊加人"
+local function addOne(m)
+    local plan = PUI.plan()
+    if not plan then return end
+    local where = P().add(plan, P().fromRoster(m))
+    if not where then setStatus("候補已滿（最多 " .. P().MAX_BENCH .. " 人），先移掉一些人。"); return end
+    setStatus((where == "b" and "加到候補：" or "加入：") .. ns.shortName(m.name))
+end
+PUI.addOne = addOne
 function PUI.pressAddGuild(owner)
     local plan = PUI.plan()
     if not plan then return nil end
-    return ask("輸入名字（可以只打一部分）", "", function(text) PUI.addGuild(owner, text) end)
+    ns.RosterPick.open({ id = PUI.PICK_NAME, title = PUI.PICK_TITLE,
+        entries = function(q) return ns.RosterPick.rosterEntries(q) end,
+        note = function(e) return (e.m.online and "在線" or "離線") .. "　" .. tostring(e.m.level or "") end,
+        tip = function(e) return { ns.shortName(e.m.name), "按一下：加進這份規劃" } end,
+        onPick = function(e) addOne(e.m) end })
+    return "asked"
 end
 function PUI.addGuild(owner, text)
     local plan = PUI.plan()
     if not plan then return nil end
     local found = P().searchRoster(text, 12)
     if #found == 0 then setStatus("名冊裡找不到「" .. ns.str(text) .. "」。"); return {} end
-    local function addOne(m)
-        local where = P().add(plan, P().fromRoster(m))
-        if not where then setStatus("候補已滿（最多 " .. P().MAX_BENCH .. " 人），先移掉一些人。"); return end
-        setStatus((where == "b" and "加到候補：" or "加入：") .. ns.shortName(m.name))
-    end
     if #found == 1 then addOne(found[1]); return found end
     local items = {}
     for _, m in ipairs(found) do

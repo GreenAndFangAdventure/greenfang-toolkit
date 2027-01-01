@@ -101,17 +101,27 @@ Data.DUNGEONS = {
     -- Names are the research's working names until the zh-TW client (D-027 第 8 題);
     -- sizes and levels as announced. instance = nil: the map numbers are NOT
     -- verified (the probe 探測 → 團本首領 reads them, §11.3 P1); 奧妮克希亞 keeps
-    -- the classic 249, also unverified. No art yet: GameIcons' fallback (the key).
+    -- the classic 249, also unverified. Art: GF-072-A below.
     -- hours = the default slot length of a new ticket (P1-2). key = what it takes
     -- to enter (a hint, never checked). The ids go on the wire: never change them.
     -- GF-060-A: code = the raid's one letter in 團本意願 (RW / RWM, GF-054-A §5.1):
     -- only add, never change one; "c" is never a code (RWM's 清除).
+    -- GF-072-A: each raid its own art, from the client's tables (wago.tools, wowf
+    -- 1.60.1.71619): Map 3052 The Barrow Deeps → LoadingScreens 646 →
+    -- MainImageFileDataID 7963774; Map 2981 Hyjal Summit → 649 → 7963778 (the
+    -- file names are the community list's). Onyxia's Lair (249) has no new
+    -- loading screen; the game's own LFGIcon-OnyxiaEncounter (FDID 329121).
+    -- The map IDs are not put in instance yet (not seen in the client). Not
+    -- checked in the Forever client.
     { id = "barrow", short = "地深", name = "地深獸穴", min = 60, max = 60, category = "raid", size = 10, forever = true,
-        hours = 3, unverified = true, code = "b" },
+        hours = 3, unverified = true, code = "b",
+        art = 7963774, artPath = LS .. "Expansion0\\Main\\loadscreen_thebarrowdeeps_7963774" },
     { id = "hyjal", short = "海加爾", name = "海加爾山之巔", min = 60, max = 60, category = "raid", size = 20, forever = true,
-        hours = 3, unverified = true, code = "h" },
+        hours = 3, unverified = true, code = "h",
+        art = 7963778, artPath = LS .. "Expansion0\\Main\\loadscreen_hyjalsummit_7963778" },
     { id = "onyxia", short = "奧妮", name = "奧妮克希亞的巢穴", min = 60, max = 60, category = "raid", size = 40,
-        forever = true, instance = 249, hours = 3, unverified = true, key = "drakefire", code = "o" },
+        forever = true, instance = 249, hours = 3, unverified = true, key = "drakefire", code = "o",
+        icon = "OnyxiaEncounter" },
 }
 
 -- Fill the defaults and the index. Call again after adding lines (Data.add).
