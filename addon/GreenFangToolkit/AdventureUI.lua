@@ -844,6 +844,15 @@ UI.BUTTON = {
 -- GF-UI-N: 編輯 is GameIcons' "edit" (a pencil and a note), the one 編輯 / 修改 mark of the toolkit.
 UI.GAME.edit = "edit"
 
+-- GF-071-A: a game party holds 5; 組隊 only sends the invitations (it never turns
+-- the party into a raid), so a ticket of more than 5 says so on 組隊's tooltip.
+UI.FORM_RAID_NOTE = "超過 5 人：遊戲的小隊最多 5 人。前 4 位進隊後，請用遊戲的隊伍選單轉成團隊，再按一次組隊邀請其他人。"
+function UI.formNote(v)
+    local _, n = UI.slotList(v)
+    if (n or 0) > 5 then return ns.L(UI.FORM_RAID_NOTE) end
+    return nil
+end
+
 -- Press a ticket button. Returns a result (tests).
 function UI.press(v, button, owner)
     local Adv = A()
@@ -1290,6 +1299,7 @@ local function buttonEnter(self)
     if not self.tip then return end
     GameTooltip:SetOwner(self, "ANCHOR_TOP")
     GameTooltip:AddLine(self.tip)
+    if self.tipNote then GameTooltip:AddLine(self.tipNote, 1, 0.82, 0, true) end -- GF-071-A
     GameTooltip:Show()
 end
 local function buttonClick(self, ...)
@@ -1308,6 +1318,7 @@ local function setButtons(row, list)
             if spec.glow then b.sel:Show(); b.shine:Show() else b.sel:Hide(); b.shine:Hide() end
             -- GF-UI-A §1.7: 完成 shows the same ✓✗ checklist as the badge.
             b.why = spec.why
+            b.tipNote = spec.note -- GF-071-A: a second line in the tooltip
             b.gfView, b.gfFn = spec.view, spec.fn
             if not b.gfRowScripts then
                 b:SetScript("OnEnter", buttonEnter)
@@ -1315,7 +1326,7 @@ local function setButtons(row, list)
                 b.gfRowScripts = true
             end
             b:Show()
-        else b:Hide(); b.action = nil; b.why = nil; b.gfView = nil; b.gfFn = nil end
+        else b:Hide(); b.action = nil; b.why = nil; b.tipNote = nil; b.gfView = nil; b.gfFn = nil end
     end
     UI.flowButtons(row)
 end
@@ -1804,7 +1815,8 @@ local function fillRow(row, data, i)
     for _, name in ipairs(UI.buttonsFor(v)) do
         local spec = UI.BUTTON[name]
         list[#list + 1] = { icon = spec.icon, tip = spec.tip, action = name, view = v,
-            glow = name == "done" and A().inDestination(v), why = name == "done" and why or nil }
+            glow = name == "done" and A().inDestination(v), why = name == "done" and why or nil,
+            note = name == "form" and UI.formNote(v) or nil }
     end
     setButtons(row, list)
     -- GF-002-J: 刪除 on my own tickets (confirmed first).
@@ -2998,10 +3010,11 @@ function UI.setTicketMore(on)
 end
 
 -- GF-002-I (R-17.16): the group size of the destination (5, 10, 20, 40) caps the roles.
+-- GF-071-A: the cap (AdventureData.cap), which may be more than the size (黑石塔下層 10).
 function UI.changeCount(role, n)
     if role == "any" then draft.size = math.max(2, math.min(5, draft.size + n))
     else
-        local cap = draft.dungeon and ns.AdventureData.size(draft.dungeon) or 5
+        local cap = draft.dungeon and ns.AdventureData.cap(draft.dungeon) or 5
         local total = 0
         for _, r in ipairs(A().ROLES) do total = total + (draft.roles[r] or 0) end
         if n > 0 and total >= cap then drawTicket(); return end
@@ -3010,10 +3023,15 @@ function UI.changeCount(role, n)
     drawTicket()
 end
 -- A new destination: its default roles when its group size differs (R-17.16).
+-- GF-071-A: also when the roles set are more than the new one takes (黑石塔下層
+-- raised to 10, then 黑石深淵: back to 1 1 3).
 function UI.setDraftDungeon(d, id)
-    local before = d.dungeon and ns.AdventureData.size(d.dungeon) or 5
+    local Data = ns.AdventureData
+    local before = d.dungeon and Data.size(d.dungeon) or 5
     d.dungeon = id
-    if id and ns.AdventureData.size(id) ~= before then d.roles = ns.AdventureData.defaultRoles(id) end
+    local total = 0
+    for _, r in ipairs(A().ROLES) do total = total + ((d.roles or {})[r] or 0) end
+    if id and (Data.size(id) ~= before or total > Data.cap(id)) then d.roles = Data.defaultRoles(id) end
     -- GF-028-B (P1-2): a raid's slots start 3 hours long (the leader can change it).
     local h = id and ns.AdventureData.hours(id)
     if h then for _, sl in ipairs(d.slots or {}) do if not sl.dur then sl.dur = h end end end

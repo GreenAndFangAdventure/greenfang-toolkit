@@ -7,4 +7,7 @@
 local _, ns = ...
 
 ns.Locale.add("adventure", {
+    -- GF-071-A: the 組隊 (Invite to Group) tooltip of a ticket for more than 5.
+    ["超過 5 人：遊戲的小隊最多 5 人。前 4 位進隊後，請用遊戲的隊伍選單轉成團隊，再按一次組隊邀請其他人。"] =
+        "More than 5: a party holds 5. Once the first 4 have joined, convert to a raid from the game's group menu, then press Invite to Group again for the rest.",
 })

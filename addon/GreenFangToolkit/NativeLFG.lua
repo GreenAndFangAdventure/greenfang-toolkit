@@ -53,9 +53,19 @@ function L.dungeonOfActivity(activityID)
     if ok and type(info) == "table" then
         local mapID = ns.num(info.mapID)
         local name = str(info.fullName)
+        -- GF-071-A: wings of one instance share the map ID (黑石塔 229: 812 黑下 5 people,
+        -- 837 黑上 10). The same name wins, then the same group size
+        -- (maxNumPlayers), then the first line as before.
+        local bySize, first
+        local most = ns.num(info.maxNumPlayers)
         for _, d in ipairs(ns.AdventureData.DUNGEONS) do
-            if (mapID and d.instance == mapID) or (name ~= "" and name == d.name) then found = d.id; break end
+            if name ~= "" and name == d.name then found = d.id; break end
+            if mapID and d.instance == mapID then
+                first = first or d.id
+                if most and d.size == most then bySize = bySize or d.id end
+            end
         end
+        found = found or bySize or first or false
     end
     activityCache[activityID] = found
     return found or nil
