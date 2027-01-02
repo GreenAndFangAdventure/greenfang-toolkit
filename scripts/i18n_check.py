@@ -46,7 +46,7 @@ SCOPE = [
     "Core.lua", "Themes.lua", "Theme.lua", "Framework.lua", "Widgets.lua",
     "UI.lua", "GuildAdmin.lua", "Profile.lua", "ProfileUI.lua", "Character.lua", "SettingsUI.lua",
     "KeyItemsUI.lua", "LevelStats.lua", "Alts.lua", "Talents.lua", "Attune.lua", "AttuneRank.lua",
-    "Recommend.lua", "Sync.lua", "Diag.lua", "Locale.lua",
+    "Recommend.lua", "Sync.lua", "Diag.lua", "Locale.lua", "RosterPick.lua",
 ]
 
 CJK = re.compile(r"[\u3000-\u303f\u3400-\u9fff\uff00-\uffef\u2014\u2026\u300c-\u300f]")

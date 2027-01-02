@@ -32,7 +32,8 @@ UI.WINDOW_NAME = "GreenFangToolkit_KeyItems"
 UI.W, UI.H, UI.ROW_H, UI.ROWS = 900, 700, 32, 12
 UI.Y = { item = -40, intro = -78, counts = -104, scope = -140, rank = -140, search = -172 }
 UI.LIST_Y = -220
-UI.COL = { name = 8, level = 220, state = 280, src = 400, marks = 640 }
+-- GF-072-A (D-041 rule 7): 定位 icons first (main bright, can fainter, words on mouse-over).
+UI.COL = { roles = 8, name = 68, level = 220, state = 280, src = 400, marks = 640 }
 UI.MARK_W = 60
 UI.BUTTON_TEXT = N_("重要道具")
 UI.ITEM_LABEL = N_("道具")
@@ -54,7 +55,7 @@ UI.WHY_NOT = N_("灰色按鈕：只有會長、審核幹部和會長選的階級
 UI.WHY_AUTO = N_("灰色按鈕：本人工具箱回報的，不能手動改。")
 UI.MARK_TIP_NO = N_("只有會長、審核幹部和會長選的階級以上可以標記別人")
 UI.MARK_TIP_AUTO = N_("本人工具箱回報，不能手動改")
-UI.HEADS = { N_("會友"), N_("等級"), N_("狀態"), N_("從哪裡知道"), N_("標記") }
+UI.HEADS = { N_("定位"), N_("會友"), N_("等級"), N_("狀態"), N_("從哪裡知道"), N_("標記") }
 
 -- GF-070-A: in English (nothing changes in Chinese).
 ns.Locale.register(UI, { "BUTTON_TEXT", "ITEM_LABEL", "INTRO", "INTRO_NO_RAID", "NO_ROSTER", "NONE", "NONE_FILTERED",
@@ -230,7 +231,7 @@ local function build()
     c.search:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
     c.online = ns.checkBox(f, UI.ONLINE, X + 240, Y.search, function(on) UI.opts.online = on; c.offset = 0; UI.draw() end)
     c.heads = {}
-    local cols = { UI.COL.name, UI.COL.level, UI.COL.state, UI.COL.src, UI.COL.marks }
+    local cols = { UI.COL.roles, UI.COL.name, UI.COL.level, UI.COL.state, UI.COL.src, UI.COL.marks }
     for i, h in ipairs(UI.HEADS) do
         c.heads[i] = text(f, ns.FIELD_FONT, X + cols[i], UI.LIST_Y + 24, 200)
         c.heads[i]:SetText(h)
@@ -248,6 +249,8 @@ local function build()
             fs:ClearAllPoints(); fs:SetPoint("LEFT", r, "LEFT", cx, 0)
             return fs
         end
+        r.roles = ns.RosterPick.roleIcons(r, 16)
+        r.roles:SetPoint("LEFT", r, "LEFT", UI.COL.roles, 0)
         r.name = col(UI.COL.name, UI.COL.level - UI.COL.name - 8)
         r.level = col(UI.COL.level, UI.COL.state - UI.COL.level - 8)
         r.state = col(UI.COL.state, UI.COL.src - UI.COL.state - 8)
@@ -330,7 +333,8 @@ function UI.drawRows()
         if e then
             local nm = A.nameOf(e.a)
             r.name:SetText(nm ~= "?" and nm or ns.shortName(e.m.name))
-            ns.setTextColor(r.name, e.m.online and "white" or "disabled")
+            ns.RosterPick.colorName(r.name, e.m) -- GF-072-A: class colour, darker offline
+            r.roles.set(e.m.guid)
             r.level:SetText(tostring(tonumber(e.m.level) or "?"))
             r.state:SetText(L(A.SHOWN_TEXT[e.shown]))
             ns.setTextColor(r.state, SHOWN_COLOR[e.shown])

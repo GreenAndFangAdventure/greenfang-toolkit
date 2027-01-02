@@ -660,6 +660,9 @@ local function buildList(f, X, Y)
         end
         r.name = col(UI.COL.name, UI.COL.role - UI.COL.name - 8)
         r.role = col(UI.COL.role, UI.COL.self - UI.COL.role - 8)
+        -- GF-072-A (D-041 rule 7): 職責 as icons (the counted role bright, 可支援 fainter).
+        r.roles = ns.RosterPick.roleIcons(r, 16, true) -- the words: in the row's tooltip
+        r.roles:SetPoint("LEFT", r, "LEFT", UI.COL.role, 0)
         r.self = col(UI.COL.self, UI.COL.mgr - UI.COL.self - 8)
         r.mgr = col(UI.COL.mgr, rowW - UI.COL.mgr - 8)
         if r.RegisterForClicks then r:RegisterForClicks("LeftButtonUp", "RightButtonUp") end
@@ -933,6 +936,8 @@ function UI.rowTip(r)
     if not e then return end
     local L = e.L
     local lines = { RW().nameOf(e.a) }
+    -- GF-072-A (D-041 rule 7): the role icons' words.
+    for _, l in ipairs(ns.RosterPick.roleTip(r.roles and r.roles.list)) do lines[#lines + 1] = l end
     if L.self then lines[#lines + 1] = "本人：" .. RW().wishText(L.self) .. (L.self.t and ("（" .. UI.when(L.self.t) .. "）") or "") end
     if L.mgr then lines[#lines + 1] = "管理者 " .. RW().nameOf(L.mgr.by) .. "：" .. RW().wishText(L.mgr) .. "（" .. UI.when(L.mgr.t) .. "）" end
     if L.mismatch then lines[#lines + 1] = "！ 本人意願和管理者設定不一致（統計算本人的）" end
@@ -960,8 +965,10 @@ function UI.drawRows()
             if name == "?" then name = ns.shortName(e.m.name) end
             if e.alt then name = name .. "（分身）" end
             r.name:SetText(name)
-            ns.setTextColor(r.name, e.stale and "disabled" or (e.m.online and "white" or "disabled"))
-            r.role:SetText(UI.ROLE_WORD[e.role] or "")
+            -- GF-072-A: the class colour (darker offline); 很久沒上線 stays grey.
+            if e.stale then ns.setTextColor(r.name, "disabled") else ns.RosterPick.colorName(r.name, e.m) end
+            r.roles.set(e.guid or e.m.guid, e.role)
+            r.role:SetText("")
             r.self:SetText(RW().selfText(e.L) .. (e.L.mismatch and " ！" or ""))
             ns.setTextColor(r.self, e.L.self and "white" or "disabled")
             r.mgr:SetText(RW().mgrText(e.L) .. (e.L.mismatch and "（不一致）" or ""))
@@ -1131,74 +1138,29 @@ function UI.pickState(r)
     return s
 end
 
+-- GF-072-A (D-041 rule 9): the one roster picker (RosterPick): search, class
+-- colours, role icons. Same list, same click (the 設定 popup), nothing saved here.
 local function buildPick()
-    local f = ns.popupWindow(UI.PICK_NAME, 460, 120 + UI.PICK_ROWS * UI.ROW_H)
-    f:SetPoint("CENTER", 0, 0)
-    movable(f)
-    if f.TitleText then f.TitleText:SetText("加人：從公會名冊選") end
-    local sl = text(f, ns.FIELD_FONT, 20, -46, 50)
-    sl:SetText("搜尋")
-    pick.search = ns.Theme.editBox(f)
-    pick.search:SetSize(200, ns.BUTTON_H)
-    pick.search:SetPoint("TOPLEFT", f, "TOPLEFT", 70, -40)
-    pick.search:SetAutoFocus(true)
-    if pick.search.SetMaxLetters then pick.search:SetMaxLetters(24) end
-    pick.search:SetScript("OnTextChanged", function(self) pick.query = str(self:GetText()); pick.offset = 0; UI.drawPick() end)
-    pick.search:SetScript("OnEscapePressed", function() f:Hide() end)
-    pick.count = text(f, ns.DISABLED_FONT, 280, -46, 160)
-    for i = 1, UI.PICK_ROWS do
-        local b = CreateFrame("Button", nil, f)
-        b:SetSize(420, UI.ROW_H)
-        b:SetPoint("TOPLEFT", f, "TOPLEFT", 20, -80 - (i - 1) * UI.ROW_H)
-        b.bg = b:CreateTexture(nil, "BACKGROUND"); b.bg:SetAllPoints()
-        ns.stripe(b.bg, i)
-        b.name = text(b, ns.LABEL_FONT, 8, 0, 200)
-        b.name:ClearAllPoints(); b.name:SetPoint("LEFT", b, "LEFT", 8, 0)
-        b.state = text(b, ns.DISABLED_FONT, 210, 0, 200)
-        b.state:ClearAllPoints(); b.state:SetPoint("LEFT", b, "LEFT", 210, 0)
-        b:SetScript("OnClick", function(self) if self.entry then UI.choosePick(self.entry.a) end end)
-        b:SetScript("OnEnter", function(self) if self.entry then tip(self, { RW().nameOf(self.entry.a), "按一下：幫他設定團本意願" }) end end)
-        b:SetScript("OnLeave", hideTip)
-        if b.EnableMouseWheel then b:EnableMouseWheel(true) end
-        b:SetScript("OnMouseWheel", function(_, delta) pick.offset = pick.offset - (tonumber(delta) or 0); UI.drawPick() end)
-        pick.rows[i] = b
-    end
-    pick.more = text(f, ns.DISABLED_FONT, 20, -84 - UI.PICK_ROWS * UI.ROW_H, 300)
-    pick.close = O().textButton(f, "取消", function() f:Hide() end, 96)
-    pick.close:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -20, 12)
-    f:Hide()
-    pick.win = f
+    local f = ns.RosterPick.open({ id = UI.PICK_NAME, title = "加人：從公會名冊選", width = 440,
+        rows = UI.PICK_ROWS, noteX = 230,
+        entries = function(q) local list = UI.pickList(q); pick.list = list; return list end,
+        name = function(r) return RW().nameOf(r.a) ~= "?" and RW().nameOf(r.a) or ns.shortName(r.m.name) end,
+        note = function(r) return UI.pickState(r) end,
+        tip = function(r) return { RW().nameOf(r.a), "按一下：幫他設定團本意願" } end,
+        onPick = function(r) UI.openEdit(r.a) end })
+    pick.win, pick.panel = f, f.panel
+    pick.search, pick.rows = f.panel.search, f.panel.rows
     return f
 end
 function UI.drawPick()
-    if not pick.win then return end
-    local list = UI.pickList(pick.query)
-    pick.list = list
-    pick.offset = math.max(0, math.min(pick.offset, #list - UI.PICK_ROWS))
-    for i, b in ipairs(pick.rows) do
-        local r = list[pick.offset + i]
-        b.entry = r
-        if r then
-            b.name:SetText(RW().nameOf(r.a) ~= "?" and RW().nameOf(r.a) or ns.shortName(r.m.name))
-            ns.setTextColor(b.name, r.m.online and "white" or "disabled")
-            b.state:SetText(UI.pickState(r))
-            b:Show()
-        else
-            b:Hide()
-        end
-    end
-    pick.count:SetText(string.format("共 %d 人", #list))
-    local rest = #list - pick.offset - UI.PICK_ROWS
-    pick.more:SetText(rest > 0 and string.format(UI.MORE, rest) or (#list == 0 and "找不到這個名字" or ""))
+    if not pick.panel then return end
+    return pick.panel.draw()
 end
 function UI.openPick()
     if not Rk().isManager() then say("no-authority"); return nil end
     if not (ns.Roster and ns.Roster.current()) then say("roster"); return nil end
-    local f = pick.win or buildPick()
+    local f = buildPick()
     pick.query, pick.offset = "", 0
-    pick.search:SetText("")
-    f:Show()
-    UI.drawPick()
     return f
 end
 function UI.choosePick(a)

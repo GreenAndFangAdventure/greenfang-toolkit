@@ -71,7 +71,8 @@ return function(T)
         local G = ns.GameIcons
         -- GF-002-K: the WoW Forever lines have no LFGIcon art: the key.
         for _, d in ipairs(ns.AdventureData.DUNGEONS) do
-            if d.forever then eq(G.dungeonKey(d.id), "key", "Forever line -> key: " .. d.id)
+            -- GF-072-A: 奧妮克希亞 (a Forever raid) has the game's own LFGIcon.
+            if d.forever and not d.icon then eq(G.dungeonKey(d.id), "key", "Forever line -> key: " .. d.id)
             else ok(G.ART["dungeon_" .. d.id], "art entry for " .. d.id) end
         end
         local t = tex()

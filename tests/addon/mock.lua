@@ -56,6 +56,7 @@ TOC_FILES[#TOC_FILES + 1] = "RaidWishUI.lua"
 TOC_FILES[#TOC_FILES + 1] = "KeyItemsUI.lua" -- GF-065-A
 
 TOC_FILES[#TOC_FILES + 1] = "SettingsUI.lua" -- GF-064-A
+TOC_FILES[#TOC_FILES + 1] = "RosterPick.lua" -- GF-072-A (appended, like the TOC)
 wow.TOC_FILES = TOC_FILES
 
 ---------------------------------------------------------------------------

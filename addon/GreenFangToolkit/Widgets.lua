@@ -499,8 +499,9 @@ function W.confirm(text, onYes, onNo)
     f.onYes, f.onNo = onYes, onNo
     local w = math.max(300, ns.labelWidth(text) + 40 + W.CLOSE_SIZE)
     f:SetSize(w, 116)
-    f.yes:ClearAllPoints(); f.yes:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -20, 16)
-    f.no:ClearAllPoints(); f.no:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -20 - 90 - 12, 16)
+    -- GF-072-A (D-041 rule 1): 確定 on the left, 取消 on the right, as the game's own boxes.
+    f.no:ClearAllPoints(); f.no:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -20, 16)
+    f.yes:ClearAllPoints(); f.yes:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -20 - 90 - 12, 16)
     f:ClearAllPoints()
     f:SetPoint("CENTER", UIParent, "CENTER", 0, 80)
     if f.SetClampedToScreen then f:SetClampedToScreen(true) end

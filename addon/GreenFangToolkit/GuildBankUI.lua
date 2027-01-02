@@ -51,7 +51,7 @@ UI.EMPTY_MONTH = "這個月沒有紀錄"
 UI.RECENT_TEXT = "近期紀錄"
 UI.EXPORT_W, UI.MONTH_W, UI.THANKS_W = 72, 170, 100
 UI.EXPORT_NAME = "GreenFangToolkit_GuildBankExport"
-UI.EXPORT_SIZE = { w = 520, h = 250 }
+UI.EXPORT_SIZE = { w = 628, h = 250 } -- GF-072-A: +108 for 取消 (the status line keeps its width)
 UI.FORMATS = { { key = "tsv", text = "TSV" }, { key = "json", text = "JSON" } }
 UI.EXPORT_HINT = "TSV 可以貼到試算表；JSON 每段都是完整的 JSON。資料多時會分成幾段，每段各自複製。"
 UI.EXPORT_TEXT = {
@@ -471,9 +471,13 @@ function UI.buildExport()
     ex.hint = text(f, ns.DISABLED_FONT, 20, -128, S.w - 40)
     if ex.hint.SetWordWrap then ex.hint:SetWordWrap(true) end
     ex.hint:SetText(UI.EXPORT_HINT)
-    ex.status = text(f, ns.LABEL_FONT, 20, -S.h + 54, S.w - 40 - 110 - 12)
+    ex.status = text(f, ns.LABEL_FONT, 20, -S.h + 54, S.w - 40 - 110 - 12 - 96 - 12)
     ex.start = T().button(f, "開始匯出", 110, ns.BUTTON_H)
-    ex.start:SetPoint("TOPLEFT", f, "TOPLEFT", S.w - 20 - 110, -S.h + 60)
+    -- GF-072-A (D-041 rule 1): a 取消 on the right (as the X / ESC: nothing saved), the main button left of it.
+    ex.cancel = T().button(f, "取消", 96, ns.BUTTON_H)
+    ex.cancel:SetPoint("TOPLEFT", f, "TOPLEFT", S.w - 20 - 96, -S.h + 60)
+    ex.cancel:SetScript("OnClick", function() f:Hide() end) -- stops a running export (OnHide below)
+    ex.start:SetPoint("TOPLEFT", f, "TOPLEFT", S.w - 20 - 96 - 12 - 110, -S.h + 60)
     ex.start:SetScript("OnClick", function() UI.runExport() end)
     if f.HookScript then f:HookScript("OnHide", function() if ex.running then ns.Export.stopBank(); ex.running = false; ex.start:SetEnabled(true) end end) end
     f:Hide()

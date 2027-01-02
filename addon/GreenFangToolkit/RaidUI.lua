@@ -271,12 +271,13 @@ end
 function RUI.window() return window end
 function RUI.isShown() return window ~= nil and window:IsShown() end
 
+-- GF-072-A: always asks. Without the game's box, our own (確定 / 取消); never runs unasked.
 local function confirm(textToAsk, run)
     local G = ns.GuildAdmin
     local shown = G and G.confirm and G.confirm(textToAsk, run)
     if shown then return "asked" end
-    run()
-    return "done"
+    ns.Widgets.confirm(textToAsk, run)
+    return "asked"
 end
 
 -- 邀請全部已入座: asks once per press (what cannot be undone), then invites.
@@ -319,11 +320,6 @@ local function settings()
     local F = ns.Framework
     return F and F.moduleSettings and F.moduleSettings("adventure") or {}
 end
-local function ask(textToAsk, run)
-    local G = ns.GuildAdmin
-    if G and G.edit and G.edit(textToAsk, "", 40, run) then return "asked" end
-    return nil
-end
 
 -- GF-060-A: on someone else's ticket I act as 團本管理者 (when I am one; else
 -- the leader's path answers 「只有開這張單的團長可以加人」 as before).
@@ -341,13 +337,23 @@ local function ops(v)
 end
 RUI.ops = ops
 
--- 加人: the hint once (舊版看不到), then the name.
+-- 加人: the hint once (舊版看不到), then the one roster picker (GF-072-A,
+-- D-041 rule 9: search, class colours, roles); a pick goes on to the role as before.
+RUI.PICK_NAME = "GreenFangToolkit_RaidAddPick"
+RUI.PICK_TITLE = "加人：從公會名冊選"
+function RUI.openPick(owner)
+    return ns.RosterPick.open({ id = RUI.PICK_NAME, title = RUI.PICK_TITLE,
+        entries = function(q) return ns.RosterPick.rosterEntries(q, nil, true) end,
+        note = function(e) return (e.m.online and "在線" or "離線") .. "　" .. tostring(e.m.level or "") end,
+        tip = function(e) return { nameOf(e.a), "按一下：選職責後加入" } end,
+        onPick = function(e) RUI.roleMenu(e.a, owner) end })
+end
 function RUI.pressAdd(owner)
     local v = current()
     local o = ops(v)
     local why = o.blocked(v)
     if why then say(A().ADD_WHY[why]); return why end
-    local function next() return ask(RUI.ADD_ASK, function(text) RUI.addByName(text, owner) end) end
+    local function next() RUI.openPick(owner); return "asked" end
     if not settings()[o.hintKey] then
         return confirm(o.hint, function() settings()[o.hintKey] = true; next() end)
     end

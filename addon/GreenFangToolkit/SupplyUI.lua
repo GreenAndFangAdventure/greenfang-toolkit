@@ -1830,11 +1830,12 @@ local function buildStockNote()
     f.hint:SetPoint("TOPLEFT", f, "TOPLEFT", O.FIELD_X, -122)
     f.hint:SetWidth(UI.STOCK_NOTE_W - O.FIELD_X * 2)
     f.save = O.textButton(f, "儲存", function() UI.saveStockNote() end, 80)
-    f.save:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -20, 16)
+    -- GF-072-A (D-041 rule 1): the main button left, 取消 on the right (as the game's boxes).
+    f.save:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -20 - 184, 16)
     f.clear = O.textButton(f, "清除", function() UI.saveStockNote("") end, 80)
     f.clear:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -20 - 92, 16)
     f.cancel = O.textButton(f, "取消", function() f:Hide() end, 80)
-    f.cancel:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -20 - 184, 16)
+    f.cancel:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -20, 16)
     f:Hide()
     UI.stockNote = f
     return f
@@ -2984,11 +2985,11 @@ local function buildForm()
     f.msg:SetPoint("TOPLEFT", f, "TOPLEFT", 24, y)
     f.msg:SetWidth(552)
     f.save = Th.button(f, "刊登", 110, ns.BUTTON_H)
-    -- GF-UI-K: the primary button on the right, 取消 left of it (as 確定 / 儲存 elsewhere).
-    f.save:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -18, 16)
+    -- GF-UI-K, GF-072-A (D-041 rule 1): 刊登 left, 取消 on the right (as the game's boxes).
+    f.save:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -138, 16)
     f.save:SetScript("OnClick", function() UI.submitForm() end)
     f.cancel = Th.button(f, "取消", 110, ns.BUTTON_H)
-    f.cancel:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -138, 16)
+    f.cancel:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -18, 16)
     f.cancel:SetScript("OnClick", function() UI.closeForm() end)
     f:Hide()
     -- X and ESC (ns.escape) both call f:Hide(): ask first when something changed.
