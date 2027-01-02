@@ -4,7 +4,7 @@
 
 安裝：把 `GreenFangToolkit` 資料夾放到 `World of Warcraft\_forever_\Interface\AddOns\`。在遊戲裡按小地圖按鈕，或輸入 `/gftk` 打開工具箱。
 
-## 未發布
+## 0.16.79（開單點「職責」調定位人數、人數放寬到 40、克羅多克要塞可到 10 人）
 
 只做過離線測試，未實機驗證。
 
