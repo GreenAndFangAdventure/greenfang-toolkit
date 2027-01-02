@@ -4,7 +4,7 @@
 
 安裝：把 `GreenFangToolkit` 資料夾放到 `World of Warcraft\_forever_\Interface\AddOns\`。在遊戲裡按小地圖按鈕，或輸入 `/gftk` 打開工具箱。
 
-## 未發布
+## 0.16.78（介面第一批：確定在左取消在右、選人視窗合一、定位圖標、團本圖標）
 
 只做過離線測試，未實機驗證。
 
