@@ -9,7 +9,8 @@
 -- row art, the instance check, the default roles): a new dungeon or raid is
 -- one more line here. category = "dungeon" | "raid"; size = the group size
 -- (5 / 10 / 20 / 40), which gives the roles a new ticket starts with
--- (SIZE_ROLES); cap = the most people the leader may set (default: size);
+-- (SIZE_ROLES); cap = the usual most people (default: size; GF-073-A: the
+-- leader may set more, up to 40, the 人數 panel only says it is past this);
 -- icon = the group finder art LFGIcon-<icon> (GameIcons
 -- adds a fallback). The 團本 tab appears once a "raid" line exists.
 
@@ -47,6 +48,11 @@ Data.DUNGEONS = {
     -- (Map.LoadingScreenID -> LoadingScreens.MainImageFileDataID) and artPath
     -- its file name; GameIcons crops it to a square and falls back to the key.
     -- Not checked in the client yet (tests/addon/MANUAL.md GF-002-K3).
+    -- GF-073-A: every line's size checked against the client's tables (wago.tools,
+    -- wowf 1.60.1.71619: Map.MaxPlayers, MapDifficulty.MaxPlayers of the Normal
+    -- difficulty, GroupFinderActivity.MaxPlayers, each wing on its own): all agree
+    -- with the sizes here except 克羅多克要塞 (below, cap 10 by the owner); the table is in
+    -- docs/research/GF-073-A_group-sizes.md. Nothing checked in game.
     { id = "rfc", short = "怒焰", name = "怒焰裂谷", min = 13, max = 18, instance = 389, icon = "RagefireChasm" },
     { id = "thanes", short = "族長", name = "族長之廳", min = 13, max = 18, instance = 3065, forever = true,
         art = 7963781, artPath = LS .. "Camelot160\\Main\\loadscreen_camelot_oldironforge" },
@@ -70,8 +76,12 @@ Data.DUNGEONS = {
     { id = "drowned", short = "沉沒城", name = "沉沒之城", min = 35, max = 40, instance = 2970, forever = true,
         art = 7963741, artPath = LS .. "Expansion0\\Main\\loadscreen_thedrownedcity_7963741" },
     { id = "rfd", short = "剃刀高", name = "剃刀高地", min = 37, max = 46, instance = 129, icon = "RazorfenDowns" },
+    -- GF-073-A (docs/research/GF-073-A_group-sizes.md, wowf 1.60.1.71619): 克羅多克要塞
+    -- is the one line the tables disagree on (MapDifficulty 6144 / 6145: 10;
+    -- GroupFinderActivity 1986: 5). owner 2027-01-02 決定比照黑石塔下層；官方新聞歸
+    -- 五人地城，用戶端 MapDifficulty 上限值 10，無人實測. So: size 5 (1 1 3), cap 10.
     { id = "kroldok", short = "克羅多", name = "克羅多克要塞", min = 40, max = 45, instance = 3039, forever = true,
-        art = 7963780, artPath = LS .. "Expansion0\\Main\\loadscreen_kroldokstronghold_7963780" },
+        art = 7963780, artPath = LS .. "Expansion0\\Main\\loadscreen_kroldokstronghold_7963780", cap = 10 },
     { id = "ul", short = "奧達曼", name = "奧達曼", min = 41, max = 51, instance = 70, icon = "Uldaman" },
     { id = "zf", short = "祖爾", name = "祖爾法拉克", min = 44, max = 54, instance = 209, icon = "ZulFarak" },
     { id = "mar", short = "瑪拉頓", name = "瑪拉頓", min = 46, max = 55, instance = 349, icon = "Maraudon" },
@@ -207,8 +217,9 @@ function Data.defaultRoles(id)
     return { t = r.t, h = r.h, d = r.d }
 end
 function Data.size(id) local d = Data.byId[id]; return d and d.size or 5 end
--- GF-071-A: the most people a ticket for this destination may have (the ＋ stops
--- there); the same as size except where a line says more (黑石塔下層: 5, up to 10).
+-- GF-071-A: the usual most people of this destination; the same as size except
+-- where a line says more (黑石塔下層: 5, up to 10). GF-073-A: no longer a limit:
+-- the 人數 panel goes on to 40 and only says when a ticket is past this.
 function Data.cap(id) local d = Data.byId[id]; return d and (d.cap or d.size) or 5 end
 -- GF-028-B (P1-2): the slot length (hours) a new ticket for this destination starts with, or nil.
 function Data.hours(id) local d = Data.byId[id]; return d and d.hours or nil end

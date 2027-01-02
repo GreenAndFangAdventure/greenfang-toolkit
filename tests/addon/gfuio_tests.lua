@@ -119,9 +119,11 @@ return function(T)
         for _, r in ipairs({ "t", "h", "d" }) do
             local g = f.roleGroups[r]
             ok(g.icon:IsShown() and g.text:IsShown(), r .. ": icon + number")
-            ok(not g.plus:IsShown() and not g.minus:IsShown(), r .. ": no ＋ － on the first look")
+            ok(g.plus == nil and g.minus == nil, r .. ": no ＋ － on the form (GF-073-A: the 人數 panel)")
         end
         eq(plain(f.roleGroups.t.text._text) .. "," .. plain(f.roleGroups.h.text._text) .. "," .. plain(f.roleGroups.d.text._text), "1,1,3", "the dungeon's own numbers")
+        ok(f.roleRow:IsShown() and f.roleEdit:IsShown(), "GF-073-A: the row with its edit mark")
+        ok(not ns.AdventureUI.countPanel():IsShown(), "the 人數 panel waits closed")
         ok(f.startButton:IsShown() and plain(f.startButton:GetText()):find("現在", 1, true), "時段: 現在")
         ok(f.addSlot:IsShown(), "＋時段")
         ok(f.note:IsShown(), "備註")
@@ -137,12 +139,12 @@ return function(T)
             -- GF-UI-R: the title line's 說明 button is window chrome, not one of the form's buttons.
             if (o._kind == "Button" or o._kind == "CheckButton") and o._parent == f and visible(o) and o ~= f.gfHelpButton then n = n + 1 end
         end
-        ok(n <= 9, "few buttons on the first look: " .. n) -- GF-072-A: + 取消 (D-041 rule 1)
+        ok(n <= 10, "few buttons on the first look: " .. n) -- GF-072-A: + 取消 (D-041 rule 1); GF-073-A: + the 職責 row
         -- Quests: one 人數.
         d.dungeon = nil; d.quests = { 216 }; U.drawTicket()
         eq(f.fieldStrings["職責"]:GetText(), "人數", "quests: 人數")
         ok(f.roleGroups.any.text:IsShown() and not f.roleGroups.t.icon:IsShown(), "one number")
-        ok(not f.roleGroups.any.plus:IsShown(), "its ＋ － in 更多設定")
+        ok(f.roleRow:IsShown(), "its ＋ － in the 人數 panel (GF-073-A)")
     end)
 
     test("GF-UI-O one left line, one row step, one icon size, one button height; nothing overlaps folded or open", function()
@@ -163,21 +165,22 @@ return function(T)
         ok(hFolded <= 470 - 100, "folded: clearly lower than the old 470 (" .. hFolded .. ")")
         U.setTicketMore(true)
         check("open")
-        eq(f._h, hFolded + 3 * O.ROW_STEP, "open: three rows more")
+        eq(f._h, hFolded + 2 * O.ROW_STEP, "open: two rows more (GF-073-A: 人數 left)")
         -- One left line for the controls.
-        for _, w in ipairs({ f.destIcon, f.roleGroups.t.icon, f.startButton, f.moreToggle, f.lfgCheck,
-            f.roleGroups.t.moreIcon, f.direct, f.tagList[1] }) do
+        for _, w in ipairs({ f.destIcon, f.roleGroups.t.icon, f.roleRow, f.startButton, f.moreToggle, f.lfgCheck,
+            f.direct, f.tagList[1] }) do
             eq(leftX(w), X, "on the control line: " .. tostring(w.tip or w.fieldNamed or w._kind))
         end
         for n, fs in pairs(f.fieldStrings) do eq(leftX(fs), O.FIELD_X, "field name on one line: " .. n) end
         -- One row step from 說明 down.
-        for i = 5, 9 do eq(f.rowY[i - 1] - f.rowY[i], O.ROW_STEP, "row " .. i) end
+        for i = 5, 8 do eq(f.rowY[i - 1] - f.rowY[i], O.ROW_STEP, "row " .. i) end
         eq(f.rowY[1] - f.rowY[2], O.ROW_STEP, "活動 → 職責"); eq(f.rowY[2] - f.rowY[3], O.ROW_STEP, "職責 → 時段")
         -- One icon size, one text button height.
-        for _, t in ipairs({ f.destIcon, f.roleGroups.t.icon, f.roleGroups.d.moreIcon, f.direct, f.consent, f.tagList[1], f.tagList[5] }) do
+        for _, t in ipairs({ f.destIcon, f.roleGroups.t.icon, f.roleGroups.d.icon, f.direct, f.consent, f.tagList[1], f.tagList[5] }) do
             eq(t._w .. "x" .. t._h, ns.ICON .. "x" .. ns.ICON, "icon size ns.ICON")
         end
-        for _, b in ipairs({ f.dest, f.destQuest, f.startButton, f.addSlot, f.moreToggle, f.go, f.roleGroups.t.plus, f.roleGroups.t.minus }) do
+        local p = U.openCountPanel()
+        for _, b in ipairs({ f.dest, f.destQuest, f.startButton, f.addSlot, f.moreToggle, f.go, p.rows.t.plus, p.rows.t.minus, p.undo }) do
             eq(b._h, ns.BUTTON_H, "button height: " .. plain(b._text))
         end
         -- Quests, five slots with the editor open, a long name: still no overlaps.
@@ -204,19 +207,19 @@ return function(T)
         eq(table.concat(f.moreSummary._color, ","), "1,1,1", "the normal colour")
         d.mode = "a"; d.tags = ns.Adventure.TAGS.quest + ns.Adventure.TAGS.voice; U.drawTicket()
         eq(f.moreSummary._text, "直接錄取｜解任務、語音", "tags by name")
+        -- GF-073-A: the numbers are not 更多設定's any more (the 職責 row shows them).
         d.tags = 0; d.roles.d = 2; U.drawTicket()
-        eq(f.moreSummary._text, "直接錄取｜無標籤｜人數已調整", "other numbers")
-        eq(table.concat(f.moreSummary._color, ","), "1,1,1", "not the default")
+        eq(f.moreSummary._text, "直接錄取｜無標籤", "other numbers: not in the line")
+        eq(table.concat(f.moreSummary._color, ","), "0.6,0.6,0.6", "still the defaults: grey")
         d.roles.d = 3; U.drawTicket()
-        eq(table.concat(f.moreSummary._color, ","), "0.6,0.6,0.6", "back to the defaults: grey")
         d.dungeon = nil; d.quests = { 216 }; d.size = 4; U.drawTicket()
-        eq(f.moreSummary._text, "直接錄取｜無標籤｜人數已調整", "quests: 人數 other than 5")
+        eq(f.moreSummary._text, "直接錄取｜無標籤", "quests: 人數 other than 5, not in the line")
         U.setTicketMore(true)
         ok(not f.moreSummary:IsShown(), "open: the line steps aside")
         ok(plain(f.moreToggle:GetText()):find("－ 更多設定", 1, true), "the toggle says it folds")
     end)
 
-    test("GF-UI-O open: every setting works (人數 ＋ －, 錄取, 標籤, 說明) and is saved", function()
+    test("GF-UI-O open: every setting works (人數 ＋ － in its panel, 錄取, 標籤, 說明) and is saved", function()
         local ns = login()
         local U, Adv = ns.AdventureUI, ns.Adventure
         local d = U.openTicket()
@@ -224,9 +227,11 @@ return function(T)
         U.setDraftDungeon(d, "smg"); U.drawTicket()
         wow.click(f.moreToggle)
         ok(f.moreOpen, "the toggle opens it")
-        wow.click(f.roleGroups.d.minus); eq(d.roles.d, 2, "－")
-        wow.click(f.roleGroups.t.plus); eq(d.roles.t, 2, "＋")
-        eq(plain(f.roleGroups.t.text._text), "2", "職責 shows the new number"); eq(plain(f.roleGroups.t.moreText._text), "2", "and 更多設定 too")
+        local p = U.openCountPanel() -- GF-073-A
+        wow.click(p.rows.d.minus); eq(d.roles.d, 2, "－")
+        wow.click(p.rows.t.plus); eq(d.roles.t, 2, "＋")
+        eq(plain(f.roleGroups.t.text._text), "2", "職責 shows the new number"); eq(plain(p.rows.t.num._text), "2", "and the panel too")
+        p:Hide()
         wow.click(f.consent); eq(d.mode, "c", "團長同意")
         wow.click(f.tagButtons.farm); eq(d.tags, Adv.TAGS.farm, "連刷")
         f.note:SetText("一起去"); f.note:GetScript("OnTextChanged")(f.note); eq(d.note, "一起去", "說明 is the note")
@@ -256,7 +261,7 @@ return function(T)
         U.openTicket(Adv.get(id2)); ok(form(ns).moreOpen, "a tag: open")
         form(ns):Hide(); U.dropDraft("ticket")
         local id3 = Adv.open({ dungeon = "smg", roles = { t = 1, h = 2, d = 2 }, leaderRole = "h", note = "" })
-        U.openTicket(Adv.get(id3)); ok(form(ns).moreOpen, "other numbers: open")
+        U.openTicket(Adv.get(id3)); ok(form(ns).moreOpen == false, "other numbers: folded (GF-073-A: 人數 is not in 更多設定)")
         form(ns):Hide(); U.dropDraft("ticket")
         U.openTicket(); ok(form(ns).moreOpen == false, "a new ticket: folded")
     end)

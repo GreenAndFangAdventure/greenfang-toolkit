@@ -408,8 +408,10 @@ return function(T)
         for _, b in ipairs({ f.direct, f.consent, unpack(f.tagList) }) do
             ok(ns.OrdersUI.buttonSpan(b) < C, "fits its column: " .. tostring(b.tip))
         end
+        -- GF-073-A: a role group is its icon and number (the ＋ － are in the 人數 panel).
         local g = f.roleGroups.t
-        ok(g.bx + 38 + 34 - g.x < C, "a role group fits its column")
+        ok(ns.ICON + 4 + ns.labelWidth("40") < C, "a role group fits its column")
+        ok(g.icon and g.text, "icon and number")
         local text, n = overlaps(f)
         eq(text, "", "no overlaps"); eq(insideWindow(f), "", "inside"); ok(n >= 15, "parts: " .. n)
         -- The time picker with its steps, the paged quest picker, the confirmation: no overlaps either.
