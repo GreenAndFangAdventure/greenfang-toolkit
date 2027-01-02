@@ -10,4 +10,9 @@ ns.Locale.add("adventure", {
     -- GF-071-A: the 組隊 (Invite to Group) tooltip of a ticket for more than 5.
     ["超過 5 人：遊戲的小隊最多 5 人。前 4 位進隊後，請用遊戲的隊伍選單轉成團隊，再按一次組隊邀請其他人。"] =
         "More than 5: a party holds 5. Once the first 4 have joined, convert to a raid from the game's group menu, then press Invite to Group again for the rest.",
+    -- GF-073-A: the 人數 (Group size) panel the 職責 row of a new adventure opens.
+    ["設定人數"] = "Set the group size",
+    ["合計 %d／建議 %d"] = "Total %d / suggested %d",
+    ["超過這個副本一般的人數"] = "More than this instance usually takes",
+    ["超過一般小隊的人數"] = "More than a usual party",
 })

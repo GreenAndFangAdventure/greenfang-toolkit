@@ -178,10 +178,10 @@ H.TEXT = {
     inv_roster = { "公會名冊", "每列一位會友，可以搜尋名字；有裝工具箱的只送冒險單邀請，不確定有沒有裝的另外幫你打好密語（自己按 Enter 送出）。已邀請的按「撤回」收回並通知對方，婉拒過的人再邀會先問你。" },
     -- 開單
     ticket_dest = { "活動", "選要去的地城或要做的任務。" },
-    ticket_roles = { "職責", "這團要幾個坦克、治療、輸出；人數在「更多設定」裡改。" },
+    ticket_roles = { "職責", "這團要幾個坦克、治療、輸出；點這一列打開小面板改人數。" },
     ticket_slots = { "時段", "什麼時候出發；可以加好幾個時段讓大家挑。" },
     ticket_note = { "備註", "寫給報名的人看的一句話，例如集合地點。" },
-    ticket_more = { "更多設定", "打開後可以改人數、錄取方式和標籤。" },
+    ticket_more = { "更多設定", "打開後可以改錄取方式和標籤。" },
     ticket_mode = { "錄取", "直接錄取：先報先上；團長同意：你一個一個決定。" },
     ticket_tags = { "標籤", "標出這團的性質，方便別人篩選。" },
     ticket_lfg = { "上架到尋求組隊", "同時登到遊戲內建的尋求組隊（只有「現在」出發的地城可以）。" },
@@ -617,6 +617,7 @@ H.register("ticket", {
     { key = "ticket_roles", get = function()
         local out = {}
         for _, g in pairs(ticket().roleGroups) do out[#out + 1] = { g.icon, g.text } end
+        out[#out + 1] = ticket().roleEdit -- GF-073-A
         return out
     end },
     { key = "ticket_slots", get = function() local f = ticket(); return { f.slotChips, f.addSlot } end },

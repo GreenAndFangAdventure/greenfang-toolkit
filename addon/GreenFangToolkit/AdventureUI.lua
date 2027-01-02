@@ -2807,14 +2807,16 @@ end
 -- top to bottom: 活動 (the chosen dungeon / quests, two same-size buttons 地城 任務),
 -- 職責 (the role icons with their numbers; quests: one 人數), 時段, 備註 (the
 -- ticket's note; saved and shared as before), then 上架到尋求組隊 and 開單.
--- 更多設定 folds the rest: the ＋ － of 人數, 錄取 and 標籤; folded, one line says
--- their values (grey while they are the defaults). Every control is made once;
+-- 更多設定 folds the rest: 錄取 and 標籤; folded, one line says their values (grey
+-- while they are the defaults). GF-073-A: 人數 is set in a small panel the 職責 row opens. Every control is made once;
 -- folding only shows / hides and moves them (no new frames, events or timers).
 UI.TICKET_MAIN = { "活動", "職責", "時段", "備註" }
 UI.XG_SCOPE_TEXT = "不限定（給公會外）"
 UI.XG_CHECK_X = 300 -- after 上架到尋求組隊, on the same row
-UI.TICKET_MORE = { "人數", "錄取", "標籤" }
-UI.TICKET_FIELDS = { "活動", "職責", "時段", "備註", "人數", "錄取", "標籤" }
+-- GF-073-A (owner: 「職責那邊可以點開有個小介面設定」): 人數 left 更多設定; the 職責
+-- row opens the small 人數 panel (UI.openCountPanel), the one place to change it.
+UI.TICKET_MORE = { "錄取", "標籤" }
+UI.TICKET_FIELDS = { "活動", "職責", "時段", "備註", "錄取", "標籤" }
 UI.TICKET_W = 820
 UI.DEST_NAME_W = 320 -- the 活動 field (the name is cut with … past it), then 地城 任務
 UI.MORE_TEXT = { closed = "＋ 更多設定", open = "－ 更多設定" }
@@ -2824,7 +2826,8 @@ function UI.ticketDefaultRoles(d)
     if d and d.dungeon then return ns.AdventureData.defaultRoles(d.dungeon) end
     return ns.AdventureData.defaultRoles(nil)
 end
--- Which of 更多設定's values differ from the defaults: { count, mode, tags }.
+-- Which values differ from the defaults: { count, mode, tags }. GF-073-A: count is
+-- the 人數 panel's (its 復原); 更多設定 holds only mode and tags.
 function UI.ticketChanged(d)
     local out = { count = false, mode = false, tags = false }
     if not d then return out end
@@ -2840,9 +2843,10 @@ function UI.ticketChanged(d)
 end
 function UI.ticketMoreIsDefault(d)
     local c = UI.ticketChanged(d)
-    return not (c.count or c.mode or c.tags)
+    return not (c.mode or c.tags)
 end
--- The folded line: "直接錄取｜無標籤", "團長同意｜解任務、語音｜人數已調整"; isDefault.
+-- The folded line: "直接錄取｜無標籤", "團長同意｜解任務、語音"; isDefault.
+-- GF-073-A: no 「人數已調整」 any more: the 職責 row shows the numbers themselves.
 function UI.ticketMoreSummary(d)
     local c = UI.ticketChanged(d)
     local parts = { (d and d.mode == "c") and "團長同意" or "直接錄取" }
@@ -2851,8 +2855,7 @@ function UI.ticketMoreSummary(d)
         if d and math.floor((d.tags or 0) / A().TAGS[k]) % 2 == 1 then tags[#tags + 1] = UI.TAG_NAME[k] end
     end
     parts[#parts + 1] = #tags > 0 and table.concat(tags, "、") or "無標籤"
-    if c.count then parts[#parts + 1] = "人數已調整" end
-    return table.concat(parts, "｜"), not (c.count or c.mode or c.tags)
+    return table.concat(parts, "｜"), not (c.mode or c.tags)
 end
 
 -- 活動: the chosen art + name + levels in one field; 地城 / 任務 change it.
@@ -2896,12 +2899,8 @@ end
 local function showIf(w, on) if on then w:Show() else w:Hide() end end
 -- The widgets inside 更多設定 (made once in openTicket).
 function UI.ticketMoreWidgets(f)
-    local out = { f.fieldStrings["人數"], f.fieldStrings["錄取"], f.fieldStrings["標籤"], f.direct, f.consent }
+    local out = { f.fieldStrings["錄取"], f.fieldStrings["標籤"], f.direct, f.consent }
     for _, b in ipairs(f.tagList) do out[#out + 1] = b end
-    for _, r in ipairs({ "t", "h", "d", "any" }) do
-        local g = f.roleGroups[r]
-        for _, w in ipairs({ g.moreIcon, g.moreText, g.plus, g.minus }) do out[#out + 1] = w end
-    end
     return out
 end
 
@@ -2920,19 +2919,16 @@ local function layoutTicket(f, lines, extra)
     y = y - STEP
     f.rowY[5] = y; at(f.moreToggle, X, y); at(f.moreSummary, X + f.moreToggle.gfWidth + 12, y - 8)
     local open = f.moreOpen == true
+    -- GF-073-A: rows 6 and 7 (錄取, 標籤); 人數's old row is gone (the 職責 panel),
+    -- so 上架 / 開單 are row 8.
     if open then
-        y = y - STEP; f.rowY[6] = y; label("人數", y)
-        for _, g in pairs(f.roleGroups) do
-            at(g.moreIcon, g.x, y + 1); at(g.moreText, g.x + ns.ICON + 4, y - 8)
-            at(g.plus, g.bx, y + 1); at(g.minus, g.bx + 38, y + 1)
-        end
-        y = y - STEP; f.rowY[7] = y; label("錄取", y); UI.gridPlace(f, { f.direct, f.consent }, X, y)
-        y = y - STEP; f.rowY[8] = y; label("標籤", y); UI.gridPlace(f, f.tagList, X, y)
+        y = y - STEP; f.rowY[6] = y; label("錄取", y); UI.gridPlace(f, { f.direct, f.consent }, X, y)
+        y = y - STEP; f.rowY[7] = y; label("標籤", y); UI.gridPlace(f, f.tagList, X, y)
     else
-        f.rowY[6], f.rowY[7], f.rowY[8] = nil, nil, nil
+        f.rowY[6], f.rowY[7] = nil, nil
     end
     y = y - STEP
-    f.rowY[9] = y
+    f.rowY[8], f.rowY[9] = y, nil
     at(f.lfgCheck, X, y - 1)
     if f.xgCheck then at(f.xgCheck, X + UI.XG_CHECK_X, y - 1) end -- GF-035-D
     at(f.cancel, f.width - 24 - f.cancel.gfWidth, y)
@@ -2965,10 +2961,11 @@ local function drawTicket()
         local g = f.roleGroups[r]
         local show = (r == "any") == (draft.dungeon == nil)
         local n = tostring(r == "any" and draft.size or draft.roles[r]) -- GF-002-J: the icon says the role
-        g.text:SetText(n); g.moreText:SetText(n)
+        g.text:SetText(n)
         showIf(g.icon, show); showIf(g.text, show)
-        for _, w in ipairs({ g.moreIcon, g.moreText, g.plus, g.minus }) do showIf(w, show and open) end
     end
+    UI.placeRoleRow(f) -- GF-073-A: the edit mark after the numbers; the whole row opens the panel
+    UI.drawCountPanel()
     ns.OrdersUI.setSelected(f.direct, draft.mode ~= "c")
     ns.OrdersUI.setSelected(f.consent, draft.mode == "c")
     for k, b in pairs(f.tagButtons) do ns.OrdersUI.setSelected(b, math.floor(draft.tags / A().TAGS[k]) % 2 == 1) end
@@ -3010,34 +3007,156 @@ function UI.setTicketMore(on)
     return popup.moreOpen
 end
 
--- GF-002-I (R-17.16): the group size of the destination (5, 10, 20, 40) caps the roles.
--- GF-071-A: the cap (AdventureData.cap), which may be more than the size (黑石塔下層 10).
+-- GF-073-A (owner: 「注意人數不要過多限制」): the leader sets any numbers the wire
+-- takes, never only the destination's usual size. Each role 0 to ROLE_MAX (the
+-- wire's Adv.COUNT_MAX: a bigger number would make everyone refuse the whole
+-- record), the whole group COUNT_MIN to COUNT_MAX (a game raid holds 40). A quest
+-- ticket: one 人數, COUNT_MIN to COUNT_MAX (the wire's sz also stops at 40).
+-- More than the usual size (AdventureData.cap; quests 5) is allowed: the panel
+-- says so in one line, nothing stops it.
+UI.COUNT_MIN, UI.COUNT_MAX = 2, 40
+function UI.roleCountMax() return A().COUNT_MAX.rt end
+function UI.countTotal(d)
+    d = d or draft
+    if not d then return 0 end
+    if not d.dungeon then return d.size or 5 end
+    local n = 0
+    for _, r in ipairs(A().ROLES) do n = n + ((d.roles or {})[r] or 0) end
+    return n
+end
+-- The usual size of the destination (the hint's line), 5 for quests.
+function UI.countUsual(d)
+    d = d or draft
+    if d and d.dungeon then return ns.AdventureData.cap(d.dungeon) end
+    return 5
+end
+function UI.countSuggested(d)
+    d = d or draft
+    return d and d.dungeon and ns.AdventureData.size(d.dungeon) or 5
+end
+-- Can role (or "any") go up (n = 1) / down (n = -1) by one?
+function UI.canChangeCount(role, n, d)
+    d = d or draft
+    if not d then return false end
+    local total = UI.countTotal(d)
+    if total + n < UI.COUNT_MIN or total + n > UI.COUNT_MAX then return false end
+    if role == "any" then return d.dungeon == nil end
+    if not d.dungeon then return false end
+    local v = ((d.roles or {})[role] or 0) + n
+    return v >= 0 and v <= UI.roleCountMax()
+end
 function UI.changeCount(role, n)
-    if role == "any" then draft.size = math.max(2, math.min(5, draft.size + n))
-    else
-        local cap = draft.dungeon and ns.AdventureData.cap(draft.dungeon) or 5
-        local total = 0
-        for _, r in ipairs(A().ROLES) do total = total + (draft.roles[r] or 0) end
-        if n > 0 and total >= cap then drawTicket(); return end
-        draft.roles[role] = math.max(0, math.min(cap, draft.roles[role] + n))
+    if not draft then return end
+    if UI.canChangeCount(role, n) then
+        if role == "any" then draft.size = (draft.size or 5) + n
+        else draft.roles[role] = (draft.roles[role] or 0) + n end
     end
     drawTicket()
 end
--- A new destination: its default roles when its group size differs (R-17.16).
--- GF-071-A: also when the roles set are more than the new one takes (黑石塔下層
--- raised to 10, then 黑石深淵: back to 1 1 3).
+-- 復原 in the panel: back to the destination's own numbers (quests: 5).
+function UI.countsAreDefault(d)
+    d = d or draft
+    return not UI.ticketChanged(d).count
+end
+function UI.resetCounts()
+    if not draft then return end
+    if draft.dungeon then draft.roles = ns.AdventureData.defaultRoles(draft.dungeon)
+    else draft.size = 5 end
+    drawTicket()
+end
+-- A new destination (R-17.16). GF-073-A: its default roles come in only when
+-- they differ from the old destination's (5 -> 10 -> 20 -> 40 and back); the
+-- same default (two 5-person dungeons) keeps what the leader set, more than the
+-- usual size included (the panel then says so). Never clamped.
 function UI.setDraftDungeon(d, id)
     local Data = ns.AdventureData
-    local before = d.dungeon and Data.size(d.dungeon) or 5
+    local before = Data.defaultRoles(d.dungeon)
     d.dungeon = id
-    local total = 0
-    for _, r in ipairs(A().ROLES) do total = total + ((d.roles or {})[r] or 0) end
-    if id and (Data.size(id) ~= before or total > Data.cap(id)) then d.roles = Data.defaultRoles(id) end
+    if id then
+        local after = Data.defaultRoles(id)
+        local same = true
+        for _, r in ipairs(A().ROLES) do if before[r] ~= after[r] then same = false end end
+        if not same or not d.roles then d.roles = after end
+    end
     -- GF-028-B (P1-2): a raid's slots start 3 hours long (the leader can change it).
     local h = id and ns.AdventureData.hours(id)
     if h then for _, sl in ipairs(d.slots or {}) do if not sl.dur then sl.dur = h end end end
 end
 
+-- GF-073-A: the 職責 row (icons and numbers, then the edit mark) is one button;
+-- it opens the 人數 panel next to it. The panel: one row a role (quests: one
+-- 人數) of － number ＋, 合計 N／建議 M, a hint past the usual size, 復原 in the
+-- bottom left (D-041 rule 3); every click counts at once (no 確定). The X in the
+-- top right, ESC and a click outside close it (a menu-level frame).
+UI.COUNT_PANEL_NAME = "GreenFangToolkit_TicketCounts"
+UI.COUNT_PANEL_W = 260
+UI.COUNT_TITLE = "人數"
+UI.COUNT_TIP = "設定人數"
+UI.COUNT_TOTAL = "合計 %d／建議 %d"
+UI.COUNT_OVER = { dungeon = "超過這個副本一般的人數", quest = "超過一般小隊的人數" }
+UI.COUNT_UNDO = "復原"
+UI.COUNT_EDIT_SIZE = 16
+-- Where the edit mark goes: after the last shown number.
+function UI.placeRoleRow(f)
+    if not (f and f.roleRow and draft) then return end
+    local last = draft.dungeon and f.roleGroups.d or f.roleGroups.any
+    local x = last.x + ns.ICON + 4 + ns.labelWidth("40") + 6
+    f.roleEdit:ClearAllPoints()
+    f.roleEdit:SetPoint("TOPLEFT", f, "TOPLEFT", x, f.rowY[2] - 7)
+    f.roleRow:ClearAllPoints()
+    f.roleRow:SetPoint("TOPLEFT", f, "TOPLEFT", f.controlX, f.rowY[2] + 1)
+    f.roleRow:SetSize(x + UI.COUNT_EDIT_SIZE - f.controlX, ns.ICON)
+end
+function UI.countPanel() return popup and popup.countPanel end
+function UI.openCountPanel()
+    local p = UI.countPanel()
+    if not (p and draft) then return nil end
+    if ns.Framework.closeMenu then ns.Framework.closeMenu() end
+    p:Show()
+    UI.drawCountPanel()
+    return p
+end
+function UI.toggleCountPanel()
+    local p = UI.countPanel()
+    if p and p:IsShown() then p:Hide(); return nil end
+    return UI.openCountPanel()
+end
+function UI.drawCountPanel()
+    local p = UI.countPanel()
+    if not (p and p:IsShown() and draft) then return end
+    local O = ns.OrdersUI
+    local roles = draft.dungeon and { "t", "h", "d" } or { "any" }
+    local y = -48
+    for _, r in ipairs({ "t", "h", "d", "any" }) do
+        local row = p.rows[r]
+        local k
+        for i, rr in ipairs(roles) do if rr == r then k = i end end
+        local show = k ~= nil
+        for _, w in ipairs({ row.icon, row.minus, row.num, row.plus }) do showIf(w, show) end
+        if show then
+            local ry = y - (k - 1) * O.ROW_STEP
+            row.icon:ClearAllPoints(); row.icon:SetPoint("TOPLEFT", p, "TOPLEFT", 20, ry + 1)
+            row.minus:ClearAllPoints(); row.minus:SetPoint("TOPLEFT", p, "TOPLEFT", 20 + ns.ICON + 16, ry + 1)
+            row.num:ClearAllPoints(); row.num:SetPoint("TOPLEFT", p, "TOPLEFT", 20 + ns.ICON + 16 + 34 + 4, ry - 8)
+            row.plus:ClearAllPoints(); row.plus:SetPoint("TOPLEFT", p, "TOPLEFT", 20 + ns.ICON + 16 + 34 + 8 + 40, ry + 1)
+            row.num:SetText(tostring(r == "any" and (draft.size or 5) or (draft.roles[r] or 0)))
+            ns.Widgets.setEnabled(row.minus, UI.canChangeCount(r, -1))
+            ns.Widgets.setEnabled(row.plus, UI.canChangeCount(r, 1))
+        end
+    end
+    local ty = y - #roles * O.ROW_STEP - 4
+    local total = UI.countTotal()
+    p.total:ClearAllPoints(); p.total:SetPoint("TOPLEFT", p, "TOPLEFT", 20, ty)
+    p.total:SetText(ns.Lf(UI.COUNT_TOTAL, total, UI.countSuggested()))
+    local over = total > UI.countUsual()
+    p.over:ClearAllPoints(); p.over:SetPoint("TOPLEFT", p, "TOPLEFT", 20, ty - 22)
+    p.over:SetText(ns.L(draft.dungeon and UI.COUNT_OVER.dungeon or UI.COUNT_OVER.quest))
+    showIf(p.over, over)
+    local by = ty - 22 - 22 - 6
+    p.undo:ClearAllPoints(); p.undo:SetPoint("TOPLEFT", p, "TOPLEFT", 16, by)
+    ns.Widgets.setEnabled(p.undo, not UI.countsAreDefault())
+    p:SetSize(UI.COUNT_PANEL_W, -by + ns.BUTTON_H + 14)
+end
 -- opts: a view to edit (my own open ticket), or nil for a new one.
 -- GF-002-I (R-17.5): mode "reopen": the same contents as v, a new time (現在 to start).
 function UI.openTicket(v, mode)
@@ -3084,22 +3203,19 @@ function UI.openTicket(v, mode)
         f.dest:SetPoint("TOPLEFT", f, "TOPLEFT", bx, y[1])
         f.destQuest:SetPoint("TOPLEFT", f, "TOPLEFT", bx + bw + 10, y[1])
         f.dest.flowX, f.destQuest.flowX = bx, bx + bw + 10
-        -- 職責: [坦] 1  [補] 1  [輸出] 3 (one 人數 for quests); the ＋ － are in 更多設定.
+        -- 職責: [坦] 1  [補] 1  [輸出] 3 (one 人數 for quests), then the edit mark.
+        -- GF-073-A: the row is one button (f.roleRow) that opens the 人數 panel; the
+        -- icons and numbers are drawn on it (placed on the form's lines as before).
         field(f, "職責", FX, y[2] - 8)
+        UI.makeRoleRow(f, X, y[2])
         f.roleGroups = {}
         local function group(r, gx)
             local g = { x = gx }
-            g.icon = f:CreateTexture(nil, "ARTWORK"); g.icon:SetSize(ns.ICON, ns.ICON)
+            g.icon = f.roleRow:CreateTexture(nil, "ARTWORK"); g.icon:SetSize(ns.ICON, ns.ICON)
             ns.GameIcons.set(g.icon, UI.GAME[r])
             g.icon:SetPoint("TOPLEFT", f, "TOPLEFT", gx, y[2] + 1)
-            g.text = ns.freeText(f:CreateFontString(nil, "ARTWORK", ns.LABEL_FONT))
+            g.text = ns.freeText(f.roleRow:CreateFontString(nil, "ARTWORK", ns.LABEL_FONT))
             g.text:SetPoint("TOPLEFT", f, "TOPLEFT", gx + ns.ICON + 4, y[2] - 8)
-            g.moreIcon = f:CreateTexture(nil, "ARTWORK"); g.moreIcon:SetSize(ns.ICON, ns.ICON)
-            ns.GameIcons.set(g.moreIcon, UI.GAME[r])
-            g.moreText = ns.freeText(f:CreateFontString(nil, "ARTWORK", ns.LABEL_FONT))
-            g.bx = gx + ns.ICON + 4 + ns.labelWidth("40") + 2
-            g.plus = O.textButton(f, "＋", function() UI.changeCount(r, 1) end, nil, 34); g.plus.fieldNamed = UI.ROLE_NAME[r]
-            g.minus = O.textButton(f, "－", function() UI.changeCount(r, -1) end, nil, 34); g.minus.fieldNamed = UI.ROLE_NAME[r]
             f.roleGroups[r] = g
             return g
         end
@@ -3126,8 +3242,7 @@ function UI.openTicket(v, mode)
             math.max(ns.labelWidth(UI.MORE_TEXT.closed), ns.labelWidth(UI.MORE_TEXT.open)) + 28)
         f.moreSummary = ns.freeText(f:CreateFontString(nil, "ARTWORK", ns.LABEL_FONT))
         f.moreSummary:SetJustifyH("LEFT")
-        field(f, "人數", FX, y[3] - 8) -- 更多設定's rows are placed by layoutTicket
-        field(f, "錄取", FX, y[3] - 8)
+        field(f, "錄取", FX, y[3] - 8) -- 更多設定's rows are placed by layoutTicket
         f.direct = iconButton(f, ns.ICON, "direct", "直接錄取", function() draft.mode = "a"; drawTicket() end, "直接錄取")
         f.consent = iconButton(f, ns.ICON, "consent", "團長同意", function() draft.mode = "c"; drawTicket() end, "團長同意")
         f.modeButton = f.direct
@@ -3159,7 +3274,9 @@ function UI.openTicket(v, mode)
         if f.result.SetTextColor then f.result:SetTextColor(1, 0.4, 0.4) end
         f:Hide()
         popup = f
+        f.countPanel = UI.makeCountPanel(f) -- GF-073-A
     end
+    if popup.countPanel then popup.countPanel:Hide() end -- GF-073-A: a new form starts with it closed
     popup.note:SetText(draft.note or "")
     popup.result:SetText("")
     popup.slotEditIndex = nil -- GF-UI-G: a new form starts with every slot folded
@@ -3173,6 +3290,69 @@ function UI.openTicket(v, mode)
 end
 function UI.draft() return draft end
 function UI.ticketForm() return popup end -- GF-035-D (tests)
+
+-- GF-073-A: the 職責 row as one button and its edit mark (made once with the form).
+function UI.makeRoleRow(f, X, y)
+    local row = CreateFrame("Button", nil, f)
+    f.roleRow = row
+    row:SetPoint("TOPLEFT", f, "TOPLEFT", X, y + 1)
+    row:SetSize(3 * UI.OPTION_COL, ns.ICON)
+    row:EnableMouse(true)
+    if row.RegisterForClicks then row:RegisterForClicks("LeftButtonUp") end
+    row.tip = UI.COUNT_TIP
+    row.fieldNamed = "職責"
+    row.gfHover = row:CreateTexture(nil, "HIGHLIGHT")
+    row.gfHover:SetAllPoints(row)
+    Icons.set(row.gfHover, "Interface\\Buttons\\UI-Listbox-Highlight2")
+    if row.gfHover.SetBlendMode then row.gfHover:SetBlendMode("ADD") end
+    if row.gfHover.SetAlpha then row.gfHover:SetAlpha(0.35) end
+    row:SetScript("OnClick", function() UI.toggleCountPanel() end)
+    row:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:AddLine(ns.L(self.tip))
+        GameTooltip:Show()
+    end)
+    row:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    f.roleEdit = row:CreateTexture(nil, "ARTWORK")
+    f.roleEdit:SetSize(UI.COUNT_EDIT_SIZE, UI.COUNT_EDIT_SIZE)
+    ns.GameIcons.set(f.roleEdit, UI.GAME.edit) -- GF-UI-N: the toolkit's one 編輯 mark
+    return row
+end
+-- Made once with the form (openTicket).
+function UI.makeCountPanel(f)
+    local O = ns.OrdersUI
+    local p = ns.menuFrame(f.roleRow)
+    p.gfName = UI.COUNT_PANEL_NAME
+    _G[UI.COUNT_PANEL_NAME] = p
+    p:ClearAllPoints()
+    p:SetPoint("TOPLEFT", f.roleRow, "TOPRIGHT", 12, 8)
+    ns.escRegister(p, ns.ESC_LEVEL.menu)
+    p.title = ns.freeText(p:CreateFontString(nil, "ARTWORK", ns.TITLE_FONT))
+    p.title:SetPoint("TOPLEFT", p, "TOPLEFT", 20, -14)
+    p.title:SetText(ns.L(UI.COUNT_TITLE))
+    ns.Widgets.closeButton(p)
+    p.rows = {}
+    for _, r in ipairs({ "t", "h", "d", "any" }) do
+        local row = {}
+        row.icon = p:CreateTexture(nil, "ARTWORK"); row.icon:SetSize(ns.ICON, ns.ICON)
+        ns.GameIcons.set(row.icon, UI.GAME[r])
+        row.minus = O.textButton(p, "－", function() UI.changeCount(r, -1) end, nil, 34); row.minus.fieldNamed = UI.ROLE_NAME[r]
+        row.plus = O.textButton(p, "＋", function() UI.changeCount(r, 1) end, nil, 34); row.plus.fieldNamed = UI.ROLE_NAME[r]
+        row.num = ns.freeText(p:CreateFontString(nil, "ARTWORK", ns.LABEL_FONT))
+        row.num:SetWidth(40)
+        row.num:SetJustifyH("CENTER")
+        p.rows[r] = row
+    end
+    p.total = ns.freeText(p:CreateFontString(nil, "ARTWORK", ns.LABEL_FONT))
+    p.over = ns.freeText(p:CreateFontString(nil, "ARTWORK", ns.LABEL_FONT))
+    if p.over.SetTextColor then p.over:SetTextColor(1, 0.6, 0.2) end
+    p.undo = O.textButton(p, UI.COUNT_UNDO, function() UI.resetCounts() end)
+    p:SetSize(UI.COUNT_PANEL_W, 200)
+    f:HookScript("OnHide", function() p:Hide() end)
+    p:Hide()
+    return p
+end
+
 
 ---------------------------------------------------------------------------
 -- 選擇目的地 (GF-002-F): its own window; the ticket / worker window steps

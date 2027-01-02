@@ -95,6 +95,14 @@ end
 Adv.NUM_MAX = 4102444800
 Adv.COUNT_MAX = { rt = 40, rh = 40, rd = 40, sz = 40 }
 Adv.SLOT_MAX_D = 7 * 86400     -- longest slot length (seconds) taken from an entry
+-- GF-073-A: a head count I write, kept inside COUNT_MAX (0 .. 40, whole numbers):
+-- one number past it would make every reader refuse my whole record (above).
+-- nil stays nil (the reader's defaults 1 1 3 / 5, as before).
+function Adv.cleanCount(n, k)
+    n = tonumber(n)
+    if not n then return nil end
+    return math.max(0, math.min(Adv.COUNT_MAX[k] or 40, math.floor(n)))
+end
 function Adv.decodeEntry(s)
     local e = {}
     for field in str(s):gmatch("[^,]+") do
@@ -1306,8 +1314,9 @@ function Adv.open(o)
         ql = Adv.encodeQuestLevels(qs, Adv.questLog()), qn = Adv.encodeQuestNames(qs, Adv.questLog()),
         zn = (not o.dungeon) and Adv.cleanZone(o.zone) or nil, qe = Adv.encodeGroupQuests(qs, Adv.questLog()),
         tm = tm, s = s, e = fin, ts = Adv.encodeTimes(slots),
-        rt = o.roles and o.roles.t, rh = o.roles and o.roles.h, rd = o.roles and o.roles.d,
-        sz = (not o.dungeon) and (o.size or 5) or nil, tg = o.tags or 0, nt = Adv.cleanNote(o.note),
+        rt = Adv.cleanCount(o.roles and o.roles.t, "rt"), rh = Adv.cleanCount(o.roles and o.roles.h, "rh"),
+        rd = Adv.cleanCount(o.roles and o.roles.d, "rd"),
+        sz = (not o.dungeon) and Adv.cleanCount(o.size or 5, "sz") or nil, tg = o.tags or 0, nt = Adv.cleanNote(o.note),
         md = o.mode == "c" and "c" or "a", mc = o.mode == "c" and t or nil, lr = o.leaderRole,
         st = "o", sa = t, lv = ns.num(ns.call(UnitLevel, "player")),
         xg = xgField, -- GF-035-D: "1" = 不限定 (only with 跨公會 on; older versions keep it)
@@ -2048,8 +2057,9 @@ function Adv.editTicket(id, o)
     e.ts = Adv.encodeTimes(slots)
     e.tm, e.s, e.e = Adv.legacyTime(slots, e.fx, t)
     if not o.slots and o.timeMode then e.tm = o.timeMode end
-    e.rt, e.rh, e.rd = o.roles and o.roles.t, o.roles and o.roles.h, o.roles and o.roles.d
-    e.sz = (not o.dungeon) and (o.size or 5) or nil
+    e.rt, e.rh, e.rd = Adv.cleanCount(o.roles and o.roles.t, "rt"), Adv.cleanCount(o.roles and o.roles.h, "rh"),
+        Adv.cleanCount(o.roles and o.roles.d, "rd") -- GF-073-A
+    e.sz = (not o.dungeon) and Adv.cleanCount(o.size or 5, "sz") or nil
     e.tg = o.tags or 0
     e.nt = Adv.cleanNote(o.note)
     local mode = o.mode == "c" and "c" or "a"
@@ -4107,8 +4117,9 @@ function Adv.xgOpenOwn(o)
         ql = Adv.encodeQuestLevels(qs, Adv.questLog()), qn = Adv.encodeQuestNames(qs, Adv.questLog()),
         zn = (not o.dungeon) and Adv.cleanZone(o.zone) or nil,
         tm = tm, s = s, e = fin, ts = Adv.encodeTimes(slots),
-        rt = o.roles and o.roles.t, rh = o.roles and o.roles.h, rd = o.roles and o.roles.d,
-        sz = (not o.dungeon) and (o.size or 5) or nil, tg = o.tags or 0, nt = note,
+        rt = Adv.cleanCount(o.roles and o.roles.t, "rt"), rh = Adv.cleanCount(o.roles and o.roles.h, "rh"),
+        rd = Adv.cleanCount(o.roles and o.roles.d, "rd"),
+        sz = (not o.dungeon) and Adv.cleanCount(o.size or 5, "sz") or nil, tg = o.tags or 0, nt = note,
         md = "a", lr = o.leaderRole, st = "o", sa = t, lv = ns.num(ns.call(UnitLevel, "player")), xg = "1",
     }
     Adv.xgCheck()

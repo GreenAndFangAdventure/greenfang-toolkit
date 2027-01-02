@@ -45,54 +45,39 @@ return function(T)
         Data.remove("zz")
     end)
 
-    test("GF-071-A 2 the ticket form: ＋ stops at 10 on 黑下, at 10 on 黑上, at 5 elsewhere; a new place resets roles", function()
+    -- GF-073-A changed this part: cap is the usual most, not a limit (the 人數 panel
+    -- goes on to 40 and says when a ticket is past it); a new place brings its own
+    -- roles only when its default differs.
+    test("GF-071-A 2 the ticket form: 黑下 starts 1 1 3, 黑上 2 3 5; past the usual size is allowed (GF-073-A)", function()
         local ns = login()
         local U, Adv = ns.AdventureUI, ns.Adventure
         local d = U.openTicket()
         U.setDraftDungeon(d, "lbrs")
         eq(roles(d.roles), "1/1/3", "黑下 starts 1 1 3"); U.drawTicket()
-        ok(U.ticketMoreIsDefault(d), "the default (人數 not changed)")
-        for _ = 1, 7 do U.changeCount("d", 1) end
-        eq(roles(d.roles), "1/1/8", "raised to 10 (the 6th and 7th ＋ do nothing)")
+        for _ = 1, 5 do U.changeCount("d", 1) end
+        eq(roles(d.roles), "1/1/8", "raised to 10")
+        eq(U.countUsual(d), 10, "黑下's usual most: 10")
         U.changeCount("t", 1)
-        eq(total(d.roles), 10, "10 already: ＋ does nothing")
-        ok(U.ticketChanged(d).count, "人數已調整")
-        U.changeCount("d", -1); U.changeCount("t", 1)
-        eq(roles(d.roles), "2/1/7", "one seat moved (undo by the other button)")
-        -- Another 5-person dungeon: the 10 roles go back to 1 1 3 (more than it takes).
+        eq(total(d.roles), 11, "GF-073-A: 11 is allowed")
+        U.changeCount("t", -1)
+        -- Another 5-person dungeon (the same default 1 1 3): the numbers stay.
         U.setDraftDungeon(d, "brd")
-        eq(roles(d.roles), "1/1/3", "黑石深淵: back to 5")
-        U.changeCount("d", 1)
-        eq(roles(d.roles), "1/1/3", "黑石深淵 stops at 5")
-        -- 黑上: 2 3 5, ＋ stops at 10; then 黑下: back to 1 1 3 (the size differs).
+        eq(roles(d.roles), "1/1/8", "黑石深淵: kept (the same default)")
+        eq(U.countUsual(d), 5, "黑石深淵's usual most: 5")
+        -- 黑上 (2 3 5, another default): its own roles.
         U.setDraftDungeon(d, "ubrs")
         eq(roles(d.roles), "2/3/5", "黑上 2 3 5")
-        U.changeCount("d", 1)
-        eq(roles(d.roles), "2/3/5", "黑上 stops at 10")
-        U.changeCount("d", -2)
-        eq(roles(d.roles), "2/3/3", "fewer is fine")
         U.setDraftDungeon(d, "lbrs")
         eq(roles(d.roles), "1/1/3", "黑下 from 黑上: 1 1 3")
-        -- 黑下 with 4 people kept when moving to a 5-person one (not more than it takes).
-        U.changeCount("d", -1)
-        U.setDraftDungeon(d, "strat")
-        eq(roles(d.roles), "1/1/2", "4 people stay 4")
-        -- A 黑下 ticket of 10 opens and reads back as 10 (the 4 roles kept: both take 5).
-        U.setDraftDungeon(d, "lbrs")
-        eq(roles(d.roles), "1/1/2", "kept")
-        U.changeCount("d", 1)
-        for _ = 1, 6 do U.changeCount("h", 1) end
+        for _ = 1, 5 do U.changeCount("h", 1) end
         eq(roles(d.roles), "1/6/3", "10 on 黑下")
         local id = U.submitTicket()
         ok(id, "opened")
         local v = Adv.get(id)
         eq(roles(v.roles), "1/6/3", "saved as set")
         eq(Adv.autoNeeded(v), 6, "成團 / 成行: 60% of 10")
-        -- Editing it keeps the 10 and the ＋ still stops at 10.
         local e = U.openTicket(v)
         eq(roles(e.roles), "1/6/3", "the edit form starts at 10")
-        U.changeCount("d", 1)
-        eq(total(e.roles), 10, "still 10")
         U.changeCount("h", -5)
         eq(roles(e.roles), "1/1/3", "back to 5 by the － buttons")
     end)

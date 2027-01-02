@@ -98,8 +98,9 @@ return function(T)
         local d = A.draft()
         eq(d.editId, id, "editing that ticket")
         eq(d.dungeon .. "," .. d.roles.d .. "," .. d.note, "smg,3,舊備註", "starts from what it was")
-        A.setTicketMore(true) -- GF-UI-O: the ＋ － are inside 更多設定
-        wow.click(f.roleGroups.d.minus); wow.click(f.roleGroups.d.minus) -- 3 → 1 dps seat
+        wow.click(f.roleRow) -- GF-073-A: the ＋ － are in the 人數 panel
+        local p = A.countPanel()
+        wow.click(p.rows.d.minus); wow.click(p.rows.d.minus) -- 3 → 1 dps seat
         d.note = "新備註"
         wow.click(f.go)
         v = Adv.get(id)
