@@ -24,7 +24,7 @@ return function(T)
     local function roles(r) return r.t .. "/" .. r.h .. "/" .. r.d end
     local function total(r) return (r.t or 0) + (r.h or 0) + (r.d or 0) end
 
-    test("GF-071-A 1 data: 黑上 10 (2 3 5), 黑下 5 up to 10, every other dungeon 5; still dungeons", function()
+    test("GF-071-A 1 data: 黑上 10 (2 3 5), 黑下 and 克羅多克 5 up to 10, every other dungeon 5; still dungeons", function()
         local ns = login()
         local Data = ns.AdventureData
         eq(Data.size("ubrs"), 10, "黑上 10"); eq(Data.cap("ubrs"), 10, "黑上 up to 10")
@@ -34,7 +34,9 @@ return function(T)
         eq(Data.category("ubrs"), "dungeon", "黑上 a dungeon"); eq(Data.category("lbrs"), "dungeon", "黑下 a dungeon")
         for _, d in ipairs(Data.list("dungeon")) do
             if d.id ~= "ubrs" and d.id ~= "lbrs" then
-                ok(d.size == 5 and Data.cap(d.id) == 5, "5 people: " .. d.id)
+                -- GF-073-A: 克羅多克要塞 like 黑下 (owner 2027-01-02): 5, up to 10.
+                local capWant = d.id == "kroldok" and 10 or 5
+                ok(d.size == 5 and Data.cap(d.id) == capWant, "5 people: " .. d.id)
             end
         end
         for _, d in ipairs(Data.list("raid")) do eq(Data.cap(d.id), d.size, "a raid's cap is its size: " .. d.id) end

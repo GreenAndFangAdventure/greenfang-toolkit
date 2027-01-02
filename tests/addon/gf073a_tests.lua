@@ -194,10 +194,10 @@ return function(T)
         eq(ns.NativeLFG.dungeonOfActivity ~= nil, true, "NativeLFG unchanged")
     end)
 
-    test("GF-073-A 7 sizes checked against the client's tables (wowf 1.60.1.71619): nothing changed", function()
+    test("GF-073-A 7 sizes checked against the client's tables (wowf 1.60.1.71619): only 克羅多克要塞 gets cap 10 (owner)", function()
         local ns = login()
         local Data = ns.AdventureData
-        local want = { ubrs = "10/10", lbrs = "5/10", barrow = "10/10", hyjal = "20/20", onyxia = "40/40", kroldok = "5/5" }
+        local want = { ubrs = "10/10", lbrs = "5/10", barrow = "10/10", hyjal = "20/20", onyxia = "40/40", kroldok = "5/10" }
         for _, d in ipairs(Data.DUNGEONS) do
             local w = want[d.id] or "5/5"
             eq(d.size .. "/" .. Data.cap(d.id), w, "size/cap " .. d.id)
@@ -206,6 +206,18 @@ return function(T)
         local r = {}
         for _, n in ipairs({ 5, 10, 20, 40 }) do local x = Data.SIZE_ROLES[n]; r[#r + 1] = x.t .. "/" .. x.h .. "/" .. x.d end
         eq(table.concat(r, ","), "1/1/3,2/3/5,3/5/12,5/10/25", "the usual roles (a custom, not changed)")
+        -- 克羅多克要塞 like 黑石塔下層 (owner 2027-01-02): 5 (1 1 3) by default, no hint to 10.
+        eq(Data.size("kroldok"), 5, "克羅多克要塞 stays a 5"); eq(roles(Data.defaultRoles("kroldok")), "1/1/3", "its roles")
+        local U = ns.AdventureUI
+        local d = U.openTicket()
+        U.setDraftDungeon(d, "kroldok"); U.drawTicket()
+        wow.click(form(ns).roleRow)
+        local p = U.countPanel()
+        for _ = 1, 5 do wow.click(p.rows.d.plus) end
+        eq(plain(p.total._text), "合計 10／建議 5", "10 of 5")
+        ok(not p.over:IsShown(), "6 to 10: no hint")
+        wow.click(p.rows.d.plus)
+        ok(p.over:IsShown(), "11: the hint")
         local h = io.open(ADDON_DIR .. "/../../docs/research/GF-073-A_group-sizes.md", "rb")
         ok(h, "the table is in docs/research")
         if h then
